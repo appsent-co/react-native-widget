@@ -1,0 +1,21 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'WidgetExample'
+include ':app'
+
+// Consume the renderer library straight from the package's android/ module.
+include ':widget'
+project(':widget').projectDir = new File(rootDir, '../../android')

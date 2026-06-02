@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Absolute/overlap primitive: FrameLayout. Children positioned via margins. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rnw_container"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />

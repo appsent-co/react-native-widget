@@ -1,0 +1,100 @@
+// Node-test implementation of the `__RNW_YOGA_LAYOUT` engine primitive, backed
+// by the `yoga-layout` npm package. The native (Hermes) implementation in
+// HermesWidgetHost.cpp must mirror this IR -> Yoga mapping exactly — same
+// numeric enums, same setter precedence — so on-device layout matches what the
+// Node test asserts.
+
+import Yoga from 'yoga-layout';
+
+// Edge / gutter indices (mirror src/layout/yogaEnums.ts and Yoga's YGEnums.h).
+const EDGE = { left: 0, top: 1, right: 2, bottom: 3, start: 4, end: 5, horizontal: 6, vertical: 7, all: 8 };
+const GUTTER = { column: 0, row: 1, all: 2 };
+
+// Apply a Length (number=point | "<n>%"=percent | "auto") via a setter trio.
+function applyLen(value, setPoint, setPercent, setAuto) {
+  if (typeof value === 'number') setPoint(value);
+  else if (value === 'auto') setAuto?.();
+  else if (typeof value === 'string' && value.endsWith('%')) {
+    setPercent(parseFloat(value));
+  }
+}
+
+function applyEdges(edges, setPoint, setPercent, setAuto) {
+  if (!edges) return;
+  for (const key of Object.keys(edges)) {
+    const edge = EDGE[key];
+    if (edge === undefined) continue;
+    applyLen(
+      edges[key],
+      (v) => setPoint(edge, v),
+      (v) => setPercent(edge, v),
+      setAuto ? () => setAuto(edge) : undefined
+    );
+  }
+}
+
+function applyStyle(node, s) {
+  if (s.flexDirection !== undefined) node.setFlexDirection(s.flexDirection);
+  if (s.justifyContent !== undefined) node.setJustifyContent(s.justifyContent);
+  if (s.alignItems !== undefined) node.setAlignItems(s.alignItems);
+  if (s.alignSelf !== undefined) node.setAlignSelf(s.alignSelf);
+  if (s.alignContent !== undefined) node.setAlignContent(s.alignContent);
+  if (s.flexWrap !== undefined) node.setFlexWrap(s.flexWrap);
+  if (s.positionType !== undefined) node.setPositionType(s.positionType);
+  if (s.display !== undefined) node.setDisplay(s.display);
+
+  if (s.flexGrow !== undefined) node.setFlexGrow(s.flexGrow);
+  if (s.flexShrink !== undefined) node.setFlexShrink(s.flexShrink);
+  if (s.flexBasis !== undefined) {
+    applyLen(
+      s.flexBasis,
+      (v) => node.setFlexBasis(v),
+      (v) => node.setFlexBasisPercent(v),
+      () => node.setFlexBasisAuto()
+    );
+  }
+  if (s.aspectRatio !== undefined) node.setAspectRatio(s.aspectRatio);
+
+  applyLen(s.width, (v) => node.setWidth(v), (v) => node.setWidthPercent(v), () => node.setWidthAuto());
+  applyLen(s.height, (v) => node.setHeight(v), (v) => node.setHeightPercent(v), () => node.setHeightAuto());
+  applyLen(s.minWidth, (v) => node.setMinWidth(v), (v) => node.setMinWidthPercent(v));
+  applyLen(s.minHeight, (v) => node.setMinHeight(v), (v) => node.setMinHeightPercent(v));
+  applyLen(s.maxWidth, (v) => node.setMaxWidth(v), (v) => node.setMaxWidthPercent(v));
+  applyLen(s.maxHeight, (v) => node.setMaxHeight(v), (v) => node.setMaxHeightPercent(v));
+
+  applyEdges(s.margin, (e, v) => node.setMargin(e, v), (e, v) => node.setMarginPercent(e, v), (e) => node.setMarginAuto(e));
+  applyEdges(s.padding, (e, v) => node.setPadding(e, v), (e, v) => node.setPaddingPercent(e, v));
+  applyEdges(s.position, (e, v) => node.setPosition(e, v), (e, v) => node.setPositionPercent(e, v));
+
+  if (s.gap) {
+    if (s.gap.all !== undefined) node.setGap(GUTTER.all, s.gap.all);
+    if (s.gap.row !== undefined) node.setGap(GUTTER.row, s.gap.row);
+    if (s.gap.column !== undefined) node.setGap(GUTTER.column, s.gap.column);
+  }
+}
+
+/** Returns a `YogaLayoutFn`: input IR -> Frame[] (one per node, same order). */
+export function createYogaLayoutFn() {
+  return function layout(input) {
+    const yogaNodes = input.nodes.map(() => Yoga.Node.create());
+    input.nodes.forEach((n, i) => applyStyle(yogaNodes[i], n.style));
+    input.nodes.forEach((n, i) => {
+      n.children.forEach((childIndex, slot) => {
+        yogaNodes[i].insertChild(yogaNodes[childIndex], slot);
+      });
+    });
+
+    const root = yogaNodes[input.root];
+    const w = typeof input.width === 'number' ? input.width : undefined;
+    const h = typeof input.height === 'number' ? input.height : undefined;
+    root.calculateLayout(w, h, Yoga.DIRECTION_LTR);
+
+    const frames = yogaNodes.map((n) => {
+      const l = n.getComputedLayout();
+      return { left: l.left, top: l.top, width: l.width, height: l.height };
+    });
+
+    root.freeRecursive();
+    return frames;
+  };
+}

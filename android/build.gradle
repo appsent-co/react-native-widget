@@ -1,0 +1,73 @@
+// Library module: the reusable widget renderer (SerializedNode JSON -> RemoteViews).
+// Pure Kotlin for now — the Hermes/JNI layer (src/main/cpp) is Phase 1b and is
+// intentionally NOT wired into externalNativeBuild yet, so this builds without a
+// prebuilt Hermes.
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
+
+android {
+    namespace 'com.appsent.widget'
+    compileSdk 35
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        // API 31+ floor: required for RemoteViews.setViewLayoutWidth/Height/Margin
+        // (runtime sizing for the Yoga-driven layout) and setOnCheckedChangeResponse
+        // (Toggle -> Switch in Phase 2).
+        minSdk 31
+
+        // Dev floor: arm64 covers Apple-Silicon emulators + real devices. Add
+        // 'x86_64' (Intel emulators) / 'armeabi-v7a' / 'x86' for release.
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                // AGP's CMake default is c++_static, but the Hermes/JSI prefab
+                // libs (and libhermesvm.so's NEEDED libc++_shared.so) require
+                // the shared STL — they must all share one C++ runtime.
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    // Phase 1b: embed Hermes via JNI (librnwidget.so) to run the JS bundle
+    // headlessly. Prefab exposes the Hermes/JSI headers + .so from the AAR deps.
+    buildFeatures {
+        prefab true
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
+
+    // WidgetStorage persistence. datastore-preferences pulls kotlinx-coroutines
+    // (runBlocking / Flow.first) transitively; we read/write blocking on the
+    // provider's background thread.
+    implementation 'androidx.datastore:datastore-preferences:1.1.1'
+
+    // Hermes VM (libhermesvm.so + <hermes/*>) and JSI (libjsi.so + <jsi/*>),
+    // consumed via CMake prefab. These are the same native libs an RN app
+    // already ships; the widget runtime runs in the app process and reuses them.
+    // Versions are a matched pair (RN 0.83.6 bundles Hermes 0.14.1).
+    implementation 'com.facebook.hermes:hermes-android:0.14.1'
+    implementation 'com.facebook.react:react-android:0.83.6'
+
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,958 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		03C2AE32EF9EB8787D2B850D /* LayoutResults.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1187B547C985E3109DCBA79D /* LayoutResults.cpp */; };
+		0419A58273E38C4F8043C111 /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C76972F99699E3A77AEF7C /* Style.swift */; };
+		095E97DD41C341DF13510047 /* RNWidgetHermesHost.mm in Sources */ = {isa = PBXBuildFile; fileRef = 16F37183AB523EFDFF87A9F6 /* RNWidgetHermesHost.mm */; };
+		0CF8D535D753B1939766E9D0 /* PixelGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F3A4566468D6A57265A24F5B /* PixelGrid.cpp */; };
+		1AE0FC15060ADF3BBD14FD32 /* AbsoluteLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E55B03649EA2B9AAF85EE335 /* AbsoluteLayout.cpp */; };
+		1B8D48AE6186BEA5AE59EB73 /* YGConfig.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4858E70B05FB4BE1516C0533 /* YGConfig.cpp */; };
+		1D6DFDBA38F6DEE619C09DF4 /* YGValue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C7632666E9981813F2334EF2 /* YGValue.cpp */; };
+		2261AC9D3F34616967FC59A2 /* RNWidgetActionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912382FE1C90632FDD1BB727 /* RNWidgetActionIntent.swift */; };
+		2284E056C82B0DE55353469D /* Cache.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6D83A85BBE69AF63A5F4994A /* Cache.cpp */; };
+		23D02DD126DBCA5F9DB2C60D /* Node.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C1AF4E00105EBD25BAC543D /* Node.cpp */; };
+		307C0F5512C7732FB4E2D332 /* YGConfig.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4858E70B05FB4BE1516C0533 /* YGConfig.cpp */; };
+		35B64A506AAE0D0741D0E49D /* hermes.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 4D486C4552D42489486017A8 /* hermes.xcframework */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3E20D93189054493AEF2AE7E /* Config.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AB6F611BC46A31F296B08073 /* Config.cpp */; };
+		3E8F52EBBD020494C040EE15 /* RNWidgetStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC0A896482B038AEA62568C /* RNWidgetStorage.swift */; };
+		427F251311CA7C2BFC0BB4D1 /* widget.bundle.js in Resources */ = {isa = PBXBuildFile; fileRef = 6D843953BF19B5F68379444D /* widget.bundle.js */; };
+		441DEFEBDEEA0C4B733FD5B8 /* YGNodeStyle.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C3F455A5E33F9AC5EBEB6EA4 /* YGNodeStyle.cpp */; };
+		4CC3D6146D388205A8EC9F91 /* Baseline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 96708CF14C175FADB9A1C93A /* Baseline.cpp */; };
+		4E19DD701149ADC26446ECD4 /* RNWApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E739B0EDD11E3B2C07D99561 /* RNWApp.swift */; };
+		51630D277FEF01C4ED83A5FE /* AssertFatal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 36F18DA128CA785C03AFDB23 /* AssertFatal.cpp */; };
+		53E28BEB84879CA647A5A4B8 /* YGPixelGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C4AA569B0975E71EC528899B /* YGPixelGrid.cpp */; };
+		5425CF3A5053A3BBD78A6290 /* YGPixelGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C4AA569B0975E71EC528899B /* YGPixelGrid.cpp */; };
+		563AB511676B48F65A365B0E /* CalculateLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11E091C2039823A2776F8D7D /* CalculateLayout.cpp */; };
+		5A2FA096EB0736F2EA2E9768 /* Config.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AB6F611BC46A31F296B08073 /* Config.cpp */; };
+		5CD1BE263ED7BD585C50A335 /* FlexLine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F58A045CCD4F9D37E2944208 /* FlexLine.cpp */; };
+		5F4BC352650D353AA6867BA8 /* WidgetNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F95C920B376BCB2308B352 /* WidgetNode.swift */; };
+		60B05FEC63DEAFBBBD6E0377 /* Node.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C1AF4E00105EBD25BAC543D /* Node.cpp */; };
+		619430D0BE336823C95F6B4E /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C76972F99699E3A77AEF7C /* Style.swift */; };
+		7034A7EA341CC12260435D08 /* event.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6E50E2FD5D7D5320615878AA /* event.cpp */; };
+		80AAEA3EBB8B116666970394 /* YGNode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DD6B38E8002B6FC99526C0E5 /* YGNode.cpp */; };
+		88D75DCEC0DEE27E075FFE0D /* RNWidgetStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC0A896482B038AEA62568C /* RNWidgetStorage.swift */; };
+		8B0BE68324ED40D934D8E1EE /* WidgetNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F95C920B376BCB2308B352 /* WidgetNode.swift */; };
+		8F72AF9E634F1218A634EF3B /* Cache.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6D83A85BBE69AF63A5F4994A /* Cache.cpp */; };
+		904942FCC68FA770C8BABDEF /* YGNode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DD6B38E8002B6FC99526C0E5 /* YGNode.cpp */; };
+		94043009D0D2648A6DDFA396 /* YGEnums.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C85DAE4C6DCCA519ADB2A25 /* YGEnums.cpp */; };
+		9D9A76A066DED38A02A40163 /* Log.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BFCE72CF5E0647FB55105E5B /* Log.cpp */; };
+		A14A53C4BDE829EBC2BEE5A1 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A309BB3C36683944D93FE5 /* ContentView.swift */; };
+		A94FCDEA77AE1121D98DBB58 /* YGNodeLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 262C40C9297673948F0F6EFB /* YGNodeLayout.cpp */; };
+		AC0B728469E1852D5E5DA77B /* RNWidgetHermesHost.mm in Sources */ = {isa = PBXBuildFile; fileRef = 16F37183AB523EFDFF87A9F6 /* RNWidgetHermesHost.mm */; };
+		AD10A64EE8C669FF94C0312E /* YGNodeLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 262C40C9297673948F0F6EFB /* YGNodeLayout.cpp */; };
+		AD93608E5C68FC7D7E23164A /* RNWWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5B5779CA06CFBA102C0A07 /* RNWWidget.swift */; };
+		ADAC818B8AAD791BE5F24AC1 /* YGValue.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C7632666E9981813F2334EF2 /* YGValue.cpp */; };
+		B042913097F90B430595BB7C /* Log.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BFCE72CF5E0647FB55105E5B /* Log.cpp */; };
+		B6B13A64E3A9C8B804EFAB20 /* YGEnums.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4C85DAE4C6DCCA519ADB2A25 /* YGEnums.cpp */; };
+		B9E18B923DE65549F3D991A2 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AB01C0E0A1CE4CE8E6FD0A8 /* JSONValue.swift */; };
+		BA9189F1B89F1F132B56FE14 /* widget.bundle.js in Resources */ = {isa = PBXBuildFile; fileRef = 6D843953BF19B5F68379444D /* widget.bundle.js */; };
+		BBA4495BB5BEC91604D5AAFD /* event.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6E50E2FD5D7D5320615878AA /* event.cpp */; };
+		BDA984190603C0CF053E16FB /* Baseline.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 96708CF14C175FADB9A1C93A /* Baseline.cpp */; };
+		BDB02BCF419E219494A7A62B /* hermes.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4D486C4552D42489486017A8 /* hermes.xcframework */; };
+		BE00DEBFFBFBA9159416F072 /* AssertFatal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 36F18DA128CA785C03AFDB23 /* AssertFatal.cpp */; };
+		BE790D57A59413BB5B7F9C51 /* YGNodeStyle.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C3F455A5E33F9AC5EBEB6EA4 /* YGNodeStyle.cpp */; };
+		C2E5F39DC81240BE7721321D /* AbsoluteLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E55B03649EA2B9AAF85EE335 /* AbsoluteLayout.cpp */; };
+		CC41CBF82F21DECCFF90BEFC /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AB01C0E0A1CE4CE8E6FD0A8 /* JSONValue.swift */; };
+		CEB58FF156EF38D872C17D4C /* WidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 15FAF5E650EFB4D052789B74 /* WidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D2F0801CD9AF6F1CFBA870F6 /* hermes.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4D486C4552D42489486017A8 /* hermes.xcframework */; };
+		E0C670EDD16DE4B02A87F6F2 /* LayoutResults.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1187B547C985E3109DCBA79D /* LayoutResults.cpp */; };
+		E3EEDB9A15262956A8FE8523 /* RNWidgetRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D75E491AE1E7A2D4922B775 /* RNWidgetRuntime.swift */; };
+		E6A39C31E909112266AC6ADB /* FlexLine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F58A045CCD4F9D37E2944208 /* FlexLine.cpp */; };
+		EA0CB4EC150D3B0A6C1B0CDB /* RNWidgetRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D75E491AE1E7A2D4922B775 /* RNWidgetRuntime.swift */; };
+		EBED59096EB90583DA0167AF /* WidgetTreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E96AB5FE8DF3E3D5D51943C /* WidgetTreeView.swift */; };
+		F2E97776A35EF4EAA66C636B /* CalculateLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11E091C2039823A2776F8D7D /* CalculateLayout.cpp */; };
+		F48EBAC463B4D8284F2F249F /* hermes.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 4D486C4552D42489486017A8 /* hermes.xcframework */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F67FDBFA0D20AB8FBB0BC506 /* PixelGrid.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F3A4566468D6A57265A24F5B /* PixelGrid.cpp */; };
+		FA994B997284AC66EC2770B4 /* RNWidgetActionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912382FE1C90632FDD1BB727 /* RNWidgetActionIntent.swift */; };
+		FD426477DB12A604C04F67F9 /* WidgetTreeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E96AB5FE8DF3E3D5D51943C /* WidgetTreeView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E04252A3F473760308440BBE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FC861E4DA50D79F886D685A6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FB27AEE3B94A97DA75B6A0CC;
+			remoteInfo = WidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		6572329EE045CC3A581A8773 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				35B64A506AAE0D0741D0E49D /* hermes.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8A33A620DE069D19E7DD1B30 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CEB58FF156EF38D872C17D4C /* WidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BC7A5CCB03600ADB9B004BED /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				F48EBAC463B4D8284F2F249F /* hermes.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		01600A95CAEC3D1F0A3D2894 /* Comparison.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Comparison.h; sourceTree = "<group>"; };
+		073C6058453CD42FBE2FFE09 /* Wrap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Wrap.h; sourceTree = "<group>"; };
+		0BA314BCB3E1EFC3F5F14B88 /* YGPixelGrid.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGPixelGrid.h; sourceTree = "<group>"; };
+		1187B547C985E3109DCBA79D /* LayoutResults.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = LayoutResults.cpp; sourceTree = "<group>"; };
+		11E091C2039823A2776F8D7D /* CalculateLayout.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = CalculateLayout.cpp; sourceTree = "<group>"; };
+		12D1D537BD038780A5788B37 /* Justify.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Justify.h; sourceTree = "<group>"; };
+		13FD745C803966942EA2E267 /* Baseline.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Baseline.h; sourceTree = "<group>"; };
+		15FAF5E650EFB4D052789B74 /* WidgetExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = WidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		16F37183AB523EFDFF87A9F6 /* RNWidgetHermesHost.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RNWidgetHermesHost.mm; sourceTree = "<group>"; };
+		23624FEE720C4899C3CD90A4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		2507B89DDC85B8CB83062308 /* BoxSizing.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BoxSizing.h; sourceTree = "<group>"; };
+		262C40C9297673948F0F6EFB /* YGNodeLayout.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGNodeLayout.cpp; sourceTree = "<group>"; };
+		2AB01C0E0A1CE4CE8E6FD0A8 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
+		2DCF3CE1D3A268721385B8BE /* LayoutResults.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LayoutResults.h; sourceTree = "<group>"; };
+		331C1D7B5A536C9473E75B49 /* Align.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Align.h; sourceTree = "<group>"; };
+		33ACDD90C76ED13030558768 /* StyleLength.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleLength.h; sourceTree = "<group>"; };
+		35658CAF143E4F8C85DCC12B /* StyleValueHandle.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleValueHandle.h; sourceTree = "<group>"; };
+		36F18DA128CA785C03AFDB23 /* AssertFatal.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AssertFatal.cpp; sourceTree = "<group>"; };
+		3A694C92F83765F026DC6C30 /* TrailingPosition.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TrailingPosition.h; sourceTree = "<group>"; };
+		3B8FE2842B99CCFDD2A8B2A0 /* WidgetExampleApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WidgetExampleApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		40BFCAEF374305DF37C95B8A /* PositionType.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PositionType.h; sourceTree = "<group>"; };
+		4549470CEDD0378030519C87 /* NodeType.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NodeType.h; sourceTree = "<group>"; };
+		4858E70B05FB4BE1516C0533 /* YGConfig.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGConfig.cpp; sourceTree = "<group>"; };
+		4B2396BA3AC1187FDD3E286D /* SizingMode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SizingMode.h; sourceTree = "<group>"; };
+		4BE535DA916FEE425FDCBE5E /* FlexDirection.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlexDirection.h; sourceTree = "<group>"; };
+		4C7626D6810F112825B3140A /* AssertFatal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AssertFatal.h; sourceTree = "<group>"; };
+		4C85DAE4C6DCCA519ADB2A25 /* YGEnums.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGEnums.cpp; sourceTree = "<group>"; };
+		4D13CC9F42DB733CA9046012 /* Gutter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Gutter.h; sourceTree = "<group>"; };
+		4D486C4552D42489486017A8 /* hermes.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = hermes.xcframework; path = ../../ios/vendor/hermes.xcframework; sourceTree = "<group>"; };
+		4D5B5779CA06CFBA102C0A07 /* RNWWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RNWWidget.swift; sourceTree = "<group>"; };
+		4ED4425B1149DADB022AD5ED /* YGEnums.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGEnums.h; sourceTree = "<group>"; };
+		5C27C54428C5A1F31917F605 /* Style.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Style.h; sourceTree = "<group>"; };
+		5D75E491AE1E7A2D4922B775 /* RNWidgetRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RNWidgetRuntime.swift; sourceTree = "<group>"; };
+		61FBD9113660CB4F50B7D412 /* FlexDirection.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlexDirection.h; sourceTree = "<group>"; };
+		6244132FEE48D9AC78B97D12 /* YogaEnums.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YogaEnums.h; sourceTree = "<group>"; };
+		63038198112978A3418B90E8 /* Edge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Edge.h; sourceTree = "<group>"; };
+		63CBE1D71B4EFA9C22C0D433 /* Errata.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Errata.h; sourceTree = "<group>"; };
+		65DBFBE95BC382F42543B8B1 /* FloatOptional.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FloatOptional.h; sourceTree = "<group>"; };
+		666C48FB85C2BC862EB23B80 /* AbsoluteLayout.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AbsoluteLayout.h; sourceTree = "<group>"; };
+		6A5D4470D0CEEF8DA447FA44 /* YGMacros.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGMacros.h; sourceTree = "<group>"; };
+		6D83A85BBE69AF63A5F4994A /* Cache.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Cache.cpp; sourceTree = "<group>"; };
+		6D843953BF19B5F68379444D /* widget.bundle.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = widget.bundle.js; sourceTree = "<group>"; };
+		6E50E2FD5D7D5320615878AA /* event.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = event.cpp; sourceTree = "<group>"; };
+		6E96AB5FE8DF3E3D5D51943C /* WidgetTreeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetTreeView.swift; sourceTree = "<group>"; };
+		7A6E7507902690E3726D6C85 /* Unit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Unit.h; sourceTree = "<group>"; };
+		7DD3AA081ACEEE97AEBD2CF7 /* YGNodeStyle.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGNodeStyle.h; sourceTree = "<group>"; };
+		7E3B354E789BB677B0D232B5 /* PixelGrid.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PixelGrid.h; sourceTree = "<group>"; };
+		8628E8648A01FB4520DCE8B9 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		87C5D0438EC5C4FAFE7AD681 /* StyleValuePool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleValuePool.h; sourceTree = "<group>"; };
+		882706B56F4CF3182D8E1595 /* LogLevel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LogLevel.h; sourceTree = "<group>"; };
+		8A16AA47761FBE17D2CF927C /* Config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Config.h; sourceTree = "<group>"; };
+		8A5AB9AE7B5A55CB3060C229 /* PhysicalEdge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PhysicalEdge.h; sourceTree = "<group>"; };
+		8D094908F247B1058AA8B868 /* RNWidgetHermesHost.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RNWidgetHermesHost.h; sourceTree = "<group>"; };
+		8D3361EE5D838ED078677291 /* Cache.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Cache.h; sourceTree = "<group>"; };
+		8D3F9B8066C97DCFC2BCB17A /* YGValue.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGValue.h; sourceTree = "<group>"; };
+		912382FE1C90632FDD1BB727 /* RNWidgetActionIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RNWidgetActionIntent.swift; sourceTree = "<group>"; };
+		93F1BFFE1417B6BB9FF2D18A /* Align.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Align.h; sourceTree = "<group>"; };
+		95A309BB3C36683944D93FE5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		96708CF14C175FADB9A1C93A /* Baseline.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Baseline.cpp; sourceTree = "<group>"; };
+		9692D3CA0CEF6B0E09458C58 /* YGNode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGNode.h; sourceTree = "<group>"; };
+		975EB1E2C99DD8820D258D3E /* FlexLine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FlexLine.h; sourceTree = "<group>"; };
+		99ADDD3D12EC20CF56D411EB /* BoundAxis.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BoundAxis.h; sourceTree = "<group>"; };
+		9C16458CD786C41972A0BB50 /* event.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = event.h; sourceTree = "<group>"; };
+		9C1AF4E00105EBD25BAC543D /* Node.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Node.cpp; sourceTree = "<group>"; };
+		9D2897FAD363A3BA3708FDBB /* YGConfig.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGConfig.h; sourceTree = "<group>"; };
+		9D6B405A06B1AAB41A5CB2AC /* MeasureMode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MeasureMode.h; sourceTree = "<group>"; };
+		9E495EB05842A29C55B5D3CB /* YGNodeLayout.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = YGNodeLayout.h; sourceTree = "<group>"; };
+		A1C76972F99699E3A77AEF7C /* Style.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Style.swift; sourceTree = "<group>"; };
+		A35FFA1F6C931E69FFBE6090 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A43A85749418B822BE72CDCC /* SmallValueBuffer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmallValueBuffer.h; sourceTree = "<group>"; };
+		A82EBCEC8298475237B11E95 /* ExperimentalFeature.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ExperimentalFeature.h; sourceTree = "<group>"; };
+		AB6F611BC46A31F296B08073 /* Config.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Config.cpp; sourceTree = "<group>"; };
+		AD2E4A4C02CC6740C5B5A20E /* Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
+		B0EA4CF4C8BA6AAAD050EE28 /* Direction.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Direction.h; sourceTree = "<group>"; };
+		B554AD9B32294E13E190B695 /* LayoutableChildren.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LayoutableChildren.h; sourceTree = "<group>"; };
+		BFCE72CF5E0647FB55105E5B /* Log.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Log.cpp; sourceTree = "<group>"; };
+		C1411B3ED4C58CD478750D6A /* Overflow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Overflow.h; sourceTree = "<group>"; };
+		C3F455A5E33F9AC5EBEB6EA4 /* YGNodeStyle.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGNodeStyle.cpp; sourceTree = "<group>"; };
+		C4AA569B0975E71EC528899B /* YGPixelGrid.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGPixelGrid.cpp; sourceTree = "<group>"; };
+		C605A03858843687E1F6D26B /* StyleSizeLength.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleSizeLength.h; sourceTree = "<group>"; };
+		C7632666E9981813F2334EF2 /* YGValue.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGValue.cpp; sourceTree = "<group>"; };
+		CA0F7B5C5397082BF881E44E /* Log.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Log.h; sourceTree = "<group>"; };
+		D3BFBC6468D61F088E0B9D5B /* Node.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Node.h; sourceTree = "<group>"; };
+		D47F221C6EF151E4233076F8 /* CalculateLayout.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CalculateLayout.h; sourceTree = "<group>"; };
+		D5F95C920B376BCB2308B352 /* WidgetNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetNode.swift; sourceTree = "<group>"; };
+		DD6B38E8002B6FC99526C0E5 /* YGNode.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = YGNode.cpp; sourceTree = "<group>"; };
+		DFC0A896482B038AEA62568C /* RNWidgetStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RNWidgetStorage.swift; sourceTree = "<group>"; };
+		E55B03649EA2B9AAF85EE335 /* AbsoluteLayout.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AbsoluteLayout.cpp; sourceTree = "<group>"; };
+		E739B0EDD11E3B2C07D99561 /* RNWApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RNWApp.swift; sourceTree = "<group>"; };
+		E8C84E8AC50D4BE658B32DFE /* Display.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Display.h; sourceTree = "<group>"; };
+		F148B94E2426F76002B0F91E /* Yoga.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Yoga.h; sourceTree = "<group>"; };
+		F3A4566468D6A57265A24F5B /* PixelGrid.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = PixelGrid.cpp; sourceTree = "<group>"; };
+		F51F2B60C8BFC3224CCDBD02 /* CachedMeasurement.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CachedMeasurement.h; sourceTree = "<group>"; };
+		F58A045CCD4F9D37E2944208 /* FlexLine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = FlexLine.cpp; sourceTree = "<group>"; };
+		F5A0AD75CD29B56414212260 /* Dimension.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Dimension.h; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3AB8FA5EEB4BC5670415FD17 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D2F0801CD9AF6F1CFBA870F6 /* hermes.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		480F457918FEC39BC79BD7A0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BDB02BCF419E219494A7A62B /* hermes.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0D1688FCA1A57C08C537C4DC /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				F80A03D0E7C2F622F574BBB5 /* RNWidget */,
+				617F87B8107E1E4CBFF737F9 /* RNWidgetHost */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		195A47760B6DFA266D3F8774 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				8628E8648A01FB4520DCE8B9 /* App.entitlements */,
+				95A309BB3C36683944D93FE5 /* ContentView.swift */,
+				23624FEE720C4899C3CD90A4 /* Info.plist */,
+				E739B0EDD11E3B2C07D99561 /* RNWApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		41D20FD566499E8BBD205C76 /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				0D1688FCA1A57C08C537C4DC /* Sources */,
+				95D56D1EBDFD08D1EED391A7 /* vendor */,
+			);
+			path = ios;
+			sourceTree = "<group>";
+		};
+		484B393267054B062616D6F2 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				6D843953BF19B5F68379444D /* widget.bundle.js */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		4DD764C2010EFAFA432286E9 /* include */ = {
+			isa = PBXGroup;
+			children = (
+				8D094908F247B1058AA8B868 /* RNWidgetHermesHost.h */,
+			);
+			path = include;
+			sourceTree = "<group>";
+		};
+		51AB47A8BFA500ED5E13E0D0 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				4D486C4552D42489486017A8 /* hermes.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		55FCE8F3A62F019CF1E5BCF9 /* yoga */ = {
+			isa = PBXGroup;
+			children = (
+				9FBCB6A4546F5FFEB8B499EB /* yoga */,
+			);
+			path = yoga;
+			sourceTree = "<group>";
+		};
+		617F87B8107E1E4CBFF737F9 /* RNWidgetHost */ = {
+			isa = PBXGroup;
+			children = (
+				16F37183AB523EFDFF87A9F6 /* RNWidgetHermesHost.mm */,
+				4DD764C2010EFAFA432286E9 /* include */,
+			);
+			path = RNWidgetHost;
+			sourceTree = "<group>";
+		};
+		6F3611DADA18AF84DDA595AA /* Widget */ = {
+			isa = PBXGroup;
+			children = (
+				A35FFA1F6C931E69FFBE6090 /* Info.plist */,
+				4D5B5779CA06CFBA102C0A07 /* RNWWidget.swift */,
+				AD2E4A4C02CC6740C5B5A20E /* Widget.entitlements */,
+			);
+			path = Widget;
+			sourceTree = "<group>";
+		};
+		90F55B691AB30AB1725458D7 /* enums */ = {
+			isa = PBXGroup;
+			children = (
+				93F1BFFE1417B6BB9FF2D18A /* Align.h */,
+				2507B89DDC85B8CB83062308 /* BoxSizing.h */,
+				F5A0AD75CD29B56414212260 /* Dimension.h */,
+				B0EA4CF4C8BA6AAAD050EE28 /* Direction.h */,
+				E8C84E8AC50D4BE658B32DFE /* Display.h */,
+				63038198112978A3418B90E8 /* Edge.h */,
+				63CBE1D71B4EFA9C22C0D433 /* Errata.h */,
+				A82EBCEC8298475237B11E95 /* ExperimentalFeature.h */,
+				4BE535DA916FEE425FDCBE5E /* FlexDirection.h */,
+				4D13CC9F42DB733CA9046012 /* Gutter.h */,
+				12D1D537BD038780A5788B37 /* Justify.h */,
+				882706B56F4CF3182D8E1595 /* LogLevel.h */,
+				9D6B405A06B1AAB41A5CB2AC /* MeasureMode.h */,
+				4549470CEDD0378030519C87 /* NodeType.h */,
+				C1411B3ED4C58CD478750D6A /* Overflow.h */,
+				8A5AB9AE7B5A55CB3060C229 /* PhysicalEdge.h */,
+				40BFCAEF374305DF37C95B8A /* PositionType.h */,
+				7A6E7507902690E3726D6C85 /* Unit.h */,
+				073C6058453CD42FBE2FFE09 /* Wrap.h */,
+				6244132FEE48D9AC78B97D12 /* YogaEnums.h */,
+			);
+			path = enums;
+			sourceTree = "<group>";
+		};
+		93A788C1D21843187C06B100 /* node */ = {
+			isa = PBXGroup;
+			children = (
+				F51F2B60C8BFC3224CCDBD02 /* CachedMeasurement.h */,
+				B554AD9B32294E13E190B695 /* LayoutableChildren.h */,
+				1187B547C985E3109DCBA79D /* LayoutResults.cpp */,
+				2DCF3CE1D3A268721385B8BE /* LayoutResults.h */,
+				9C1AF4E00105EBD25BAC543D /* Node.cpp */,
+				D3BFBC6468D61F088E0B9D5B /* Node.h */,
+			);
+			path = node;
+			sourceTree = "<group>";
+		};
+		95D56D1EBDFD08D1EED391A7 /* vendor */ = {
+			isa = PBXGroup;
+			children = (
+				55FCE8F3A62F019CF1E5BCF9 /* yoga */,
+			);
+			path = vendor;
+			sourceTree = "<group>";
+		};
+		9FBCB6A4546F5FFEB8B499EB /* yoga */ = {
+			isa = PBXGroup;
+			children = (
+				4858E70B05FB4BE1516C0533 /* YGConfig.cpp */,
+				9D2897FAD363A3BA3708FDBB /* YGConfig.h */,
+				4C85DAE4C6DCCA519ADB2A25 /* YGEnums.cpp */,
+				4ED4425B1149DADB022AD5ED /* YGEnums.h */,
+				6A5D4470D0CEEF8DA447FA44 /* YGMacros.h */,
+				DD6B38E8002B6FC99526C0E5 /* YGNode.cpp */,
+				9692D3CA0CEF6B0E09458C58 /* YGNode.h */,
+				262C40C9297673948F0F6EFB /* YGNodeLayout.cpp */,
+				9E495EB05842A29C55B5D3CB /* YGNodeLayout.h */,
+				C3F455A5E33F9AC5EBEB6EA4 /* YGNodeStyle.cpp */,
+				7DD3AA081ACEEE97AEBD2CF7 /* YGNodeStyle.h */,
+				C4AA569B0975E71EC528899B /* YGPixelGrid.cpp */,
+				0BA314BCB3E1EFC3F5F14B88 /* YGPixelGrid.h */,
+				C7632666E9981813F2334EF2 /* YGValue.cpp */,
+				8D3F9B8066C97DCFC2BCB17A /* YGValue.h */,
+				F148B94E2426F76002B0F91E /* Yoga.h */,
+				F5DFFDCE19808DCB05B727D9 /* algorithm */,
+				F8FE2E601BF0F780BAFAE625 /* config */,
+				FE3C9E944BDDB88454525216 /* debug */,
+				90F55B691AB30AB1725458D7 /* enums */,
+				A41FF332C6750234299F93E1 /* event */,
+				93A788C1D21843187C06B100 /* node */,
+				D457BDA3DDF6B2A9B08BAB1D /* numeric */,
+				D7DCDB527480DA9C7CB6A808 /* style */,
+			);
+			path = yoga;
+			sourceTree = "<group>";
+		};
+		A41FF332C6750234299F93E1 /* event */ = {
+			isa = PBXGroup;
+			children = (
+				6E50E2FD5D7D5320615878AA /* event.cpp */,
+				9C16458CD786C41972A0BB50 /* event.h */,
+			);
+			path = event;
+			sourceTree = "<group>";
+		};
+		C8858A5727BFF8A5013A2AEB = {
+			isa = PBXGroup;
+			children = (
+				195A47760B6DFA266D3F8774 /* App */,
+				CAE87F0E7BED1BCBCF607D32 /* react-native-widget */,
+				484B393267054B062616D6F2 /* Resources */,
+				6F3611DADA18AF84DDA595AA /* Widget */,
+				51AB47A8BFA500ED5E13E0D0 /* Frameworks */,
+				FC773617A28C1A742C56D5BE /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CAE87F0E7BED1BCBCF607D32 /* react-native-widget */ = {
+			isa = PBXGroup;
+			children = (
+				41D20FD566499E8BBD205C76 /* ios */,
+			);
+			name = "react-native-widget";
+			path = ../..;
+			sourceTree = "<group>";
+		};
+		D457BDA3DDF6B2A9B08BAB1D /* numeric */ = {
+			isa = PBXGroup;
+			children = (
+				01600A95CAEC3D1F0A3D2894 /* Comparison.h */,
+				65DBFBE95BC382F42543B8B1 /* FloatOptional.h */,
+			);
+			path = numeric;
+			sourceTree = "<group>";
+		};
+		D7DCDB527480DA9C7CB6A808 /* style */ = {
+			isa = PBXGroup;
+			children = (
+				A43A85749418B822BE72CDCC /* SmallValueBuffer.h */,
+				5C27C54428C5A1F31917F605 /* Style.h */,
+				33ACDD90C76ED13030558768 /* StyleLength.h */,
+				C605A03858843687E1F6D26B /* StyleSizeLength.h */,
+				35658CAF143E4F8C85DCC12B /* StyleValueHandle.h */,
+				87C5D0438EC5C4FAFE7AD681 /* StyleValuePool.h */,
+			);
+			path = style;
+			sourceTree = "<group>";
+		};
+		F5DFFDCE19808DCB05B727D9 /* algorithm */ = {
+			isa = PBXGroup;
+			children = (
+				E55B03649EA2B9AAF85EE335 /* AbsoluteLayout.cpp */,
+				666C48FB85C2BC862EB23B80 /* AbsoluteLayout.h */,
+				331C1D7B5A536C9473E75B49 /* Align.h */,
+				96708CF14C175FADB9A1C93A /* Baseline.cpp */,
+				13FD745C803966942EA2E267 /* Baseline.h */,
+				99ADDD3D12EC20CF56D411EB /* BoundAxis.h */,
+				6D83A85BBE69AF63A5F4994A /* Cache.cpp */,
+				8D3361EE5D838ED078677291 /* Cache.h */,
+				11E091C2039823A2776F8D7D /* CalculateLayout.cpp */,
+				D47F221C6EF151E4233076F8 /* CalculateLayout.h */,
+				61FBD9113660CB4F50B7D412 /* FlexDirection.h */,
+				F58A045CCD4F9D37E2944208 /* FlexLine.cpp */,
+				975EB1E2C99DD8820D258D3E /* FlexLine.h */,
+				F3A4566468D6A57265A24F5B /* PixelGrid.cpp */,
+				7E3B354E789BB677B0D232B5 /* PixelGrid.h */,
+				4B2396BA3AC1187FDD3E286D /* SizingMode.h */,
+				3A694C92F83765F026DC6C30 /* TrailingPosition.h */,
+			);
+			path = algorithm;
+			sourceTree = "<group>";
+		};
+		F80A03D0E7C2F622F574BBB5 /* RNWidget */ = {
+			isa = PBXGroup;
+			children = (
+				2AB01C0E0A1CE4CE8E6FD0A8 /* JSONValue.swift */,
+				912382FE1C90632FDD1BB727 /* RNWidgetActionIntent.swift */,
+				5D75E491AE1E7A2D4922B775 /* RNWidgetRuntime.swift */,
+				DFC0A896482B038AEA62568C /* RNWidgetStorage.swift */,
+				A1C76972F99699E3A77AEF7C /* Style.swift */,
+				D5F95C920B376BCB2308B352 /* WidgetNode.swift */,
+				6E96AB5FE8DF3E3D5D51943C /* WidgetTreeView.swift */,
+			);
+			path = RNWidget;
+			sourceTree = "<group>";
+		};
+		F8FE2E601BF0F780BAFAE625 /* config */ = {
+			isa = PBXGroup;
+			children = (
+				AB6F611BC46A31F296B08073 /* Config.cpp */,
+				8A16AA47761FBE17D2CF927C /* Config.h */,
+			);
+			path = config;
+			sourceTree = "<group>";
+		};
+		FC773617A28C1A742C56D5BE /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				3B8FE2842B99CCFDD2A8B2A0 /* WidgetExampleApp.app */,
+				15FAF5E650EFB4D052789B74 /* WidgetExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FE3C9E944BDDB88454525216 /* debug */ = {
+			isa = PBXGroup;
+			children = (
+				36F18DA128CA785C03AFDB23 /* AssertFatal.cpp */,
+				4C7626D6810F112825B3140A /* AssertFatal.h */,
+				BFCE72CF5E0647FB55105E5B /* Log.cpp */,
+				CA0F7B5C5397082BF881E44E /* Log.h */,
+			);
+			path = debug;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DB7A00AD5330A304F055D307 /* WidgetExampleApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4CE22C7CC054505D5217BDF /* Build configuration list for PBXNativeTarget "WidgetExampleApp" */;
+			buildPhases = (
+				CD279CBAD46790E6572B52B6 /* Sources */,
+				B4063FED8E961696631A467B /* Resources */,
+				480F457918FEC39BC79BD7A0 /* Frameworks */,
+				8A33A620DE069D19E7DD1B30 /* Embed Foundation Extensions */,
+				BC7A5CCB03600ADB9B004BED /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7819DDB11037B835104B4A1A /* PBXTargetDependency */,
+			);
+			name = WidgetExampleApp;
+			packageProductDependencies = (
+			);
+			productName = WidgetExampleApp;
+			productReference = 3B8FE2842B99CCFDD2A8B2A0 /* WidgetExampleApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FB27AEE3B94A97DA75B6A0CC /* WidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 694EA20857E2F4439C974D03 /* Build configuration list for PBXNativeTarget "WidgetExtension" */;
+			buildPhases = (
+				047D9CD19AA84A35C82BB38F /* Sources */,
+				4557DED6D922F8393C886535 /* Resources */,
+				3AB8FA5EEB4BC5670415FD17 /* Frameworks */,
+				6572329EE045CC3A581A8773 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = WidgetExtension;
+			productReference = 15FAF5E650EFB4D052789B74 /* WidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FC861E4DA50D79F886D685A6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+			};
+			buildConfigurationList = E82645CBF2310321C661E79B /* Build configuration list for PBXProject "WidgetExample" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C8858A5727BFF8A5013A2AEB;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DB7A00AD5330A304F055D307 /* WidgetExampleApp */,
+				FB27AEE3B94A97DA75B6A0CC /* WidgetExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4557DED6D922F8393C886535 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BA9189F1B89F1F132B56FE14 /* widget.bundle.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B4063FED8E961696631A467B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				427F251311CA7C2BFC0BB4D1 /* widget.bundle.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		047D9CD19AA84A35C82BB38F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1AE0FC15060ADF3BBD14FD32 /* AbsoluteLayout.cpp in Sources */,
+				BE00DEBFFBFBA9159416F072 /* AssertFatal.cpp in Sources */,
+				BDA984190603C0CF053E16FB /* Baseline.cpp in Sources */,
+				8F72AF9E634F1218A634EF3B /* Cache.cpp in Sources */,
+				563AB511676B48F65A365B0E /* CalculateLayout.cpp in Sources */,
+				5A2FA096EB0736F2EA2E9768 /* Config.cpp in Sources */,
+				E6A39C31E909112266AC6ADB /* FlexLine.cpp in Sources */,
+				B9E18B923DE65549F3D991A2 /* JSONValue.swift in Sources */,
+				E0C670EDD16DE4B02A87F6F2 /* LayoutResults.cpp in Sources */,
+				9D9A76A066DED38A02A40163 /* Log.cpp in Sources */,
+				60B05FEC63DEAFBBBD6E0377 /* Node.cpp in Sources */,
+				F67FDBFA0D20AB8FBB0BC506 /* PixelGrid.cpp in Sources */,
+				AD93608E5C68FC7D7E23164A /* RNWWidget.swift in Sources */,
+				FA994B997284AC66EC2770B4 /* RNWidgetActionIntent.swift in Sources */,
+				095E97DD41C341DF13510047 /* RNWidgetHermesHost.mm in Sources */,
+				EA0CB4EC150D3B0A6C1B0CDB /* RNWidgetRuntime.swift in Sources */,
+				88D75DCEC0DEE27E075FFE0D /* RNWidgetStorage.swift in Sources */,
+				619430D0BE336823C95F6B4E /* Style.swift in Sources */,
+				8B0BE68324ED40D934D8E1EE /* WidgetNode.swift in Sources */,
+				EBED59096EB90583DA0167AF /* WidgetTreeView.swift in Sources */,
+				307C0F5512C7732FB4E2D332 /* YGConfig.cpp in Sources */,
+				B6B13A64E3A9C8B804EFAB20 /* YGEnums.cpp in Sources */,
+				80AAEA3EBB8B116666970394 /* YGNode.cpp in Sources */,
+				AD10A64EE8C669FF94C0312E /* YGNodeLayout.cpp in Sources */,
+				BE790D57A59413BB5B7F9C51 /* YGNodeStyle.cpp in Sources */,
+				5425CF3A5053A3BBD78A6290 /* YGPixelGrid.cpp in Sources */,
+				ADAC818B8AAD791BE5F24AC1 /* YGValue.cpp in Sources */,
+				7034A7EA341CC12260435D08 /* event.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CD279CBAD46790E6572B52B6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2E5F39DC81240BE7721321D /* AbsoluteLayout.cpp in Sources */,
+				51630D277FEF01C4ED83A5FE /* AssertFatal.cpp in Sources */,
+				4CC3D6146D388205A8EC9F91 /* Baseline.cpp in Sources */,
+				2284E056C82B0DE55353469D /* Cache.cpp in Sources */,
+				F2E97776A35EF4EAA66C636B /* CalculateLayout.cpp in Sources */,
+				3E20D93189054493AEF2AE7E /* Config.cpp in Sources */,
+				A14A53C4BDE829EBC2BEE5A1 /* ContentView.swift in Sources */,
+				5CD1BE263ED7BD585C50A335 /* FlexLine.cpp in Sources */,
+				CC41CBF82F21DECCFF90BEFC /* JSONValue.swift in Sources */,
+				03C2AE32EF9EB8787D2B850D /* LayoutResults.cpp in Sources */,
+				B042913097F90B430595BB7C /* Log.cpp in Sources */,
+				23D02DD126DBCA5F9DB2C60D /* Node.cpp in Sources */,
+				0CF8D535D753B1939766E9D0 /* PixelGrid.cpp in Sources */,
+				4E19DD701149ADC26446ECD4 /* RNWApp.swift in Sources */,
+				2261AC9D3F34616967FC59A2 /* RNWidgetActionIntent.swift in Sources */,
+				AC0B728469E1852D5E5DA77B /* RNWidgetHermesHost.mm in Sources */,
+				E3EEDB9A15262956A8FE8523 /* RNWidgetRuntime.swift in Sources */,
+				3E8F52EBBD020494C040EE15 /* RNWidgetStorage.swift in Sources */,
+				0419A58273E38C4F8043C111 /* Style.swift in Sources */,
+				5F4BC352650D353AA6867BA8 /* WidgetNode.swift in Sources */,
+				FD426477DB12A604C04F67F9 /* WidgetTreeView.swift in Sources */,
+				1B8D48AE6186BEA5AE59EB73 /* YGConfig.cpp in Sources */,
+				94043009D0D2648A6DDFA396 /* YGEnums.cpp in Sources */,
+				904942FCC68FA770C8BABDEF /* YGNode.cpp in Sources */,
+				A94FCDEA77AE1121D98DBB58 /* YGNodeLayout.cpp in Sources */,
+				441DEFEBDEEA0C4B733FD5B8 /* YGNodeStyle.cpp in Sources */,
+				53E28BEB84879CA647A5A4B8 /* YGPixelGrid.cpp in Sources */,
+				1D6DFDBA38F6DEE619C09DF4 /* YGValue.cpp in Sources */,
+				BBA4495BB5BEC91604D5AAFD /* event.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7819DDB11037B835104B4A1A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FB27AEE3B94A97DA75B6A0CC /* WidgetExtension */;
+			targetProxy = E04252A3F473760308440BBE /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		223AC2128D2ECF868F2B945B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../ios/vendor\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.appsent.widgetexample;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		25AF86D5065B9E99BE52CD85 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Widget/Widget.entitlements;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../ios/vendor\"",
+				);
+				INFOPLIST_FILE = Widget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.appsent.widgetexample.widget;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		6EE64680AE670EA98F04A78E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/../../ios/vendor/include",
+					"$(SRCROOT)/../../ios/vendor/yoga",
+					"$(SRCROOT)/../../ios/Sources/RNWidgetHost/include",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_LDFLAGS = (
+					"-ObjC",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/RNWidget-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		7F31F83F0A523790EC3C604E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Widget/Widget.entitlements;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../ios/vendor\"",
+				);
+				INFOPLIST_FILE = Widget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.appsent.widgetexample.widget;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		981EB59047D06D001EC3F6DB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/../../ios/vendor/include",
+					"$(SRCROOT)/../../ios/vendor/yoga",
+					"$(SRCROOT)/../../ios/Sources/RNWidgetHost/include",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_LDFLAGS = (
+					"-ObjC",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/RNWidget-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A3AEE5805EE0B2AEC6AFCC2A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../ios/vendor\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.appsent.widgetexample;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		694EA20857E2F4439C974D03 /* Build configuration list for PBXNativeTarget "WidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7F31F83F0A523790EC3C604E /* Debug */,
+				25AF86D5065B9E99BE52CD85 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B4CE22C7CC054505D5217BDF /* Build configuration list for PBXNativeTarget "WidgetExampleApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3AEE5805EE0B2AEC6AFCC2A /* Debug */,
+				223AC2128D2ECF868F2B945B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E82645CBF2310321C661E79B /* Build configuration list for PBXProject "WidgetExample" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				981EB59047D06D001EC3F6DB /* Debug */,
+				6EE64680AE670EA98F04A78E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = FC861E4DA50D79F886D685A6 /* Project object */;
+}

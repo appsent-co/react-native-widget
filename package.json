@@ -1,0 +1,45 @@
+{
+  "name": "@appsent-co/react-native-widget",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build home-screen widgets in React (Android first, raw RemoteViews + Yoga)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./headless": "./src/headless.ts"
+  },
+  "scripts": {
+    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs",
+    "test:bundle": "node test/headless.test.mjs",
+    "build:bundle": "node scripts/build-widget-bundle.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "react",
+    "react-native",
+    "widget",
+    "android",
+    "remoteviews",
+    "yoga",
+    "react-reconciler"
+  ],
+  "author": "Appsent <maxence@appsent.com> (https://appsent.com)",
+  "license": "MIT",
+  "peerDependencies": {
+    "react": ">=19.0.0"
+  },
+  "dependencies": {
+    "react-reconciler": "0.32.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.1.0",
+    "@types/react-reconciler": "^0.28.9",
+    "esbuild": "^0.24.2",
+    "react": "19.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.2",
+    "yoga-layout": "^3.2.1"
+  },
+  "packageManager": "pnpm@10.33.4+sha512.1c67b3b359b2d408119ba1ed289f34b8fc3c6873412bec6fd264fbdc82489e510fcbecb9ce9d22dae7f3b76269d8441046014bdca53b9979cd7a561ad631b800"
+}

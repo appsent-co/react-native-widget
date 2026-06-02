@@ -1,0 +1,141 @@
+# ---------------------------------------------------------------------------
+# Node / JavaScript
+# ---------------------------------------------------------------------------
+node_modules/
+jspm_packages/
+.npm/
+*.tgz
+.eslintcache
+.node_repl_history
+
+# Package manager logs / debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.log
+logs/
+
+# Yarn (berry)
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+.pnp.*
+
+# ---------------------------------------------------------------------------
+# Build output / compiled library
+# ---------------------------------------------------------------------------
+dist/
+build/
+lib/
+lib-commonjs/
+lib-module/
+lib-typescript/
+out/
+*.tsbuildinfo
+.cache/
+.turbo/
+
+# ---------------------------------------------------------------------------
+# React Native / Metro / Expo
+# ---------------------------------------------------------------------------
+.metro-health-check*
+.expo/
+.expo-shared/
+*.jsbundle
+
+# ---------------------------------------------------------------------------
+# Android
+# ---------------------------------------------------------------------------
+*.iml
+.gradle/
+local.properties
+*.hprof
+.cxx/
+android/app/build/
+android/build/
+android/.gradle/
+android/.idea/
+android/captures/
+android/.externalNativeBuild/
+android/keystores/debug.keystore
+**/android/build/
+**/android/.gradle/
+**/android/app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# ---------------------------------------------------------------------------
+# iOS / Xcode
+# ---------------------------------------------------------------------------
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+xcuserdata/
+*.xccheckout
+*.moved-aside
+DerivedData/
+*.hmap
+*.ipa
+*.xcuserstate
+*.xcscmblueprint
+ios/Pods/
+**/ios/Pods/
+ios/build/
+**/ios/build/
+ios/.xcode.env.local
+**/.xcode.env.local
+
+# CocoaPods
+Pods/
+
+# ---------------------------------------------------------------------------
+# Testing / coverage
+# ---------------------------------------------------------------------------
+coverage/
+*.lcov
+.nyc_output/
+.jest/
+
+# ---------------------------------------------------------------------------
+# Editors / IDEs
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ---------------------------------------------------------------------------
+# Environment / secrets
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+
+# ---------------------------------------------------------------------------
+# OS files
+# ---------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
