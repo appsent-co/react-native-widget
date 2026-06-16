@@ -1,0 +1,59 @@
+{
+  "_meta": {
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "description": "Row root cell 200x100 with a fixed 50x40 box + a flex:1 box. Exercises FlexDirection.Row=2 and flex shorthand expansion (grow1/shrink1/basis0)."
+  },
+  "input": {
+    "root": 0,
+    "width": 200,
+    "height": 100,
+    "nodes": [
+      {
+        "style": {
+          "flexDirection": 2,
+          "width": 200,
+          "height": 100
+        },
+        "children": [
+          1,
+          2
+        ]
+      },
+      {
+        "style": {
+          "width": 50,
+          "height": 40
+        },
+        "children": []
+      },
+      {
+        "style": {
+          "flexGrow": 1,
+          "flexShrink": 1,
+          "flexBasis": 0
+        },
+        "children": []
+      }
+    ]
+  },
+  "frames": [
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 0,
+      "top": 0,
+      "width": 50,
+      "height": 40
+    },
+    {
+      "left": 50,
+      "top": 0,
+      "width": 150,
+      "height": 100
+    }
+  ]
+}

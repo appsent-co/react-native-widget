@@ -1,0 +1,44 @@
+{
+  "_meta": {
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "description": "Column root 200x100 containing one Text leaf whose basis size came from measureText('Hello',14)={width:39,height:19}. The measured estimate becomes width/height in the IR."
+  },
+  "input": {
+    "root": 0,
+    "width": 200,
+    "height": 100,
+    "nodes": [
+      {
+        "style": {
+          "flexDirection": 0,
+          "width": 200,
+          "height": 100
+        },
+        "children": [
+          1
+        ]
+      },
+      {
+        "style": {
+          "width": 39,
+          "height": 19
+        },
+        "children": []
+      }
+    ]
+  },
+  "frames": [
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 0,
+      "top": 0,
+      "width": 39,
+      "height": 19
+    }
+  ]
+}

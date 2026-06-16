@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WidgetKit extension Info.plist for the @appsent-co/react-native-widget target.
+  Scaffolded generate-if-missing by the config plugin; @bacons/apple-targets only
+  writes its own Info.plist when one is absent, so this file wins and becomes the
+  target's INFOPLIST_FILE.
+
+  RNWAppGroup carries the resolved App Group so the native runtime
+  (RNWidgetStorage) opens the SAME UserDefaults suite the entitlement grants,
+  regardless of bundle id. The plugin substitutes <appGroup> and also writes the
+  same key into the host app's Info.plist.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string><displayName></string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+	<key>RNWAppGroup</key>
+	<string><appGroup></string>
+</dict>
+</plist>

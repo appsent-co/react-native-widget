@@ -4,10 +4,27 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
   var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
+  };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
   var __commonJS = (cb, mod) => function __require() {
     return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
   };
@@ -25,6 +42,26 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
     mod
   ));
+  var __async = (__this, __arguments, generator) => {
+    return new Promise((resolve, reject) => {
+      var fulfilled = (value) => {
+        try {
+          step(generator.next(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var rejected = (value) => {
+        try {
+          step(generator.throw(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
+      step((generator = generator.apply(__this, __arguments)).next());
+    });
+  };
 
   // node_modules/.pnpm/react@19.1.0/node_modules/react/cjs/react.production.js
   var require_react_production = __commonJS({
@@ -8657,7 +8694,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     }
   });
 
-  // src/runtime/setupConsole.ts
+  // packages/runtime/setupConsole.ts
   var g = globalThis;
   if (typeof g.__RNW_log === "function") {
     const bridge = g.__RNW_log;
@@ -8708,7 +8745,49 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     };
   }
 
-  // src/runtime/polyfills.ts
+  // packages/runtime/fetch.ts
+  function makeResponse(env) {
+    var _a2, _b2;
+    const status = typeof env.status === "number" ? env.status : 0;
+    const bodyText = typeof env.body === "string" ? env.body : "";
+    return {
+      ok: (_a2 = env.ok) != null ? _a2 : status >= 200 && status < 300,
+      status,
+      statusText: typeof env.statusText === "string" ? env.statusText : "",
+      headers: (_b2 = env.headers) != null ? _b2 : {},
+      text: () => Promise.resolve(bodyText),
+      // Defer the parse into a microtask so a malformed body rejects the promise
+      // rather than throwing synchronously out of `.json()`.
+      json: () => Promise.resolve().then(() => JSON.parse(bodyText))
+    };
+  }
+  function installFetch(g4) {
+    if (typeof g4.__RNW_FETCH !== "function" || typeof g4.fetch === "function") return;
+    const nativeFetch = g4.__RNW_FETCH;
+    g4.fetch = (url, init) => {
+      var _a2, _b2;
+      const optsJson = JSON.stringify({
+        method: (_a2 = init == null ? void 0 : init.method) != null ? _a2 : "GET",
+        headers: (_b2 = init == null ? void 0 : init.headers) != null ? _b2 : {},
+        body: init == null ? void 0 : init.body
+      });
+      return Promise.resolve(nativeFetch(String(url), optsJson)).then((envJson) => {
+        var _a3, _b3;
+        let env;
+        try {
+          env = JSON.parse(envJson);
+        } catch (e) {
+          throw new Error(`__RNW_FETCH returned non-JSON: ${String(e)}`);
+        }
+        if (env.ok === false || typeof env.error === "string") {
+          throw new Error((_b3 = env.error) != null ? _b3 : `fetch failed (HTTP ${(_a3 = env.status) != null ? _a3 : "?"})`);
+        }
+        return makeResponse(env);
+      });
+    };
+  }
+
+  // packages/runtime/polyfills.ts
   var g2 = globalThis;
   function scheduleSoon(fn) {
     if (typeof g2.queueMicrotask === "function") {
@@ -8784,23 +8863,35 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       logError(`[UnhandledPromiseRejection #${id}]`, error);
     }
   });
+  installFetch(globalThis);
 
-  // src/storage.ts
+  // packages/runtime/jsonSafe.ts
+  function parseObject(json, label) {
+    if (!json || json.length === 0) return {};
+    try {
+      const parsed = JSON.parse(json);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch (e) {
+      console.error(`[react-native-widget] bad ${label} JSON: ${String(e)}`);
+    }
+    return {};
+  }
+  function parseValue(json, label) {
+    if (!json || json.length === 0) return void 0;
+    try {
+      return JSON.parse(json);
+    } catch (e) {
+      console.error(`[react-native-widget] bad ${label} JSON: ${String(e)}`);
+      return void 0;
+    }
+  }
+
+  // packages/authoring/registry/storage.ts
   var state = {};
   var dirty = false;
   function loadStorageSnapshot(json) {
-    state = {};
+    state = parseObject(json, "storage");
     dirty = false;
-    if (json && json.length > 0) {
-      try {
-        const parsed = JSON.parse(json);
-        if (parsed && typeof parsed === "object") {
-          state = parsed;
-        }
-      } catch (e) {
-        console.error(`[react-native-widget] bad storage JSON: ${String(e)}`);
-      }
-    }
   }
   function dumpStorageIfDirty() {
     return dirty ? state : null;
@@ -8813,7 +8904,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     dirty = true;
   }
 
-  // src/actions.ts
+  // packages/authoring/registry/actions.ts
   var handlers = /* @__PURE__ */ new Map();
   function defineAction(name, handler) {
     handlers.set(name, handler);
@@ -8829,15 +8920,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       );
       return JSON.stringify({ ok: false, error: `no action "${name}"` });
     }
-    let params = {};
-    if (paramsJson && paramsJson.length > 0) {
-      try {
-        const parsed = JSON.parse(paramsJson);
-        if (parsed && typeof parsed === "object") params = parsed;
-      } catch (e) {
-        console.error(`[react-native-widget] bad action params JSON: ${String(e)}`);
-      }
-    }
+    const params = parseObject(paramsJson, "action params");
     try {
       const result = handler(params);
       const state2 = dumpStorageIfDirty();
@@ -8851,10 +8934,53 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     }
   }
 
-  // src/registerWidget.ts
+  // packages/authoring/registry/loader.ts
+  var loaders = /* @__PURE__ */ new Map();
+  function defineLoader(name, fn) {
+    loaders.set(name, fn);
+    return name;
+  }
+  function registeredLoaders() {
+    return [...loaders.keys()];
+  }
+  function runLoader(name, ctxJson) {
+    const loader = loaders.get(name);
+    if (!loader) {
+      const known = registeredLoaders().join(", ") || "(none)";
+      return Promise.resolve(
+        JSON.stringify({ ok: false, error: `no loader "${name}". Registered: ${known}.` })
+      );
+    }
+    const raw = parseObject(ctxJson, "loader ctx");
+    const storage = raw.storage && typeof raw.storage === "object" ? raw.storage : {};
+    loadStorageSnapshot(JSON.stringify(storage));
+    const ctx = {
+      props: raw.props && typeof raw.props === "object" ? raw.props : {},
+      storage,
+      width: typeof raw.width === "number" ? raw.width : void 0,
+      height: typeof raw.height === "number" ? raw.height : void 0,
+      widget: typeof raw.widget === "string" ? raw.widget : "",
+      config: raw.config && typeof raw.config === "object" ? raw.config : void 0
+    };
+    const fail = (prefix, e) => {
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error(`[react-native-widget] loader "${name}" ${prefix}: ${msg}`);
+      return JSON.stringify({ ok: false, error: msg });
+    };
+    try {
+      return Promise.resolve(loader(ctx)).then(
+        (data) => JSON.stringify({ ok: true, data: data === void 0 ? null : data }),
+        (err) => fail("rejected", err)
+      );
+    } catch (e) {
+      return Promise.resolve(fail("threw", e));
+    }
+  }
+
+  // packages/authoring/registry/renderRegisteredWidget.ts
   var import_react = __toESM(require_react(), 1);
 
-  // src/layout/measureText.ts
+  // packages/layout/measureText.ts
   var DEFAULT_FONT_SIZE = 14;
   var GLYPH_ASPECT = 0.55;
   var LINE_HEIGHT = 1.3;
@@ -8870,7 +8996,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     };
   }
 
-  // src/layout/yogaEnums.ts
+  // packages/layout/yogaEnums.ts
   var FlexDirection = {
     Column: 0,
     ColumnReverse: 1,
@@ -8911,7 +9037,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     None: 1
   };
 
-  // src/layout/style.ts
+  // packages/layout/style.ts
   var FLEX_DIRECTION = {
     column: FlexDirection.Column,
     "column-reverse": FlexDirection.ColumnReverse,
@@ -9032,7 +9158,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     return out;
   }
 
-  // src/layout/index.ts
+  // packages/layout/index.ts
   function styleOf(node) {
     if (node.kind === "element") {
       const s = node.props.style;
@@ -9041,10 +9167,12 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     return {};
   }
   function isTextLeaf(node) {
-    return node.kind === "text" || node.kind === "element" && node.type === "Text";
+    return node.kind === "text" || node.kind === "element" && (node.type === "Text" || node.type === "Timer");
   }
+  var TIMER_PLACEHOLDER = "00:00:00";
   function textOf(node) {
     if (node.kind === "text") return node.text;
+    if (node.kind === "element" && node.type === "Timer") return TIMER_PLACEHOLDER;
     let out = "";
     for (const child of node.children) out += textOf(child);
     return out;
@@ -9052,6 +9180,17 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
   function fontSizeOf(node) {
     const fs = styleOf(node).fontSize;
     return typeof fs === "number" && Number.isFinite(fs) ? fs : DEFAULT_FONT_SIZE;
+  }
+  function isImageLeaf(node) {
+    return node.kind === "element" && node.type === "Image";
+  }
+  function imageDisplaySize(node) {
+    const src = node.kind === "element" ? node.props.source : void 0;
+    if (!src || typeof src !== "object") return { width: void 0, height: void 0 };
+    const s = src;
+    const scale = typeof s.scale === "number" && Number.isFinite(s.scale) && s.scale > 0 ? s.scale : 1;
+    const dim = (v) => typeof v === "number" && Number.isFinite(v) ? v / scale : void 0;
+    return { width: dim(s.width), height: dim(s.height) };
   }
   var warnedNoEngine = false;
   function computeLayout(nodes, cellWidth, cellHeight) {
@@ -9084,6 +9223,15 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
         refs.push(node);
         return index;
       }
+      if (isImageLeaf(node)) {
+        const { width, height } = imageDisplaySize(node);
+        const style = styleToYoga(styleOf(node));
+        if (style.width === void 0 && width !== void 0) style.width = width;
+        if (style.height === void 0 && height !== void 0) style.height = height;
+        irNodes.push({ style, children: [] });
+        refs.push(node);
+        return index;
+      }
       const ir = { style: styleToYoga(styleOf(node)), children: [] };
       irNodes.push(ir);
       refs.push(node);
@@ -9105,10 +9253,10 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     }
   }
 
-  // src/render.ts
+  // packages/reconciler/render.ts
   var import_react_reconciler = __toESM(require_react_reconciler(), 1);
 
-  // src/createHostConfig.ts
+  // packages/reconciler/createHostConfig.ts
   var NoEventPriority = 0;
   var DefaultEventPriority = 32;
   var currentUpdatePriority = NoEventPriority;
@@ -9177,9 +9325,8 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       clearContainer(container) {
         container.children.length = 0;
       },
-      // 0.32 dropped prepareUpdate and the updatePayload arg from commitUpdate.
-      // Signature is now (instance, type, oldProps, newProps, internalHandle).
-      // The old 5-arg shape silently swaps oldProps<->newProps so updates forward
+      // Signature is (instance, type, oldProps, newProps, internalHandle). Using
+      // the old 5-arg shape silently swaps oldProps<->newProps, so updates forward
       // stale props and the widget never changes.
       commitUpdate(instance, _type, _oldProps, newProps) {
         instance.props = cleanProps(newProps);
@@ -9215,8 +9362,8 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       scheduleTimeout: g3.setTimeout,
       cancelTimeout: g3.clearTimeout,
       noTimeout: -1,
-      // Priority APIs (0.32). requestUpdateLane calls resolveUpdatePriority
-      // synchronously on every update; it must return a real lane.
+      // requestUpdateLane calls resolveUpdatePriority synchronously on every
+      // update; it must return a real lane.
       getCurrentUpdatePriority() {
         return currentUpdatePriority;
       },
@@ -9280,7 +9427,124 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     };
   }
 
-  // src/serialize.ts
+  // packages/reconciler/resolveStyle.ts
+  var COLOR_KEYS = /* @__PURE__ */ new Set([
+    "backgroundColor",
+    "color",
+    "borderColor",
+    "borderTopColor",
+    "borderRightColor",
+    "borderBottomColor",
+    "borderLeftColor",
+    "tintColor",
+    "shadowColor"
+  ]);
+  var NAMED = {
+    transparent: [0, 0, 0, 0],
+    clear: [0, 0, 0, 0],
+    black: [0, 0, 0, 1],
+    white: [255, 255, 255, 1],
+    red: [255, 0, 0, 1],
+    green: [0, 128, 0, 1],
+    // CSS-named "green" is sRGB 0x008000 (NOT 0x00FF00 — that is "lime")
+    blue: [0, 0, 255, 1],
+    gray: [128, 128, 128, 1],
+    grey: [128, 128, 128, 1],
+    yellow: [255, 255, 0, 1],
+    cyan: [0, 255, 255, 1],
+    aqua: [0, 255, 255, 1],
+    magenta: [255, 0, 255, 1],
+    fuchsia: [255, 0, 255, 1],
+    lime: [0, 255, 0, 1],
+    maroon: [128, 0, 0, 1],
+    navy: [0, 0, 128, 1],
+    olive: [128, 128, 0, 1],
+    purple: [128, 0, 128, 1],
+    silver: [192, 192, 192, 1],
+    teal: [0, 128, 128, 1],
+    orange: [255, 165, 0, 1],
+    pink: [255, 192, 203, 1],
+    brown: [165, 42, 42, 1],
+    darkgray: [169, 169, 169, 1],
+    darkgrey: [169, 169, 169, 1],
+    lightgray: [211, 211, 211, 1],
+    lightgrey: [211, 211, 211, 1]
+  };
+  function clamp255(n) {
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(255, Math.round(n)));
+  }
+  function roundAlpha(a) {
+    if (!Number.isFinite(a)) return 1;
+    const clamped = Math.max(0, Math.min(1, a));
+    return Math.round(clamped * 1e3) / 1e3;
+  }
+  function rgba(r, g4, b, a) {
+    return `rgba(${clamp255(r)},${clamp255(g4)},${clamp255(b)},${roundAlpha(a)})`;
+  }
+  function parseHex(hex) {
+    let s = hex;
+    if (s.length === 3) {
+      s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    } else if (s.length === 4) {
+      s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    }
+    if (!/^[0-9a-fA-F]+$/.test(s)) return void 0;
+    if (s.length === 6) {
+      const v = parseInt(s, 16);
+      return rgba(v >> 16 & 255, v >> 8 & 255, v & 255, 1);
+    }
+    if (s.length === 8) {
+      const v = parseInt(s, 16);
+      return rgba(
+        v >>> 24 & 255,
+        v >>> 16 & 255,
+        v >>> 8 & 255,
+        (v & 255) / 255
+      );
+    }
+    return void 0;
+  }
+  function parseFunctional(input) {
+    const m = input.match(
+      /^rgba?\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*(?:,\s*([-\d.]+)\s*)?\)$/i
+    );
+    if (!m) return void 0;
+    const r = Number(m[1]);
+    const g4 = Number(m[2]);
+    const b = Number(m[3]);
+    const a = m[4] === void 0 ? 1 : Number(m[4]);
+    if ([r, g4, b, a].some((n) => Number.isNaN(n))) return void 0;
+    return rgba(r, g4, b, a);
+  }
+  function resolveColor(input) {
+    if (typeof input !== "string") return void 0;
+    const raw = input.trim();
+    if (raw.length === 0) return void 0;
+    if (raw[0] === "#") {
+      return parseHex(raw.slice(1));
+    }
+    if (/^rgba?\(/i.test(raw)) {
+      return parseFunctional(raw);
+    }
+    const named = NAMED[raw.toLowerCase()];
+    if (named) return rgba(named[0], named[1], named[2], named[3]);
+    return void 0;
+  }
+  function resolveStyle(style) {
+    const out = {};
+    for (const key in style) {
+      if (COLOR_KEYS.has(key)) {
+        const resolved = resolveColor(style[key]);
+        if (resolved !== void 0) out[key] = resolved;
+        continue;
+      }
+      out[key] = style[key];
+    }
+    return out;
+  }
+
+  // packages/reconciler/serialize.ts
   function serializeProps(type, props) {
     const out = {};
     for (const key in props) {
@@ -9289,6 +9553,10 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
         console.warn(
           `[react-native-widget] <${type}> prop "${key}" is a function and was dropped \u2014 widgets have no live runtime at display time. Use an action descriptor (defineAction) instead of a callback.`
         );
+        continue;
+      }
+      if (key === "style" && value && typeof value === "object") {
+        out[key] = resolveStyle(value);
         continue;
       }
       out[key] = value;
@@ -9312,7 +9580,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     return container.children.map(serializeNode);
   }
 
-  // src/render.ts
+  // packages/reconciler/render.ts
   var Reconciler = (0, import_react_reconciler.default)(createHostConfig());
   function reportError2(label, error) {
     const e = error;
@@ -9362,49 +9630,60 @@ ${e.stack}` : "";
     return tree;
   }
 
-  // src/registerWidget.ts
+  // packages/authoring/registry/registerWidget.ts
   var DEFAULT_WIDGET = "default";
   var registry = /* @__PURE__ */ new Map();
-  function registerWidget(component, name = DEFAULT_WIDGET) {
+  var policyRegistry = /* @__PURE__ */ new Map();
+  var loaderRegistry = /* @__PURE__ */ new Map();
+  function registerWidget(component, name = DEFAULT_WIDGET, opts) {
     registry.set(name, component);
+    if (opts == null ? void 0 : opts.refresh) policyRegistry.set(name, opts.refresh);
+    if (opts == null ? void 0 : opts.loader) loaderRegistry.set(name, opts.loader);
   }
+  function getWidget(name) {
+    return registry.get(name);
+  }
+  function registeredWidgetNames() {
+    return [...registry.keys()];
+  }
+  function getWidgetPolicy(name) {
+    var _a2;
+    return (_a2 = policyRegistry.get(name)) != null ? _a2 : { kind: "never" };
+  }
+  function getWidgetLoaderName(name) {
+    var _a2;
+    return (_a2 = loaderRegistry.get(name)) != null ? _a2 : null;
+  }
+
+  // packages/authoring/registry/renderRegisteredWidget.ts
   function errorTree(message) {
     return [
       {
         tag: 1,
         kind: "element",
         type: "View",
-        props: { style: { padding: 12, backgroundColor: "#7F1D1D" } },
+        props: { style: resolveStyle({ padding: 12, backgroundColor: "#7F1D1D" }) },
         children: [
           {
             tag: 2,
             kind: "element",
             type: "Text",
-            props: { style: { color: "#FECACA", fontSize: 12 } },
+            props: { style: resolveStyle({ color: "#FECACA", fontSize: 12 }) },
             children: [{ tag: 3, kind: "text", text: message }]
           }
         ]
       }
     ];
   }
-  function parseJsonObject(json, label) {
-    if (!json || json.length === 0) return {};
-    try {
-      const parsed = JSON.parse(json);
-      if (parsed && typeof parsed === "object") return parsed;
-    } catch (e) {
-      console.error(`[react-native-widget] bad ${label} JSON: ${String(e)}`);
-    }
-    return {};
-  }
-  function renderRegisteredWidget(propsJson, optsJson, storageJson) {
+  function renderRegisteredWidget(propsJson, optsJson, storageJson, dataJson) {
     loadStorageSnapshot(storageJson);
-    const props = parseJsonObject(propsJson, "props");
-    const opts = parseJsonObject(optsJson, "opts");
+    const props = parseObject(propsJson, "props");
+    const opts = parseObject(optsJson, "opts");
+    const data = parseValue(dataJson, "data");
     const widgetName = typeof opts.widget === "string" ? opts.widget : DEFAULT_WIDGET;
-    const Component = registry.get(widgetName);
+    const Component = getWidget(widgetName);
     if (!Component) {
-      const known = [...registry.keys()].join(", ") || "(none)";
+      const known = registeredWidgetNames().join(", ") || "(none)";
       return JSON.stringify(
         errorTree(
           `No widget registered for "${widgetName}". Registered: ${known}. Call registerWidget(Component) in your bundle entry.`
@@ -9412,7 +9691,8 @@ ${e.stack}` : "";
       );
     }
     try {
-      const tree = renderWidgetOnce((0, import_react.createElement)(Component, props));
+      const componentProps = data !== void 0 ? __spreadProps(__spreadValues({}, props), { data }) : props;
+      const tree = renderWidgetOnce((0, import_react.createElement)(Component, componentProps));
       if (typeof opts.width === "number" && typeof opts.height === "number") {
         computeLayout(tree, opts.width, opts.height);
       }
@@ -9424,13 +9704,26 @@ ${e.stack}` : "";
     }
   }
 
-  // src/headless.ts
-  globalThis.__RNW_WIDGET_RENDER = (propsJson, optsJson, storageJson) => renderRegisteredWidget(propsJson != null ? propsJson : "{}", optsJson, storageJson);
-  globalThis.__RNW_ACTIONS = {
-    invoke: (name, paramsJson, storageJson) => invokeAction(name, paramsJson, storageJson)
-  };
+  // packages/runtime/abi.ts
+  function installAbi() {
+    globalThis.__RNW_WIDGET_RENDER = (propsJson, optsJson, storageJson, dataJson) => renderRegisteredWidget(propsJson != null ? propsJson : "{}", optsJson, storageJson, dataJson);
+    globalThis.__RNW_ACTIONS = {
+      invoke: (name, paramsJson, storageJson) => invokeAction(name, paramsJson, storageJson)
+    };
+    globalThis.__RNW_LOAD = (widgetName, ctxJson) => {
+      const loaderName = getWidgetLoaderName(widgetName);
+      if (loaderName == null) {
+        return Promise.resolve(JSON.stringify({ ok: true, data: null }));
+      }
+      return runLoader(loaderName, ctxJson);
+    };
+    globalThis.__RNW_WIDGET_POLICY = (widgetName) => JSON.stringify(getWidgetPolicy(widgetName));
+  }
 
-  // src/createWidgetComponent.ts
+  // packages/react-native-widget/src/headless.ts
+  installAbi();
+
+  // packages/reconciler/createWidgetComponent.ts
   var import_react2 = __toESM(require_react(), 1);
   function createWidgetComponent(name) {
     const Component = (props) => (0, import_react2.createElement)(name, props);
@@ -9438,23 +9731,29 @@ ${e.stack}` : "";
     return Component;
   }
 
-  // src/components/View.tsx
+  // packages/authoring/components/View.tsx
   var View = createWidgetComponent("View");
 
-  // src/components/Text.tsx
+  // packages/authoring/components/Text.tsx
   var Text = createWidgetComponent("Text");
 
-  // src/components/Button.tsx
+  // packages/authoring/components/Button.tsx
   var Button = createWidgetComponent("Button");
 
-  // src/components/Link.tsx
+  // packages/authoring/components/Link.tsx
   var Link = createWidgetComponent("Link");
 
-  // src/components/Toggle.tsx
+  // packages/authoring/components/Toggle.tsx
   var Toggle = createWidgetComponent("Toggle");
 
+  // packages/authoring/components/Timer.tsx
+  var Timer = createWidgetComponent("Timer");
+
+  // packages/authoring/components/Image.tsx
+  var Image = createWidgetComponent("Image");
+
   // example/widget/SampleWidget.tsx
-  var import_jsx_runtime = __toESM(require_jsx_runtime(), 1);
+  var import_jsx_runtime = __toESM(require_jsx_runtime());
   var increment = defineAction("increment", (params) => {
     const by = typeof params.amount === "number" ? params.amount : 1;
     const current = getWidgetStorage("count", 0);
@@ -9484,6 +9783,55 @@ ${e.stack}` : "";
     ] });
   }
 
+  // example/widget/WeatherWidget.tsx
+  var import_jsx_runtime2 = __toESM(require_jsx_runtime());
+  function loadWeatherData(ctx) {
+    return __async(this, null, function* () {
+      var _a2, _b2, _c, _d, _e;
+      const city = typeof ((_a2 = ctx.config) == null ? void 0 : _a2.city) === "string" && ctx.config.city || getWidgetStorage("city", "San Francisco");
+      const res = yield fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`);
+      if (!res.ok) throw new Error(`weather HTTP ${res.status}`);
+      const json = yield res.json();
+      const current = (_b2 = json.current_condition) == null ? void 0 : _b2[0];
+      if (!current) throw new Error("weather: no current_condition");
+      return {
+        city,
+        tempF: Number(current.temp_F),
+        summary: (_e = (_d = (_c = current.weatherDesc) == null ? void 0 : _c[0]) == null ? void 0 : _d.value) != null ? _e : ""
+      };
+    });
+  }
+  var loadWeather = defineLoader("weather", loadWeatherData);
+  function WeatherWidget({ data }) {
+    if (!data) {
+      return /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(View, { style: { padding: 16, backgroundColor: "#0C4A6E" }, children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { style: { color: "#E0F2FE", fontSize: 14 }, children: "Loading weather\u2026" }) });
+    }
+    return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(View, { style: { flex: 1, padding: 16, backgroundColor: "#0C4A6E" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { style: { color: "#E0F2FE", fontSize: 14 }, children: data.city }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(View, { style: { flexDirection: "row", paddingTop: 8 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { style: { color: "#FFFFFF", fontSize: 28 }, children: `${Math.round(data.tempF)}\xB0` }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(Text, { style: { color: "#BAE6FD", fontSize: 14, paddingLeft: 8, paddingTop: 6 }, children: data.summary })
+      ] })
+    ] });
+  }
+
+  // rnw-image:/Users/maxencehenneron/Documents/Projects/Appsent/@appsent-co/react-native-widget/example/widget/assets/logo.png
+  var logo_default = { "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN4INBAEmIY1TCqYfhqAAAEHHAQiQ2rOgAAAABJRU5ErkJggg==", "width": 16, "height": 16, "scale": 1 };
+
+  // example/widget/LogoWidget.tsx
+  var import_jsx_runtime3 = __toESM(require_jsx_runtime());
+  function LogoWidget() {
+    return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(View, { style: { padding: 16, alignItems: "center", backgroundColor: "#0F172A" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { style: { fontSize: 16, color: "#F8FAFC", paddingBottom: 8 }, children: "Imported logo" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Image, { source: logo_default, style: { width: 48, height: 48 } })
+    ] });
+  }
+
   // example/widget/index.tsx
   registerWidget(SampleWidget);
+  registerWidget(LogoWidget, "logo");
+  registerWidget(WeatherWidget, "weather", {
+    loader: loadWeather,
+    refresh: { kind: "periodic", everyMs: 30 * 6e4 }
+  });
 })();

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Image leaf, "cover" (RN default). resizeMode is not remotable (scaleType is
+     an enum), so WidgetRenderer.imageLayoutFor picks the layout variant whose
+     ImageView already declares the matching android:scaleType. cover ->
+     centerCrop: fill the frame, preserving aspect ratio, cropping the overflow.
+     applyFrame stamps the Yoga width/height onto rnw_image at runtime. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rnw_image"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:scaleType="centerCrop" />

@@ -139,3 +139,31 @@ coverage/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Swift Package Manager build/index cache (large binary LMDB *.mdb, locks)
+# ---------------------------------------------------------------------------
+.build/
+.swiftpm/
+*.mdb
+
+# ---------------------------------------------------------------------------
+# Native CMake intermediates + compile-check artifacts
+# ---------------------------------------------------------------------------
+.cxx/
+**/.cxx/
+# Stray Mach-O binary emitted by native/host-core/compile-check.sh
+/syntax_check
+
+# ---------------------------------------------------------------------------
+# Vendored prebuilt Hermes (large binary frameworks; kept on disk, out of git).
+# The custom lean `hermesvmlean` and full `hermes` xcframeworks are build inputs
+# referenced by RNWidget.podspec — fetch/rebuild them rather than committing.
+# NOTE: the vendored Yoga C++ *source* (native/vendor/yoga) is NOT ignored.
+# ---------------------------------------------------------------------------
+native/vendor/*.xcframework/
+
+# ---------------------------------------------------------------------------
+# Tooling caches
+# ---------------------------------------------------------------------------
+.ruby-lsp/

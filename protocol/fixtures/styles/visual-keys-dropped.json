@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "Color/visual + unknown keys (backgroundColor/color/fontSize/borderRadius/foo) are NOT layout-relevant and never reach the IR (empty {}). Proves the JS layer is color-blind."
+  },
+  "input": {
+    "backgroundColor": "#0F172A",
+    "color": "#FFFFFF",
+    "fontSize": 18,
+    "borderRadius": 8,
+    "foo": "bar"
+  },
+  "ir": {}
+}

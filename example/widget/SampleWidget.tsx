@@ -34,7 +34,7 @@ export function SampleWidget({
 }: SampleWidgetProps) {
   const count = getWidgetStorage<number>('count', 0);
   return (
-    <View style={{ padding: 16, backgroundColor: '#0F172A' }}>
+    <View style={{ flex: 1, padding: 16, backgroundColor: '#0F172A' }}>
       <Text style={{ fontSize: 18, color: '#F8FAFC' }}>{greeting}</Text>
       <View style={{ flexDirection: 'row', paddingTop: 8 }}>
         <Text style={{ color: '#93C5FD', paddingRight: 6 }}>Count:</Text>

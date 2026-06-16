@@ -1,0 +1,166 @@
+// Unit test for the unified `widgets` config — the single source of truth that
+// generates BOTH the iOS WidgetBundle (index.swift) and the Android
+// receivers/providers from one list. Every widget requires a unique `name`.
+// Drives the plugin's PURE resolvers/generators directly (no `expo prebuild`),
+// so it runs in plain node.
+//
+// Run: node test/widgets-gen.test.mjs   (after `pnpm build:plugin`)
+
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+// Named exports off the COMPILED plugin (tsc → plugin/build/, CommonJS).
+const { normalizeOpts, resolveIosWidgets, renderIosWidgetBundle } = require('../plugin/build/withWidget.js');
+
+const config = {
+  ios: { bundleIdentifier: 'com.appsent.widgetexample' },
+  android: { package: 'com.appsent.widgetexample' },
+};
+
+let failures = 0;
+function check(label, fn) {
+  try {
+    fn();
+    console.log(`PASS  ${label}`);
+  } catch (err) {
+    failures++;
+    console.log(`FAIL  ${label}\n        ${err.message}`);
+  }
+}
+
+// ── 1. Unified `widgets` drives BOTH platforms ─────────────────────────────
+const opts = normalizeOpts(
+  {
+    widgets: [
+      { name: 'sample', props: { greeting: 'Hi' }, displayName: 'RN Widget', description: 'Default.' },
+      { name: 'logo', displayName: 'RN Logo', description: 'Logo.' },
+      { name: 'weather', dataDriven: true, displayName: 'RN Weather', description: 'Weather.' },
+    ],
+  },
+  config
+);
+
+check('Android: classNames derived from names', () => {
+  assert.deepEqual(
+    opts.androidWidgets.map((w) => w.className),
+    ['RnwSampleWidgetProvider', 'RnwLogoWidgetProvider', 'RnwWeatherWidgetProvider']
+  );
+});
+check('Android: infoResource derived per class', () => {
+  assert.deepEqual(
+    opts.androidWidgets.map((w) => w.infoResource),
+    ['rnw_sample_widget_provider_info', 'rnw_logo_widget_provider_info', 'rnw_weather_widget_provider_info']
+  );
+});
+check('Android: name + dataDriven threaded', () => {
+  assert.equal(opts.androidWidgets[1].name, 'logo');
+  assert.equal(opts.androidWidgets[2].dataDriven, true);
+  assert.equal(opts.androidWidgets[0].dataDriven, false);
+});
+check('iOS: kinds derived from names', () => {
+  assert.deepEqual(
+    opts.iosWidgets.map((w) => w.kind),
+    ['RNWSampleWidget', 'RNWLogoWidget', 'RNWWeatherWidget']
+  );
+});
+
+// ── 2. Generated index.swift reflects the widgets ──────────────────────────
+const swift = renderIosWidgetBundle(opts.iosWidgets);
+check('Swift: WidgetBundle header + @main present', () => {
+  assert.ok(swift.includes('import RNWidget'));
+  assert.ok(swift.includes('@main'));
+  assert.ok(swift.includes('struct RNWWidgetBundle: WidgetBundle'));
+  assert.ok(swift.includes('DO NOT EDIT'));
+});
+check('Swift: every widget instantiated in the bundle body', () => {
+  for (const k of ['RNWSampleWidget()', 'RNWLogoWidget()', 'RNWWeatherWidget()']) {
+    assert.ok(swift.includes(k), `missing ${k}`);
+  }
+});
+check('Swift: logo is a named static widget', () => {
+  assert.ok(swift.includes('struct RNWLogoWidget: Widget'));
+  assert.ok(swift.includes('widgetName: "logo"'));
+});
+check('Swift: weather is data-driven (.load)', () => {
+  assert.ok(swift.includes('struct RNWWeatherWidget: Widget'));
+  assert.ok(swift.includes('widgetName: "weather"'));
+  assert.ok(swift.includes('mode: .load'));
+});
+check('Swift: sample widget passes static propsJSON (escaped string literal)', () => {
+  assert.ok(
+    swift.includes('mode: .render(propsJSON: "{\\"greeting\\":\\"Hi\\"}")'),
+    'props not inlined as an escaped Swift string literal'
+  );
+  assert.ok(!swift.includes('#"'), 'must not use Swift raw strings (injection risk)');
+});
+check('Swift: display names + families rendered', () => {
+  assert.ok(swift.includes('.configurationDisplayName("RN Logo")'));
+  assert.ok(swift.includes('.supportedFamilies([.systemMedium])'));
+});
+
+// ── 3. Name validation (required, non-empty, unique) — via normalizeOpts ────
+check('validation: `widgets` is required (missing → throws)', () => {
+  assert.throws(() => normalizeOpts({}, config), /`widgets` option is required/);
+  assert.throws(() => normalizeOpts({ widgets: [] }, config), /`widgets` option is required/);
+});
+check('validation: every widget needs a non-empty name', () => {
+  assert.throws(() => normalizeOpts({ widgets: [{}] }, config), /needs a non-empty `name`/);
+  assert.throws(() => normalizeOpts({ widgets: [{ name: '  ' }] }, config), /needs a non-empty `name`/);
+});
+check('validation: duplicate names throw', () => {
+  assert.throws(
+    () => normalizeOpts({ widgets: [{ name: 'logo' }, { name: 'logo' }] }, config),
+    /two widgets share the name "logo"/
+  );
+});
+check('validation: a name producing an invalid identifier throws', () => {
+  assert.throws(
+    () => normalizeOpts({ widgets: [{ name: 'my-widget-' }] }, config),
+    /invalid (iOS widget kind|Android provider class)/
+  );
+  assert.throws(
+    () => normalizeOpts({ widgets: [{ name: 'bad!name' }] }, config),
+    /invalid (iOS widget kind|Android provider class)/
+  );
+});
+
+// ── 4. iOS resolver guards (families + iosKind collisions) ──────────────────
+check('validation: invalid iOS family throws at eval time', () => {
+  assert.throws(
+    () => resolveIosWidgets([{ name: 'x', families: ['systemHuge'] }]),
+    /invalid iOS widget family/
+  );
+});
+check('validation: colliding explicit iosKind overrides throw', () => {
+  assert.throws(
+    () => resolveIosWidgets([{ name: 'a', iosKind: 'RNWDup' }, { name: 'b', iosKind: 'RNWDup' }]),
+    /duplicate iOS widget kind/
+  );
+});
+
+// ── 5. Idempotency ─────────────────────────────────────────────────────────
+check('idempotent: renderIosWidgetBundle is deterministic', () => {
+  assert.equal(renderIosWidgetBundle(opts.iosWidgets), renderIosWidgetBundle(opts.iosWidgets));
+});
+
+// ── 6. Regression: propsJSON must not break out of the Swift literal ────────
+// Props containing `"#` would prematurely close the old raw string (#"..."#);
+// a standard escaped literal must instead round-trip exactly.
+check('regression: props containing #/" produce a safe, escaped Swift literal', () => {
+  const props = { msg: 'has"# and \\ in it' };
+  const iw = resolveIosWidgets([{ name: 'edgy', props }]);
+  const out = renderIosWidgetBundle(iw);
+  assert.ok(!out.includes('#"'), 'raw string used — injection risk');
+  const m = out.match(/propsJSON: ("(?:[^"\\]|\\.)*")/);
+  assert.ok(m, 'propsJSON literal not found / not a standard string literal');
+  assert.deepEqual(JSON.parse(JSON.parse(m[1])), props, 'propsJSON did not round-trip');
+});
+
+if (failures > 0) {
+  console.error(`\nwidgets-gen: ${failures} check(s) FAILED`);
+  process.exit(1);
+} else {
+  console.log('\nwidgets-gen OK ✅ — one named `widgets` list drives iOS + Android.');
+  process.exit(0);
+}

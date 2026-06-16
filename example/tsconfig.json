@@ -1,0 +1,14 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "strict": true
+  },
+  "include": [
+    "App.tsx",
+    "WidgetPreview.tsx",
+    "widget",
+    "index.js",
+    "../packages/authoring/images.d.ts"
+  ]
+}

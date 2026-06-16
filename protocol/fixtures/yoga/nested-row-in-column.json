@@ -1,0 +1,77 @@
+{
+  "_meta": {
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "description": "Column root 200x100 -> a flex:1 Row container -> two fixed 40x40 children, justifyContent:center(1), alignItems:center(2). Nesting depth >1 + enum mapping + relative child frames."
+  },
+  "input": {
+    "root": 0,
+    "width": 200,
+    "height": 100,
+    "nodes": [
+      {
+        "style": {
+          "flexDirection": 0,
+          "width": 200,
+          "height": 100
+        },
+        "children": [
+          1
+        ]
+      },
+      {
+        "style": {
+          "flexDirection": 2,
+          "flexGrow": 1,
+          "flexShrink": 1,
+          "flexBasis": 0,
+          "justifyContent": 1,
+          "alignItems": 2
+        },
+        "children": [
+          2,
+          3
+        ]
+      },
+      {
+        "style": {
+          "width": 40,
+          "height": 40
+        },
+        "children": []
+      },
+      {
+        "style": {
+          "width": 40,
+          "height": 40
+        },
+        "children": []
+      }
+    ]
+  },
+  "frames": [
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 60,
+      "top": 30,
+      "width": 40,
+      "height": 40
+    },
+    {
+      "left": 100,
+      "top": 30,
+      "width": 40,
+      "height": 40
+    }
+  ]
+}

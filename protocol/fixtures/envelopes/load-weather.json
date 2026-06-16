@@ -1,0 +1,28 @@
+{
+  "_meta": {
+    "producer": "await globalThis.__RNW_LOAD(\"weather\", \"{\\\"props\\\":{},\\\"storage\\\":{\\\"city\\\":\\\"Paris\\\"},\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\")  // with a FIXED mocked __RNW_FETCH",
+    "description": "Loader happy path: reads city 'Paris' from storage, awaits the mocked fetch (canned wttr.in j1 body), parses -> {ok:true, data:{city,tempF:68,summary:'Sunny'}}. Also records the URL + optsJson the fetch polyfill SENT to __RNW_FETCH."
+  },
+  "args": {
+    "widgetName": "weather",
+    "ctxJson": "{\"props\":{},\"storage\":{\"city\":\"Paris\"},\"width\":300,\"height\":200,\"widget\":\"weather\"}"
+  },
+  "mockedFetchEnvelope": {
+    "ok": true,
+    "status": 200,
+    "headers": {},
+    "body": "{\"current_condition\":[{\"temp_F\":\"68\",\"weatherDesc\":[{\"value\":\"Sunny\"}]}]}"
+  },
+  "sentToNativeFetch": {
+    "url": "https://wttr.in/Paris?format=j1",
+    "optsJson": "{\"method\":\"GET\",\"headers\":{}}"
+  },
+  "envelope": {
+    "ok": true,
+    "data": {
+      "city": "Paris",
+      "tempF": 68,
+      "summary": "Sunny"
+    }
+  }
+}

@@ -1,9 +1,8 @@
 // JNI host for the headless widget runtime. One-shot: every render boots a
 // fresh Hermes runtime, evaluates the JS bundle, calls the registered render
-// entry, and discards the runtime. Mirrors react-native-watchos' RNWHermesHost
-// but far lighter — no TurboModules / UIManager / event bridge: a widget has no
-// live JS at display time, so the JS tree is serialized to JSON and returned
-// directly (string in, string out).
+// entry, and discards the runtime. A widget has no live JS at display time, so
+// the JS tree is serialized to JSON and returned directly (string in, string
+// out) — no TurboModules / UIManager / event bridge.
 //
 // All payloads cross JNI as byte[] (UTF-8), not jstring, so emoji and other
 // supplementary-plane characters survive (JNI's GetStringUTFChars yields
@@ -12,13 +11,29 @@
 #include <jni.h>
 #include <android/log.h>
 
-#include <hermes/hermes.h>
 #include <jsi/jsi.h>
-#include <yoga/Yoga.h>
 
-#include <cstdlib>
+// This file is a thin JNI marshaling shim over the shared C++ core (rnwcore):
+// byte[]<->std::string marshaling, the 4 JNI bridges, and the Android-private
+// fetch transport (the OkHttpHttp HttpClient that JNI-up-calls RnwFetcher.kt,
+// plus the process-global token table routing nativeFetchComplete to the right
+// per-boot Mailbox). All runtime orchestration lives in rnwcore::Dispatcher.
+// Android has no jetsam wall, so the PlatformHost's ConcurrencyGate stays nullptr
+// (no concurrency cap).
+#include "rnwcore/AsyncPump.h"      // Mailbox / LoadState / pumpLoad / settlePass
+#include "rnwcore/BundleBuffer.h"
+#include "rnwcore/Dispatcher.h"     // Dispatcher / RenderOpts / kDefaultDeadlineMs
+#include "rnwcore/Errors.h"
+#include "rnwcore/HostGlobals.h"
+#include "rnwcore/PlatformHost.h"   // HttpClient / FetchEnvelope / TransportTimeouts
+#include "rnwcore/Runtime.h"
+#include "rnwcore/Yoga.h"
+
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -51,291 +66,180 @@ jbyteArray toByteArray(JNIEnv *env, const std::string &s) {
   return arr;
 }
 
-// Minimal console -> logcat bootstrap. The bundle's setupConsole.ts replaces
-// `console` with multi-arg formatting that still routes through __RNW_log, so
-// these messages reach `adb logcat -s RNWidgetHermes`.
-void installConsole(jsi::Runtime &rt) {
-  auto logFn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_log"), 2,
-      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
-         size_t count) -> jsi::Value {
-        if (count < 2 || !args[0].isString() || !args[1].isString()) {
-          return jsi::Value::undefined();
-        }
-        const std::string level = args[0].getString(rt).utf8(rt);
-        const std::string message = args[1].getString(rt).utf8(rt);
-        int prio = ANDROID_LOG_INFO;
-        if (level == "warn") {
-          prio = ANDROID_LOG_WARN;
-        } else if (level == "error") {
-          prio = ANDROID_LOG_ERROR;
-        }
-        __android_log_print(prio, LOG_TAG, "%s", message.c_str());
-        return jsi::Value::undefined();
-      });
-  rt.global().setProperty(rt, "__RNW_log", logFn);
-
-  static const char *kBootstrap =
-      "globalThis.console = {"
-      "  log:   function(m){ globalThis.__RNW_log('log',   String(m)); },"
-      "  warn:  function(m){ globalThis.__RNW_log('warn',  String(m)); },"
-      "  error: function(m){ globalThis.__RNW_log('error', String(m)); },"
-      "  info:  function(m){ globalThis.__RNW_log('info',  String(m)); }"
-      "};";
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::string(kBootstrap)),
-      "rnw://console-bootstrap.js");
-}
-
-// Scheduling globals React + our polyfills expect. Hermes' withMicrotaskQueue
-// powers Promises / drainMicrotasks internally but does NOT expose a global
-// `queueMicrotask`, and a bare runtime has no timers. The widget render is a
-// synchronous one-shot (renderWidgetOnce -> flushSyncWork) with no event loop,
-// so we back `queueMicrotask` with Hermes' own queue and make `setTimeout`
-// defer onto it (delay ignored) — anything deferred runs on the post-render
-// drainMicrotasks(). setInterval is a no-op: there's no live loop.
-void installScheduling(jsi::Runtime &rt) {
-  static const char *kScheduling =
-      "(function (g) {"
-      "  if (typeof g.queueMicrotask !== 'function') {"
-      "    g.queueMicrotask = function (cb) { Promise.resolve().then(cb); };"
-      "  }"
-      "  var timers = Object.create(null);"
-      "  var nextId = 1;"
-      "  g.setTimeout = function (cb, ms) {"
-      "    var id = nextId++; timers[id] = 1;"
-      "    g.queueMicrotask(function () {"
-      "      if (timers[id]) { delete timers[id];"
-      "        if (typeof cb === 'function') cb(); }"
-      "    });"
-      "    return id;"
-      "  };"
-      "  g.clearTimeout = function (id) { delete timers[id]; };"
-      "  g.setInterval = function () { return 0; };"
-      "  g.clearInterval = function () {};"
-      "})(globalThis);";
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::string(kScheduling)),
-      "rnw://scheduling-bootstrap.js");
-}
-
-// --- Yoga layout engine (__RNW_YOGA_LAYOUT) ---------------------------------
-// The JS layout pass (src/layout) builds a neutral "Yoga IR" and calls this to
-// compute frames. We map IR -> Yoga C API exactly as test/yogaExecutorNode.mjs
-// maps IR -> the yoga-layout npm package, so on-device layout matches the Node
-// test. Yoga symbols come from libreactnative.so (linked via prefab).
-
-struct EdgeName {
-  const char *name;
-  YGEdge edge;
+// The platform sink rnwcore::installConsole routes through. Messages reach
+// `adb logcat -s RNWidgetHermes`: Warn -> ANDROID_LOG_WARN, Error ->
+// ANDROID_LOG_ERROR, everything else (Log/Info) -> ANDROID_LOG_INFO. mark() is
+// a no-op (Android has no jetsam memory probe).
+struct AndroidLogger : rnwcore::Logger {
+  void log(Level level, const std::string &message) override {
+    int prio = ANDROID_LOG_INFO;
+    if (level == Level::Warn) {
+      prio = ANDROID_LOG_WARN;
+    } else if (level == Level::Error) {
+      prio = ANDROID_LOG_ERROR;
+    }
+    __android_log_print(prio, LOG_TAG, "%s", message.c_str());
+  }
 };
 
-const EdgeName kEdges[] = {
-    {"left", YGEdgeLeft},     {"top", YGEdgeTop},
-    {"right", YGEdgeRight},   {"bottom", YGEdgeBottom},
-    {"start", YGEdgeStart},   {"end", YGEdgeEnd},
-    {"horizontal", YGEdgeHorizontal}, {"vertical", YGEdgeVertical},
-    {"all", YGEdgeAll},
+// OkHttpHttp implements the rnwcore::HttpClient transport (OkHttp via RnwFetcher).
+// start()/cancelAll() are OWNER-THREAD-ONLY per the HttpClient contract (start
+// runs inside the __RNW_FETCH host fn; cancelAll runs in ~RuntimeCradle, both on
+// the owner thread) — so caching the owner JNIEnv* is SAFE (a JNIEnv* is
+// thread-local and UB to touch off its thread; we never call start/cancelAll off
+// the owner thread). The completion comes back asynchronously on an OkHttp
+// dispatcher thread via the static nativeFetchComplete down-call (below), which
+// routes the envelope bytes to the right Mailbox by token — POD-only, never JSI.
+//
+// The token is needed because a static JNI method has no captured state, so it
+// keys into the process-global g_table. The core hands us a shared_ptr<Mailbox>;
+// we register token -> weak(mbx) so the off-thread completion can find it.
+struct OkHttpHttp;  // fwd (g_table maps tokens to mailboxes, defined below)
+
+// Process-global routing: the token table routes nativeFetchComplete(token,...)
+// to the right per-boot Mailbox; a weak_ptr so a completion after teardown is a
+// harmless no-op. The RnwFetcher up-call handles are resolved exactly once
+// (std::call_once below), on whichever owner thread gets there first (every owner
+// thread has Java frames, so FindClass uses the app classloader and resolves
+// com.appsent.widget.RnwFetcher).
+std::atomic<uint64_t> g_nextToken{1};
+std::mutex g_tableMtx;
+std::unordered_map<uint64_t, std::weak_ptr<rnwcore::Mailbox>> g_table;
+
+// RnwFetcher up-call handles, published exactly once via std::call_once so
+// concurrent boots can't race the lazy init (a torn read of the non-atomic
+// handles, or NewGlobalRef'ing the class twice -> a leaked jclass GlobalRef).
+// jclass is a global ref (stable across threads); jmethodIDs are valid
+// process-wide once resolved. g_fetcherReady gates every read so a caller never
+// observes a half-published class/method.
+std::once_flag g_fetcherOnce;
+bool g_fetcherReady = false;
+jclass g_fetcherClass = nullptr;
+jmethodID g_fetcherStart = nullptr;
+jmethodID g_fetcherCancel = nullptr;
+
+// Resolve & cache the RnwFetcher up-call handles on the owner thread, exactly
+// once process-wide. The owner thread entered native through a Java method, so
+// FindClass uses the app classloader and resolves com.appsent.widget.RnwFetcher.
+// std::call_once both serializes concurrent first-callers AND establishes the
+// happens-before so a later reader sees the fully-published handles.
+bool ensureFetcher(JNIEnv *env) {
+  std::call_once(g_fetcherOnce, [env]() {
+    jclass local = env->FindClass("com/appsent/widget/RnwFetcher");
+    if (local == nullptr) {
+      env->ExceptionClear();
+      return;  // g_fetcherReady stays false; the flag is consumed, no retry
+    }
+    jclass global = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    jmethodID start = env->GetStaticMethodID(
+        global, "start", "(JJLjava/lang/String;Ljava/lang/String;)V");
+    jmethodID cancel = env->GetStaticMethodID(global, "cancelAll", "(J)V");
+    if (start == nullptr || cancel == nullptr) {
+      env->ExceptionClear();
+      env->DeleteGlobalRef(global);  // don't leak the GlobalRef on a partial init
+      return;
+    }
+    // Publish method handles before the class + the ready gate, so any reader
+    // that observes g_fetcherReady also observes valid start/cancel handles.
+    g_fetcherStart = start;
+    g_fetcherCancel = cancel;
+    g_fetcherClass = global;
+    g_fetcherReady = true;
+  });
+  return g_fetcherReady;
+}
+
+struct OkHttpHttp : rnwcore::HttpClient {
+  uint64_t token = 0;       // routes the static nativeFetchComplete
+  JNIEnv *ownerEnv = nullptr;  // owner-thread env (cached — see contract above)
+
+  // Owner thread. Register token -> weak(mailbox) so the off-thread completion
+  // can route back, then JNI-up-call RnwFetcher.start(token, reqId, url, opts).
+  // If the bridge is unavailable, deliver a failure envelope so the pending
+  // still resolves (the JS fetch polyfill maps ok:false to a thrown Error).
+  void start(uint64_t reqId, const std::string &url, const std::string &optsJson,
+             std::shared_ptr<rnwcore::Mailbox> mailbox) override {
+    {
+      std::lock_guard<std::mutex> lk(g_tableMtx);
+      g_table[token] = mailbox;  // weak_ptr; routes nativeFetchComplete
+    }
+    if (ownerEnv == nullptr || !ensureFetcher(ownerEnv)) {
+      mailbox->deliver(
+          reqId, rnwcore::FetchEnvelope::errorJson("fetch bridge unavailable"));
+      return;
+    }
+    jstring jurl = ownerEnv->NewStringUTF(url.c_str());
+    jstring jopts = ownerEnv->NewStringUTF(optsJson.c_str());
+    ownerEnv->CallStaticVoidMethod(g_fetcherClass, g_fetcherStart,
+                                   static_cast<jlong>(token),
+                                   static_cast<jlong>(reqId), jurl, jopts);
+    if (ownerEnv->ExceptionCheck()) ownerEnv->ExceptionClear();
+    ownerEnv->DeleteLocalRef(jurl);
+    ownerEnv->DeleteLocalRef(jopts);
+  }
+
+  // Owner thread (RAII teardown via ~RuntimeCradle). Late completions after this
+  // are harmless no-ops (the mailbox is already !alive; the token may also be
+  // erased by the caller after the cradle is destroyed).
+  void cancelAll() override {
+    // Only reach the handles once they're fully published (g_fetcherReady set
+    // under call_once). If start() never resolved them, there's nothing to cancel.
+    if (ownerEnv == nullptr || !g_fetcherReady || g_fetcherClass == nullptr ||
+        g_fetcherCancel == nullptr) {
+      return;
+    }
+    ownerEnv->CallStaticVoidMethod(g_fetcherClass, g_fetcherCancel,
+                                   static_cast<jlong>(token));
+    if (ownerEnv->ExceptionCheck()) ownerEnv->ExceptionClear();
+  }
 };
 
-// Apply a Length (number=point | "<n>%"=percent | "auto") via setter pointers.
-void applyLen(jsi::Runtime &rt, const jsi::Object &style, const char *key,
-              void (*setPoint)(YGNodeRef, float),
-              void (*setPercent)(YGNodeRef, float),
-              void (*setAuto)(YGNodeRef), YGNodeRef node) {
-  jsi::Value v = style.getProperty(rt, key);
-  if (v.isNumber()) {
-    setPoint(node, static_cast<float>(v.getNumber()));
-  } else if (v.isString()) {
-    std::string s = v.getString(rt).utf8(rt);
-    if (s == "auto") {
-      if (setAuto) setAuto(node);
-    } else if (!s.empty() && s.back() == '%') {
-      setPercent(node, static_cast<float>(std::atof(s.c_str())));
-    }
+// Boot ONCE, run the async data loader (pumping fetch completions on this
+// thread), then run the SYNCHRONOUS render with the loaded data injected as the
+// 4th `data` arg. One Hermes boot for load + render. Never throws past here.
+//
+// Wires the Android-private bits (the OkHttpHttp transport with its cached owner
+// JNIEnv* + token, and the g_table routing) and delegates to
+// rnwcore::Dispatcher::loadAndRender. The Dispatcher owns the cradle (and runs
+// the ordered teardown) for the duration of the call; the token is erased AFTER
+// it returns — teardown has already marked the mailbox dead, so a late completion
+// is dropped whether or not the token is still in the table.
+std::string loadAndRenderCore(std::string bundle, const std::string &props,
+                              const std::string &name, double width,
+                              double height, const std::string &storage,
+                              const std::string &ctxJson, int deadlineMs,
+                              JNIEnv *ownerEnv) {
+  // The OkHttp transport. The owner JNIEnv* is cached — SAFE because
+  // start()/cancelAll() are owner-thread-only.
+  OkHttpHttp http;
+  http.token = g_nextToken.fetch_add(1);
+  http.ownerEnv = ownerEnv;
+
+  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.http = &http;
+  host.gate = nullptr;  // Android has no 30MB wall — no concurrency cap
+  // VmConfig{} (0/0) leaves Hermes' GC defaults untouched (no GCConfig).
+  host.vm = rnwcore::VmConfig{};
+  // Bounded transport timeouts derived from the pump deadline (resource < dl).
+  // The OkHttpHttp transport honors them through RnwFetcher.kt.
+  host.transport = rnwcore::TransportTimeouts::boundedBy(deadlineMs);
+
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  std::string result =
+      d.loadAndRender(props, rnwcore::RenderOpts{width, height, name}, storage,
+                      ctxJson, deadlineMs);
+
+  // Erase this boot's token from the routing table (the Dispatcher has already
+  // run the cradle's ordered teardown, so any in-flight completion is dropped).
+  {
+    std::lock_guard<std::mutex> lk(g_tableMtx);
+    g_table.erase(http.token);
   }
-}
-
-void applyEdges(jsi::Runtime &rt, const jsi::Object &style, const char *key,
-                void (*setPoint)(YGNodeRef, YGEdge, float),
-                void (*setPercent)(YGNodeRef, YGEdge, float),
-                void (*setAuto)(YGNodeRef, YGEdge), YGNodeRef node) {
-  jsi::Value ev = style.getProperty(rt, key);
-  if (!ev.isObject()) return;
-  jsi::Object edges = ev.getObject(rt);
-  for (const auto &e : kEdges) {
-    jsi::Value v = edges.getProperty(rt, e.name);
-    if (v.isNumber()) {
-      setPoint(node, e.edge, static_cast<float>(v.getNumber()));
-    } else if (v.isString()) {
-      std::string s = v.getString(rt).utf8(rt);
-      if (s == "auto") {
-        if (setAuto) setAuto(node, e.edge);
-      } else if (!s.empty() && s.back() == '%') {
-        setPercent(node, e.edge, static_cast<float>(std::atof(s.c_str())));
-      }
-    }
-  }
-}
-
-void applyYogaStyle(jsi::Runtime &rt, YGNodeRef node, const jsi::Object &style) {
-  jsi::Value v;
-  v = style.getProperty(rt, "flexDirection");
-  if (v.isNumber()) YGNodeStyleSetFlexDirection(node, static_cast<YGFlexDirection>((int)v.getNumber()));
-  v = style.getProperty(rt, "justifyContent");
-  if (v.isNumber()) YGNodeStyleSetJustifyContent(node, static_cast<YGJustify>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignItems");
-  if (v.isNumber()) YGNodeStyleSetAlignItems(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignSelf");
-  if (v.isNumber()) YGNodeStyleSetAlignSelf(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignContent");
-  if (v.isNumber()) YGNodeStyleSetAlignContent(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "flexWrap");
-  if (v.isNumber()) YGNodeStyleSetFlexWrap(node, static_cast<YGWrap>((int)v.getNumber()));
-  v = style.getProperty(rt, "positionType");
-  if (v.isNumber()) YGNodeStyleSetPositionType(node, static_cast<YGPositionType>((int)v.getNumber()));
-  v = style.getProperty(rt, "display");
-  if (v.isNumber()) YGNodeStyleSetDisplay(node, static_cast<YGDisplay>((int)v.getNumber()));
-
-  v = style.getProperty(rt, "flexGrow");
-  if (v.isNumber()) YGNodeStyleSetFlexGrow(node, static_cast<float>(v.getNumber()));
-  v = style.getProperty(rt, "flexShrink");
-  if (v.isNumber()) YGNodeStyleSetFlexShrink(node, static_cast<float>(v.getNumber()));
-  v = style.getProperty(rt, "aspectRatio");
-  if (v.isNumber()) YGNodeStyleSetAspectRatio(node, static_cast<float>(v.getNumber()));
-
-  applyLen(rt, style, "flexBasis", YGNodeStyleSetFlexBasis, YGNodeStyleSetFlexBasisPercent, YGNodeStyleSetFlexBasisAuto, node);
-  applyLen(rt, style, "width", YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent, YGNodeStyleSetWidthAuto, node);
-  applyLen(rt, style, "height", YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent, YGNodeStyleSetHeightAuto, node);
-  applyLen(rt, style, "minWidth", YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent, nullptr, node);
-  applyLen(rt, style, "minHeight", YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent, nullptr, node);
-  applyLen(rt, style, "maxWidth", YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent, nullptr, node);
-  applyLen(rt, style, "maxHeight", YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent, nullptr, node);
-
-  applyEdges(rt, style, "margin", YGNodeStyleSetMargin, YGNodeStyleSetMarginPercent, YGNodeStyleSetMarginAuto, node);
-  applyEdges(rt, style, "padding", YGNodeStyleSetPadding, YGNodeStyleSetPaddingPercent, nullptr, node);
-  applyEdges(rt, style, "position", YGNodeStyleSetPosition, YGNodeStyleSetPositionPercent, YGNodeStyleSetPositionAuto, node);
-
-  jsi::Value gv = style.getProperty(rt, "gap");
-  if (gv.isObject()) {
-    jsi::Object g = gv.getObject(rt);
-    jsi::Value a = g.getProperty(rt, "all");
-    if (a.isNumber()) YGNodeStyleSetGap(node, YGGutterAll, static_cast<float>(a.getNumber()));
-    jsi::Value r = g.getProperty(rt, "row");
-    if (r.isNumber()) YGNodeStyleSetGap(node, YGGutterRow, static_cast<float>(r.getNumber()));
-    jsi::Value c = g.getProperty(rt, "column");
-    if (c.isNumber()) YGNodeStyleSetGap(node, YGGutterColumn, static_cast<float>(c.getNumber()));
-  }
-}
-
-float availableSize(jsi::Runtime &rt, const jsi::Value &v) {
-  return v.isNumber() ? static_cast<float>(v.getNumber()) : YGUndefined;
-}
-
-void installYogaLayout(jsi::Runtime &rt) {
-  auto fn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_YOGA_LAYOUT"), 1,
-      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
-         size_t count) -> jsi::Value {
-        if (count < 1 || !args[0].isObject()) return jsi::Array(rt, 0);
-        jsi::Object input = args[0].getObject(rt);
-        jsi::Array nodes = input.getProperty(rt, "nodes").asObject(rt).asArray(rt);
-        const size_t n = nodes.size(rt);
-
-        std::vector<YGNodeRef> y(n);
-        for (size_t i = 0; i < n; i++) y[i] = YGNodeNew();
-
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object node = nodes.getValueAtIndex(rt, i).asObject(rt);
-          jsi::Object style = node.getProperty(rt, "style").asObject(rt);
-          applyYogaStyle(rt, y[i], style);
-        }
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object node = nodes.getValueAtIndex(rt, i).asObject(rt);
-          jsi::Value cv = node.getProperty(rt, "children");
-          if (!cv.isObject()) continue;
-          jsi::Array children = cv.asObject(rt).asArray(rt);
-          const size_t c = children.size(rt);
-          for (size_t s = 0; s < c; s++) {
-            int idx = static_cast<int>(children.getValueAtIndex(rt, s).asNumber());
-            if (idx >= 0 && static_cast<size_t>(idx) < n) {
-              YGNodeInsertChild(y[i], y[idx], s);
-            }
-          }
-        }
-
-        const int root = static_cast<int>(input.getProperty(rt, "root").asNumber());
-        YGNodeCalculateLayout(y[root], availableSize(rt, input.getProperty(rt, "width")),
-                              availableSize(rt, input.getProperty(rt, "height")),
-                              YGDirectionLTR);
-
-        jsi::Array result(rt, n);
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object f(rt);
-          f.setProperty(rt, "left", (double)YGNodeLayoutGetLeft(y[i]));
-          f.setProperty(rt, "top", (double)YGNodeLayoutGetTop(y[i]));
-          f.setProperty(rt, "width", (double)YGNodeLayoutGetWidth(y[i]));
-          f.setProperty(rt, "height", (double)YGNodeLayoutGetHeight(y[i]));
-          result.setValueAtIndex(rt, i, f);
-        }
-        if (n > 0 && root >= 0 && static_cast<size_t>(root) < n) {
-          YGNodeFreeRecursive(y[root]);
-        }
-        return result;
-      });
-  rt.global().setProperty(rt, "__RNW_YOGA_LAYOUT", fn);
-}
-
-std::string jsonEscape(const std::string &in) {
-  std::string out;
-  out.reserve(in.size() + 16);
-  for (char c : in) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default: out += c;
-    }
-  }
-  return out;
-}
-
-// Wrap a message in a one-Text error card matching the SerializedNode[] shape
-// WidgetRenderer consumes, so a native-side failure still draws *something*
-// instead of a blank widget.
-std::string errorJson(const std::string &message) {
-  const std::string escaped = jsonEscape(message);
-  return "[{\"tag\":1,\"kind\":\"element\",\"type\":\"View\",\"props\":{\"style\""
-         ":{\"padding\":12,\"backgroundColor\":\"#7F1D1D\"}},\"children\":[{"
-         "\"tag\":2,\"kind\":\"element\",\"type\":\"Text\",\"props\":{\"style\":"
-         "{\"color\":\"#FECACA\",\"fontSize\":12}},\"children\":[{\"tag\":3,"
-         "\"kind\":\"text\",\"text\":\"" +
-         escaped + "\"}]}]}]";
-}
-
-// Boot a fresh one-shot Hermes runtime, install host globals, evaluate the
-// bundle, and drain. Shared by the render and action-invoke paths — both boot a
-// throwaway runtime in the app process (memory: "Android has no 30MB wall").
-std::unique_ptr<jsi::Runtime> bootRuntime(std::string bundle) {
-  auto config = ::hermes::vm::RuntimeConfig::Builder()
-                    .withMicrotaskQueue(true)
-                    .build();
-  std::unique_ptr<jsi::Runtime> runtime =
-      facebook::hermes::makeHermesRuntime(config);
-  jsi::Runtime &rt = *runtime;
-  installConsole(rt);
-  installScheduling(rt);
-  installYogaLayout(rt);
-  // Hermes auto-detects source vs. bytecode from the buffer header, so this
-  // works unchanged when we switch to a precompiled .hbc later. Drain once so
-  // module-init work (defineAction / registerWidget side effects) settles.
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::move(bundle)),
-      "widget.bundle.js");
-  rt.drainMicrotasks();
-  return runtime;
+  return result;
 }
 
 }  // namespace
@@ -346,66 +250,24 @@ Java_com_appsent_widget_HermesWidgetHost_nativeRender(
     jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
     jint heightDp, jbyteArray storageBytes) {
   std::string bundle = toStdString(env, bundleBytes);
-  std::string props = toStdString(env, propsBytes);
+  const std::string props = toStdString(env, propsBytes);
   const std::string widgetName = toStdString(env, widgetNameBytes);
   const std::string storage = toStdString(env, storageBytes);
 
-  // Opts the render entry forwards to the Yoga layout pass + widget selection.
-  std::string opts = "{\"width\":" + std::to_string((int)widthDp) +
-                     ",\"height\":" + std::to_string((int)heightDp);
-  if (!widgetName.empty()) {
-    opts += ",\"widget\":\"" + jsonEscape(widgetName) + "\"";
-  }
-  opts += "}";
+  // Build a PlatformHost (logcat logger, no http, no gate, Hermes GC defaults)
+  // and delegate to the shared rnwcore::Dispatcher, which owns the entry lookup,
+  // the render call, and error-card production.
+  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
+  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
 
-  std::string result;
-  try {
-    std::unique_ptr<jsi::Runtime> runtime = bootRuntime(std::move(bundle));
-    jsi::Runtime &rt = *runtime;
-
-    jsi::Value entryVal = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
-    if (!entryVal.isObject() ||
-        !entryVal.getObject(rt).isFunction(rt)) {
-      LOGE("__RNW_WIDGET_RENDER missing after bundle eval");
-      return toByteArray(
-          env, errorJson("Bundle did not define __RNW_WIDGET_RENDER. Did the "
-                         "entry call registerWidget()?"));
-    }
-    jsi::Function entry = entryVal.getObject(rt).getFunction(rt);
-
-    // __RNW_WIDGET_RENDER(propsJson, optsJson, storageJson) — opts carries cell
-    // size + name; storage is the persisted WidgetStorage snapshot.
-    std::vector<jsi::Value> callArgs;
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, props.empty() ? "{}" : props));
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, opts));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-    // Bind to `const Value*` so overload resolution picks the
-    // call(Runtime&, const Value*, size_t) overload — passing the raw
-    // vector data()/size() instead deduces the variadic call<Args...>
-    // template, which tries to convert a pointer to a Value and fails.
-    const jsi::Value *argsPtr = callArgs.data();
-    jsi::Value out = entry.call(rt, argsPtr, callArgs.size());
-    rt.drainMicrotasks();
-
-    if (out.isString()) {
-      result = out.getString(rt).utf8(rt);
-    } else {
-      result = errorJson("__RNW_WIDGET_RENDER did not return a string");
-    }
-    // runtime (and the Hermes VM) destroyed here — one-shot per render.
-  } catch (const jsi::JSError &e) {
-    LOGE("JS error: %s", e.getMessage().c_str());
-    result = errorJson(std::string("JS error: ") + e.getMessage());
-  } catch (const std::exception &e) {
-    LOGE("native error: %s", e.what());
-    result = errorJson(std::string("Native error: ") + e.what());
-  } catch (...) {
-    LOGE("unknown native error");
-    result = errorJson("Unknown native error");
-  }
-
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  std::string result = d.render(
+      props,
+      rnwcore::RenderOpts{(double)widthDp, (double)heightDp, widgetName},
+      storage);
   return toByteArray(env, result);
 }
 
@@ -418,50 +280,78 @@ Java_com_appsent_widget_HermesWidgetHost_nativeInvokeAction(
   const std::string params = toStdString(env, paramsBytes);
   const std::string storage = toStdString(env, storageBytes);
 
-  // Action result envelope: {"ok":bool,"result"|"error":...} as a JSON string.
-  std::string result;
-  try {
-    std::unique_ptr<jsi::Runtime> runtime = bootRuntime(std::move(bundle));
-    jsi::Runtime &rt = *runtime;
+  // Build a PlatformHost (logcat logger, no http, no gate, Hermes GC defaults)
+  // and delegate to the shared rnwcore::Dispatcher, which owns the
+  // __RNW_ACTIONS.invoke lookup, the {ok,...} envelope, and action-error output.
+  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
+  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
 
-    jsi::Value actionsVal = rt.global().getProperty(rt, "__RNW_ACTIONS");
-    jsi::Value invokeVal = actionsVal.isObject()
-        ? actionsVal.getObject(rt).getProperty(rt, "invoke")
-        : jsi::Value::undefined();
-    if (!invokeVal.isObject() || !invokeVal.getObject(rt).isFunction(rt)) {
-      LOGE("__RNW_ACTIONS.invoke missing after bundle eval");
-      return toByteArray(
-          env,
-          "{\"ok\":false,\"error\":\"bundle did not install __RNW_ACTIONS\"}");
-    }
-    jsi::Function invoke = invokeVal.getObject(rt).getFunction(rt);
-
-    // __RNW_ACTIONS.invoke(name, paramsJson, storageJson)
-    std::vector<jsi::Value> callArgs;
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, name));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, params.empty() ? "{}" : params));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-    const jsi::Value *argsPtr = callArgs.data();
-    jsi::Value out = invoke.call(rt, argsPtr, callArgs.size());
-    // Drain so any microtask work the handler scheduled completes before we
-    // discard the runtime.
-    rt.drainMicrotasks();
-
-    result = out.isString()
-        ? out.getString(rt).utf8(rt)
-        : "{\"ok\":false,\"error\":\"invoke did not return a string\"}";
-  } catch (const jsi::JSError &e) {
-    LOGE("action JS error: %s", e.getMessage().c_str());
-    result = "{\"ok\":false,\"error\":\"" + jsonEscape(e.getMessage()) + "\"}";
-  } catch (const std::exception &e) {
-    LOGE("action native error: %s", e.what());
-    result = "{\"ok\":false,\"error\":\"" + jsonEscape(e.what()) + "\"}";
-  } catch (...) {
-    LOGE("unknown action error");
-    result = "{\"ok\":false,\"error\":\"unknown native error\"}";
-  }
-
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  std::string result = d.invokeAction(name, params, storage);
   return toByteArray(env, result);
+}
+
+// Read a widget's declarative refresh policy. Boots a render-style Hermes (no
+// http / no load state — reading the policy registry is a pure sync call) and
+// calls rnwcore::Dispatcher::policy, which invokes __RNW_WIDGET_POLICY(widgetName)
+// and returns the RefreshPolicy JSON (or {"kind":"never"} on any failure).
+// RefreshScheduler.kt maps the result to a WorkManager request.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_appsent_widget_HermesWidgetHost_nativeReadPolicy(
+    JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
+    jbyteArray widgetNameBytes) {
+  std::string bundle = toStdString(env, bundleBytes);
+  const std::string widgetName = toStdString(env, widgetNameBytes);
+
+  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
+  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
+
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  std::string result = d.policy(widgetName);
+  return toByteArray(env, result);
+}
+
+// Load (async fetch pump) + render in one Hermes boot. The calling JVM thread
+// (a WorkManager Worker / background thread) OWNS the runtime and runs the whole
+// pipeline inline, blocking-with-deadline on the pump — fine off the main thread.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRender(
+    JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes, jbyteArray propsBytes,
+    jbyteArray widgetNameBytes, jint widthDp, jint heightDp,
+    jbyteArray storageBytes, jbyteArray ctxBytes, jint deadlineMs) {
+  std::string bundle = toStdString(env, bundleBytes);
+  const std::string props = toStdString(env, propsBytes);
+  const std::string widgetName = toStdString(env, widgetNameBytes);
+  const std::string storage = toStdString(env, storageBytes);
+  const std::string ctx = toStdString(env, ctxBytes);
+  const std::string result =
+      loadAndRenderCore(std::move(bundle), props, widgetName, widthDp, heightDp,
+                        storage, ctx, deadlineMs, env);
+  return toByteArray(env, result);
+}
+
+// Called from an OkHttp dispatcher thread (RnwFetcher.kt) when a request
+// completes. POD-only: route the envelope bytes to the per-boot Mailbox by token
+// and notify the owner thread's pump via the core's Mailbox::deliver helper.
+// NEVER touches JSI. Late completions (after teardown) are dropped: the mailbox
+// is already !alive, or its token has been erased from g_table.
+extern "C" JNIEXPORT void JNICALL
+Java_com_appsent_widget_RnwFetcher_nativeFetchComplete(
+    JNIEnv *env, jclass /*clazz*/, jlong token, jlong id,
+    jbyteArray envelopeBytes) {
+  std::string payload = toStdString(env, envelopeBytes);
+  std::shared_ptr<rnwcore::Mailbox> mbx;
+  {
+    std::lock_guard<std::mutex> lk(g_tableMtx);
+    auto it = g_table.find(static_cast<uint64_t>(token));
+    if (it != g_table.end()) mbx = it->second.lock();
+  }
+  if (!mbx) return;  // the boot is gone; drop the late completion
+  mbx->deliver(static_cast<uint64_t>(id), std::move(payload));
 }

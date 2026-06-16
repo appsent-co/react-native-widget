@@ -1,0 +1,13 @@
+{
+  "_meta": {
+    "producer": "defineLoader('weather', ...); await runLoader('ghost')  // packages/authoring/registry/loader.ts (direct; NOT reachable via __RNW_LOAD)",
+    "description": "Loader HARD error: runLoader called with an unregistered LOADER name -> {ok:false, error:\"no loader \\\"ghost\\\". Registered: weather.\"}. This branch is unreachable from __RNW_LOAD (which maps unknown widgets to ok/null) — only direct runLoader callers hit it."
+  },
+  "args": {
+    "name": "ghost"
+  },
+  "envelope": {
+    "ok": false,
+    "error": "no loader \"ghost\". Registered: weather."
+  }
+}

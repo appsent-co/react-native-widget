@@ -1,7 +1,16 @@
-.gradle/
+# OSX
+#
+.DS_Store
+
+# Android/IntelliJ
+#
 build/
-captures/
-.cxx/
+.idea
+.gradle
 local.properties
 *.iml
-.idea/
+*.hprof
+.cxx/
+
+# Bundle artifacts
+*.jsbundle

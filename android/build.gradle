@@ -5,6 +5,16 @@
 apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
+// Phase 3d packaging: produce a consumable AAR via Gradle's maven-publish.
+//   ./gradlew :widget:publishToMavenLocal
+// -> ~/.m2/repository/com/appsent/react-native-widget/<version>/*.aar
+apply plugin: 'maven-publish'
+
+// Coordinates for the published AAR. Overridable from the command line / CI
+// (e.g. -PrnwVersion=1.2.3) so a tag-driven release can stamp the real version.
+def rnwGroup = findProperty('rnwGroup') ?: 'com.appsent'
+def rnwArtifact = findProperty('rnwArtifact') ?: 'react-native-widget'
+def rnwVersion = findProperty('rnwVersion') ?: '0.0.0'
 
 android {
     namespace 'com.appsent.widget'
@@ -52,15 +62,37 @@ android {
             version '3.22.1'
         }
     }
+
+    // Phase 3d: expose a `release` software component for maven-publish so the
+    // AAR (with its POM-declared dependencies) is publishable.
+    publishing {
+        singleVariant('release') {
+            // Carry the lib's runtime deps (kotlinx-serialization, okhttp,
+            // datastore, hermes-android, react-android) into the generated POM
+            // so a consumer resolves them transitively.
+            withSourcesJar()
+        }
+    }
 }
 
 dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
 
+    // HTTP for the data-loader fetch pump (axis B). The native __RNW_FETCH host
+    // fn up-calls RnwFetcher, which runs requests on OkHttp's dispatcher threads
+    // and posts the response back to the native pump (RnwFetcher.kt).
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
     // WidgetStorage persistence. datastore-preferences pulls kotlinx-coroutines
     // (runBlocking / Flow.first) transitively; we read/write blocking on the
     // provider's background thread.
     implementation 'androidx.datastore:datastore-preferences:1.1.1'
+
+    // Phase 4a: WorkManager backs the declarative refresh policy (axis A).
+    // RefreshScheduler maps a RefreshPolicy to a Periodic/OneTime WorkRequest whose
+    // Worker re-triggers ACTION_APPWIDGET_UPDATE. Periodic work has a hard 15-min
+    // OS floor (enforced in RefreshScheduler), so updatePeriodMillis stays 0.
+    implementation 'androidx.work:work-runtime-ktx:2.9.1'
 
     // Hermes VM (libhermesvm.so + <hermes/*>) and JSI (libjsi.so + <jsi/*>),
     // consumed via CMake prefab. These are the same native libs an RN app
@@ -70,4 +102,43 @@ dependencies {
     implementation 'com.facebook.react:react-android:0.83.6'
 
     testImplementation 'junit:junit:4.13.2'
+}
+
+// Phase 3d packaging: the maven-publish publication. The `release` component
+// only exists after AGP wires up the variants, so register it in afterEvaluate.
+//   ./gradlew :widget:publishToMavenLocal
+publishing {
+    publications {
+        release(MavenPublication) {
+            groupId = rnwGroup
+            artifactId = rnwArtifact
+            version = rnwVersion
+
+            afterEvaluate {
+                from components.release
+            }
+
+            pom {
+                name = 'react-native-widget'
+                description = 'React -> Android home-screen widgets (raw RemoteViews + Yoga, Hermes-driven).'
+                url = 'https://appsent.com'
+                licenses {
+                    license {
+                        name = 'MIT'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'appsent'
+                        name = 'Appsent'
+                        email = 'maxence@appsent.com'
+                    }
+                }
+            }
+        }
+    }
+    // Default to mavenLocal (~/.m2). A real release adds a remote repo here.
+    repositories {
+        mavenLocal()
+    }
 }

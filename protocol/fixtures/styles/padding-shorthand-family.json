@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "padding + paddingHorizontal + paddingTop expand into an Edges object (all/horizontal/top)."
+  },
+  "input": {
+    "padding": 16,
+    "paddingHorizontal": 8,
+    "paddingTop": 4
+  },
+  "ir": {
+    "padding": {
+      "all": 16,
+      "horizontal": 8,
+      "top": 4
+    }
+  }
+}

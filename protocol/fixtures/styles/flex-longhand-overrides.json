@@ -1,0 +1,17 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "Explicit flexGrow/flexShrink/flexBasis longhands win over the flex shorthand."
+  },
+  "input": {
+    "flex": 1,
+    "flexGrow": 3,
+    "flexShrink": 0,
+    "flexBasis": 12
+  },
+  "ir": {
+    "flexGrow": 3,
+    "flexShrink": 0,
+    "flexBasis": 12
+  }
+}

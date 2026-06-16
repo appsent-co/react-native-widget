@@ -1,0 +1,16 @@
+# pnpm workspace. Phase 2a wires the JS layer (Layers 1-4) as the published
+# package `packages/react-native-widget`. The internal libs (authoring,
+# reconciler, layout, runtime) are directories the published package composes
+# from via relative imports (NOT separately-published packages with bare names),
+# so esbuild/tsx/node resolution stays clean and the built bundle is unchanged.
+#
+# Later phases extend this with the native dirs + tooling per
+# docs/rebuild/01-folder-tree.md:
+#   native/host-core, native/ios, native/android, tooling/*, plugin, example/*
+# (native/vendor and protocol/ are intentionally NOT globbed).
+packages:
+  - packages/react-native-widget
+  # The Expo example app (consumes the library via workspace:* and the config
+  # plugin). example.old/ (the bare native harness) is intentionally NOT a
+  # workspace member — it has no package.json and builds its bundle directly.
+  - example

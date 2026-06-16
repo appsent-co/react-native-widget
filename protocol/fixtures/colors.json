@@ -1,0 +1,134 @@
+{
+  "_meta": {
+    "producer": "resolveColor(input)  // packages/reconciler/resolveStyle.ts — color is resolved in JS. Both natives (Style.kt / Style.swift) read ONLY the canonical rgba(r,g,b,a) form, identically.",
+    "_runtimeGenerated": true,
+    "canonicalForm": "rgba(r,g,b,a)  // r,g,b ints 0-255; a float 0-1",
+    "consumers": [
+      "android/src/main/java/com/appsent/widget/Style.kt (Style.parseRgba)",
+      "ios/Sources/RNWidget/Style.swift (Style.parseRgba)"
+    ],
+    "note": "expected=null means the input is invalid/unknown and the color key is DROPPED (silent fail) — identical on both platforms. There are NO per-platform columns and NO divergent rows: PROTOCOL.md §10 items 1-6 are RESOLVED because there is now exactly ONE resolver (JS) and the natives have no color parser."
+  },
+  "entries": [
+    {
+      "id": "hex6_red",
+      "input": "#FF0000",
+      "expected": "rgba(255,0,0,1)",
+      "note": "Opaque red. #RRGGBB."
+    },
+    {
+      "id": "hex6_lowercase",
+      "input": "#00ff00",
+      "expected": "rgba(0,255,0,1)",
+      "note": "Lowercase hex, opaque green. Case-insensitive."
+    },
+    {
+      "id": "hex3_short",
+      "input": "#F00",
+      "expected": "rgba(255,0,0,1)",
+      "note": "WAS iOS-only (item 2): #RGB short-hex expands -> #FF0000. Now resolved in JS, so BOTH platforms get it."
+    },
+    {
+      "id": "hex8_alpha",
+      "input": "#FF000080",
+      "expected": "rgba(255,0,0,0.502)",
+      "note": "WAS the CRITICAL alpha-order divergence (item 1): 8-digit hex is #RRGGBBAA (alpha LAST, RN convention) -> red @ 50%. One JS rule now; both platforms agree."
+    },
+    {
+      "id": "hex8_argb_form",
+      "input": "#80FF0000",
+      "expected": "rgba(128,255,0,0)",
+      "note": "Read as #RRGGBBAA (alpha last): R=0x80,G=0xFF,B=0,A=0 -> fully transparent. The RN convention, applied uniformly."
+    },
+    {
+      "id": "named_white",
+      "input": "white",
+      "expected": "rgba(255,255,255,1)",
+      "note": "Named color -> sRGB rgba(255,255,255,1) on both."
+    },
+    {
+      "id": "named_red",
+      "input": "red",
+      "expected": "rgba(255,0,0,1)",
+      "note": "WAS the semantic divergence (item 6): iOS used SwiftUI adaptive .red (~255,59,48), Android pure sRGB. JS now resolves named colors to sRGB for both."
+    },
+    {
+      "id": "named_grey_spelling",
+      "input": "grey",
+      "expected": "rgba(128,128,128,1)",
+      "note": "WAS divergent (item 4): British spelling -> sRGB gray on both now."
+    },
+    {
+      "id": "named_transparent",
+      "input": "transparent",
+      "expected": "rgba(0,0,0,0)",
+      "note": "WAS divergent (item 5): Android had no transparent. JS maps transparent/clear -> rgba(0,0,0,0) for both."
+    },
+    {
+      "id": "named_clear",
+      "input": "clear",
+      "expected": "rgba(0,0,0,0)",
+      "note": "transparent/clear both -> rgba(0,0,0,0)."
+    },
+    {
+      "id": "named_yellow",
+      "input": "yellow",
+      "expected": "rgba(255,255,0,1)",
+      "note": "WAS Android-only (item 3): iOS named table lacked yellow/cyan/magenta/etc. JS union resolves them for both."
+    },
+    {
+      "id": "named_cyan",
+      "input": "cyan",
+      "expected": "rgba(0,255,255,1)",
+      "note": "Android extra, now resolved for both -> rgba(0,255,255,1)."
+    },
+    {
+      "id": "named_magenta",
+      "input": "magenta",
+      "expected": "rgba(255,0,255,1)",
+      "note": "Android extra, now resolved for both -> rgba(255,0,255,1)."
+    },
+    {
+      "id": "named_orange",
+      "input": "orange",
+      "expected": "rgba(255,165,0,1)",
+      "note": "Common CSS color now in the union table."
+    },
+    {
+      "id": "named_unknown",
+      "input": "rebeccapurple",
+      "expected": null,
+      "note": "Not in the table -> dropped (null) on both. Agree."
+    },
+    {
+      "id": "rgb_passthrough",
+      "input": "rgb(10, 20, 30)",
+      "expected": "rgba(10,20,30,1)",
+      "note": "rgb() functional input -> normalised to rgba with alpha 1."
+    },
+    {
+      "id": "rgba_passthrough",
+      "input": "rgba(255, 0, 0, 0.5)",
+      "expected": "rgba(255,0,0,0.5)",
+      "note": "rgba() functional input -> alpha preserved/rounded."
+    },
+    {
+      "id": "whitespace_hex",
+      "input": " #FF0000 ",
+      "expected": "rgba(255,0,0,1)",
+      "note": "WAS divergent: surrounding whitespace trimmed in JS -> ok for both."
+    },
+    {
+      "id": "empty_string",
+      "input": "",
+      "expected": null,
+      "note": "Empty string -> dropped (null). Agree."
+    },
+    {
+      "id": "non_color_value",
+      "input": "FF0000",
+      "expected": null,
+      "note": "Hex WITHOUT leading # -> dropped (null). Both require # for hex. Agree."
+    }
+  ]
+}

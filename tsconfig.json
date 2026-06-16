@@ -9,7 +9,12 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "noEmit": true,
+    // The tsx-run tests import sibling sources by their on-disk extension
+    // (e.g. `import {...} from '../src/hotReloadCore.ts'`), which tsx requires
+    // at runtime. Allow that under the type-check too; safe because we never
+    // emit (`noEmit`), so this only relaxes the import-path shape, not types.
+    "allowImportingTsExtensions": true,
     "types": ["node", "react"]
   },
-  "include": ["src", "test"]
+  "include": ["packages", "test"]
 }

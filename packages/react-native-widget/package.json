@@ -1,0 +1,38 @@
+{
+  "name": "@appsent-co/react-native-widget",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build home-screen widgets in React (Android first, raw RemoteViews + Yoga)",
+  "files": [
+    "src",
+    "app.plugin.js",
+    "bundler.mjs",
+    "bundler.d.mts",
+    "metroDevServer.mjs",
+    "metroDevServer.d.mts",
+    "metro.js"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./headless": "./src/headless.ts",
+    "./app": "./src/app.ts",
+    "./metro": "./metro.js",
+    "./bundler": "./bundler.mjs",
+    "./app.plugin.js": "./app.plugin.js",
+    "./app.plugin": "./app.plugin.js",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "react": ">=19.0.0",
+    "react-native": ">=0.81.0"
+  },
+  "devDependencies": {
+    "react-native": "0.83.6"
+  },
+  "dependencies": {
+    "@bacons/apple-targets": "^4.0.7",
+    "@expo/config-plugins": "^54.0.4",
+    "esbuild": "^0.24.2",
+    "react-reconciler": "0.32.0"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "flex:1 shorthand expands to {flexGrow:1, flexShrink:1, flexBasis:0}."
+  },
+  "input": {
+    "flex": 1
+  },
+  "ir": {
+    "flexGrow": 1,
+    "flexShrink": 1,
+    "flexBasis": 0
+  }
+}

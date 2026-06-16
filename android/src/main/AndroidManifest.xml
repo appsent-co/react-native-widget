@@ -1,1 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The data-loader fetch pump (axis B) makes network requests from the app
+         process via OkHttp (RnwFetcher). Merged into the consuming app. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

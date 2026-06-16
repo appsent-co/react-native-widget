@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Image leaf, "center" -> center: draw at intrinsic size, centered in the
+     frame, no scaling (cropped if larger). Layout variant chosen by
+     WidgetRenderer.imageLayoutFor (scaleType isn't remotable). -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rnw_image"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:scaleType="center" />

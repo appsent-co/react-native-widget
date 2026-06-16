@@ -23,12 +23,33 @@ interface WidgetHost {
      */
     fun render(props: String, widthDp: Int, heightDp: Int, storageJson: String): String
 
+    /** Data-driven render: run the widget's async loader (which may `await
+     *  fetch(...)`), then render with the loaded data injected as the `data`
+     *  prop. Hosts without a JS runtime fall back to a plain [render]. Blocks on
+     *  the network up to [deadlineMs], so call OFF the main thread. The default
+     *  deadline mirrors HermesWidgetHost.DEFAULT_DEADLINE_MS (20s). */
+    fun loadAndRender(
+        props: String,
+        widthDp: Int,
+        heightDp: Int,
+        storageJson: String,
+        ctxJson: String,
+        deadlineMs: Int = 20_000,
+    ): String = render(props, widthDp, heightDp, storageJson)
+
     /** Run a named action (Phase 2/3) with the WidgetStorage snapshot, returning
      *  the result envelope JSON (`{"ok":..,"result"|"error":..,"state"?:..}` —
      *  `state` is the mutated storage to persist). Hosts without a JS runtime
      *  report a failure. */
     fun invokeAction(name: String, paramsJson: String, storageJson: String): String =
         """{"ok":false,"error":"this host cannot run actions"}"""
+
+    /** Read this widget's declarative refresh policy (axis A) as a `RefreshPolicy`
+     *  JSON string (see [RefreshScheduler]). Hosts without a JS runtime have no
+     *  policy to read and return the conservative `{"kind":"never"}` default, so
+     *  the scheduler does nothing. The Hermes host overrides this to call
+     *  `__RNW_WIDGET_POLICY`. */
+    fun readPolicy(): String = """{"kind":"never"}"""
 
     companion object {
         const val EMPTY_PROPS = "{}"

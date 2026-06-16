@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "producer": "globalThis.__RNW_ACTIONS.invoke(\"does-not-exist\", \"{}\", \"{}\")",
+    "description": "Action failure path: unknown action name -> {ok:false, error} with no result/state."
+  },
+  "args": {
+    "name": "does-not-exist",
+    "paramsJson": "{}",
+    "storageJson": "{}"
+  },
+  "envelope": {
+    "ok": false,
+    "error": "no action \"does-not-exist\""
+  }
+}

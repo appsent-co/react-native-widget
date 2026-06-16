@@ -1,12 +1,10 @@
-// Headless-bundle test. Proves the *bundled* widget runs end-to-end the way
-// the native Hermes host will run it: bundle with esbuild, then evaluate the
-// output in a bare `vm` context that mimics Hermes — only the globals the
-// native host installs (`__RNW_log`, timers, `queueMicrotask`) plus ECMAScript
-// built-ins; NO Node/DOM globals (`process`, `require`, `console`,
-// `MessageChannel`, `performance`, `window`). If the bundle accidentally
-// depends on a Node/browser global, it fails here instead of on-device.
-//
-// Run: pnpm test:bundle
+// Proves the bundled widget runs end-to-end the way the native Hermes host
+// runs it: bundle with esbuild, then evaluate the output in a bare `vm` context
+// that mimics Hermes — only the globals the native host installs (`__RNW_log`,
+// timers, `queueMicrotask`) plus ECMAScript built-ins; NO Node/DOM globals
+// (`process`, `require`, `console`, `MessageChannel`, `performance`, `window`).
+// If the bundle accidentally depends on a Node/browser global, it fails here
+// instead of on-device.
 
 import { build } from 'esbuild';
 import vm from 'node:vm';
@@ -61,10 +59,10 @@ check(
 );
 
 // 4. Call the render entry with props + cell size + storage, like the host.
-//    The count now comes from WidgetStorage, not props.
+//    The count comes from WidgetStorage, not props.
 const json = sandbox.__RNW_WIDGET_RENDER(
   '{"greeting":"Hi widget"}',
-  JSON.stringify({ width: 300, height: 200 }),
+  JSON.stringify({ width: 300, height: 200, widget: 'sample' }),
   '{"count":9}'
 );
 check('render returned a string', typeof json === 'string');
@@ -82,9 +80,11 @@ check('tree is a non-empty array', Array.isArray(tree) && tree.length === 1);
 const root = tree[0] ?? {};
 check('root is an element View', root.kind === 'element' && root.type === 'View');
 check(
-  'root style survived render',
+  'root style survived render (color resolved to canonical rgba)',
+  // Colors are resolved in JS before serialize, so #0F172A becomes the canonical
+  // rgba(15,23,42,1) the natives read directly. Layout keys pass through.
   root.props?.style?.padding === 16 &&
-    root.props?.style?.backgroundColor === '#0F172A'
+    root.props?.style?.backgroundColor === 'rgba(15,23,42,1)'
 );
 check('root has 3 children', Array.isArray(root.children) && root.children.length === 3);
 
@@ -150,7 +150,7 @@ const missing = JSON.parse(sandbox.__RNW_ACTIONS.invoke('nope', '{}'));
 check('invoke of unknown action returns {ok:false}', missing.ok === false);
 
 // 5. No-args / default props path also renders (mirrors host calling with "{}").
-const defJson = sandbox.__RNW_WIDGET_RENDER('{}');
+const defJson = sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ widget: 'sample' }));
 const defTree = JSON.parse(defJson);
 const defGreeting = defTree?.[0]?.children?.[0]?.children?.[0]?.text;
 check('defaults render when props empty', defGreeting === 'Hello from React 👋');

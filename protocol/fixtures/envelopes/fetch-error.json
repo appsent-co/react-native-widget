@@ -1,0 +1,12 @@
+{
+  "_meta": {
+    "producer": "globalThis.fetch(...) where __RNW_FETCH resolves {ok:false, error:'boom'}  // packages/runtime/fetch.ts",
+    "description": "fetch failure: an envelope with ok:false (or a string `error`) is surfaced as a REJECTED fetch (thrown Error). Captures the thrown message."
+  },
+  "mockedFetchEnvelope": {
+    "ok": false,
+    "error": "boom"
+  },
+  "rejected": true,
+  "error": "Error: boom"
+}

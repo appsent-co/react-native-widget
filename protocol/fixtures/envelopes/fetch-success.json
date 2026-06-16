@@ -1,0 +1,34 @@
+{
+  "_meta": {
+    "producer": "globalThis.fetch('https://example.test/api', { method:'POST', headers:{a:'b'}, body:'p' })  // packages/runtime/fetch.ts over a mocked __RNW_FETCH",
+    "description": "fetch success round-trip: the optsJson the JS polyfill SENDS to __RNW_FETCH ({method,headers,body}), and the derived Response (ok/status/headers) + res.json() of the canned body."
+  },
+  "sentToNativeFetch": {
+    "url": "https://example.test/api",
+    "optsJson": "{\"method\":\"POST\",\"headers\":{\"a\":\"b\"},\"body\":\"p\"}"
+  },
+  "mockedFetchEnvelope": {
+    "ok": true,
+    "status": 200,
+    "headers": {},
+    "body": "{\"current_condition\":[{\"temp_F\":\"68\",\"weatherDesc\":[{\"value\":\"Sunny\"}]}]}"
+  },
+  "response": {
+    "ok": true,
+    "status": 200,
+    "statusText": "",
+    "headers": {}
+  },
+  "jsonBody": {
+    "current_condition": [
+      {
+        "temp_F": "68",
+        "weatherDesc": [
+          {
+            "value": "Sunny"
+          }
+        ]
+      }
+    ]
+  }
+}

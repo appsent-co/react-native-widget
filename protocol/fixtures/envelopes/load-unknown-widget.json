@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "producer": "await globalThis.__RNW_LOAD(\"nope-not-a-widget\", \"{}\")",
+    "description": "Unknown widget name has no loader binding -> treated as no-loader -> {ok:true, data:null} (NOT a hard error). Subtle branch in headless.ts __RNW_LOAD."
+  },
+  "args": {
+    "widgetName": "nope-not-a-widget",
+    "ctxJson": "{}"
+  },
+  "envelope": {
+    "ok": true,
+    "data": null
+  }
+}

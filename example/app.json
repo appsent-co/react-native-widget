@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "RN Widget Example",
+    "slug": "widget-example",
+    "scheme": "widgetexample",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "com.appsent.widgetexample",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.appsent.widgetexample"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.appsent.widgetexample"
+    },
+    "plugins": [
+      [
+        "@appsent-co/react-native-widget",
+        {
+          "nativePodPath": "../../",
+          "androidNativeProjectPath": "../../android",
+          "widgets": [
+            {
+              "name": "sample",
+              "props": { "greeting": "Hello from React 👋" },
+              "displayName": "RN Widget",
+              "description": "A React-rendered home-screen widget (Hermes + Yoga + SwiftUI)."
+            },
+            {
+              "name": "logo",
+              "displayName": "RN Logo",
+              "description": "Imported PNG (data-URI inlined at bundle time)."
+            },
+            {
+              "name": "weather",
+              "dataDriven": true,
+              "displayName": "RN Weather",
+              "description": "Live weather (React + fetch)."
+            }
+          ]
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": { "deploymentTarget": "17.0" },
+          "android": { "minSdkVersion": 31 }
+        }
+      ]
+    ]
+  }
+}

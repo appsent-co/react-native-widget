@@ -1,0 +1,57 @@
+{
+  "_meta": {
+    "producer": "measureText(text, fontSize?)  // packages/layout/measureText.ts",
+    "description": "measureText estimates: width=ceil(longestLineChars*fontSize*0.55), height=ceil(lines*fontSize*1.3), DEFAULT_FONT_SIZE=14, honoring explicit \\n only."
+  },
+  "cases": [
+    {
+      "input": {
+        "text": "Hello"
+      },
+      "output": {
+        "width": 39,
+        "height": 19
+      }
+    },
+    {
+      "input": {
+        "text": "Weather Today",
+        "fontSize": 20
+      },
+      "output": {
+        "width": 143,
+        "height": 26
+      }
+    },
+    {
+      "input": {
+        "text": "72°",
+        "fontSize": 28
+      },
+      "output": {
+        "width": 47,
+        "height": 37
+      }
+    },
+    {
+      "input": {
+        "text": "Line1\nLine2",
+        "fontSize": 16
+      },
+      "output": {
+        "width": 44,
+        "height": 42
+      }
+    },
+    {
+      "input": {
+        "text": "",
+        "fontSize": 14
+      },
+      "output": {
+        "width": 0,
+        "height": 19
+      }
+    }
+  ]
+}

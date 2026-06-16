@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "producer": "defineAction('readonly', (p) => ({ echo: p })); invokeAction('readonly', '{\"x\":1}')  // packages/authoring/registry/actions.ts",
+    "description": "Action that returns a value but does NOT call setWidgetStorage -> dumpStorageIfDirty()===null -> `state` key OMITTED. {ok:true, result} only. Demonstrates `state` is conditional."
+  },
+  "args": {
+    "name": "readonly",
+    "paramsJson": "{\"x\":1}"
+  },
+  "envelope": {
+    "ok": true,
+    "result": {
+      "echo": {
+        "x": 1
+      }
+    }
+  }
+}

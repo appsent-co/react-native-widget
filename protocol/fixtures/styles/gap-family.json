@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "gap + rowGap + columnGap -> gap:{all,row,column}."
+  },
+  "input": {
+    "gap": 10,
+    "rowGap": 4,
+    "columnGap": 6
+  },
+  "ir": {
+    "gap": {
+      "all": 10,
+      "row": 4,
+      "column": 6
+    }
+  }
+}

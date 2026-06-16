@@ -1,0 +1,44 @@
+{
+  "_meta": {
+    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200}\", \"{}\")",
+    "description": "SampleWidget (the 'default' widget) at a 300x200 dp cell, default greeting, empty storage (count falls back to 0). Captures the nested View>Text/View(row)>Text+Text/Button>Text tree, the Button's action descriptor, style passthrough, and Yoga `layout` frames on every element node."
+  },
+  "args": {
+    "propsJson": "{}",
+    "optsJson": "{\"width\":300,\"height\":200}",
+    "storageJson": "{}"
+  },
+  "tree": [
+    {
+      "tag": 1,
+      "kind": "element",
+      "type": "View",
+      "props": {
+        "style": {
+          "padding": 12,
+          "backgroundColor": "rgba(127,29,29,1)"
+        }
+      },
+      "children": [
+        {
+          "tag": 2,
+          "kind": "element",
+          "type": "Text",
+          "props": {
+            "style": {
+              "color": "rgba(254,202,202,1)",
+              "fontSize": 12
+            }
+          },
+          "children": [
+            {
+              "tag": 3,
+              "kind": "text",
+              "text": "No widget registered for \"default\". Registered: sample, logo, weather. Call registerWidget(Component) in your bundle entry."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

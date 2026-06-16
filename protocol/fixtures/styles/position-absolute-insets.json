@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "position:'absolute' (positionType 2) with top/left/right insets read as position Edges."
+  },
+  "input": {
+    "position": "absolute",
+    "top": 4,
+    "left": 8,
+    "right": 2
+  },
+  "ir": {
+    "positionType": 2,
+    "position": {
+      "left": 8,
+      "top": 4,
+      "right": 2
+    }
+  }
+}

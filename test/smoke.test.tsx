@@ -1,8 +1,8 @@
-// Phase 0 smoke test. Proves the reconciler core produces a correct, plain-JSON
-// serialized widget tree in bare Node — no native code, no Hermes. Run: pnpm test
+// Smoke test: the reconciler core produces a correct, plain-JSON serialized
+// widget tree in bare Node — no native code, no Hermes. Run: pnpm test
 import { createElement } from 'react';
-import { renderWidgetOnce, View, Text } from '../src/index';
-import type { SerializedElement, SerializedNode } from '../src/types';
+import { renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
+import type { SerializedElement, SerializedNode } from '../packages/reconciler/types';
 
 let failures = 0;
 function check(label: string, cond: boolean): void {
@@ -18,7 +18,7 @@ function asEl(node: SerializedNode | undefined): SerializedElement {
   return node;
 }
 
-// --- 1. Structure: nested Views + Text, props, text children -----------------
+// Structure: nested Views + Text, props, text children
 function Counter({ count }: { count: number }) {
   return (
     <View style={{ padding: 16, gap: 8 }}>
@@ -65,11 +65,11 @@ check(
   textOf(row.children[0]) === 'A' && textOf(row.children[1]) === 'B'
 );
 
-// --- 2. Function props dropped, action descriptors kept ----------------------
+// Function props dropped, action descriptors kept
 const noop = () => {};
-// Built via createElement so we can attach arbitrary props (onPress/action)
-// that the typed View component intentionally doesn't expose yet — the point is
-// to exercise the serializer's prop handling directly.
+// Built via createElement so we can attach arbitrary props (onPress/action) that
+// the typed View component does not expose, exercising the serializer's prop
+// handling directly.
 const t2 = renderWidgetOnce(
   createElement(
     'View',
@@ -85,7 +85,7 @@ check(
     (el2.props.action as any)?.params?.amount === 1
 );
 
-// --- 3. Falsy children are skipped -------------------------------------------
+// Falsy children are skipped
 const t3 = renderWidgetOnce(
   <View>
     {false}
@@ -96,7 +96,7 @@ const t3 = renderWidgetOnce(
 );
 check('falsy children skipped', asEl(t3[0]).children.length === 1);
 
-// --- 4. Conditional + list reconciliation ------------------------------------
+// Conditional + list reconciliation
 function ListWidget({ items }: { items: string[] }) {
   return (
     <View>
@@ -109,12 +109,38 @@ function ListWidget({ items }: { items: string[] }) {
 const t4 = renderWidgetOnce(<ListWidget items={['one', 'two', 'three']} />);
 check('mapped list renders all items', asEl(t4[0]).children.length === 3);
 
-// --- 5. Determinism: same input -> identical serialized output ---------------
+// Image serializes per the locked wire contract: a measured leaf carrying the
+// `source` object (data URI + intrinsic px + scale) + resizeMode, no children.
+// `style.width/height` override the display size; both pass through untouched.
+const DOT_URI =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN4INBAEmIY1TCqYfhqAAAEHHAQiQ2rOgAAAABJRU5ErkJggg==';
+const t5 = renderWidgetOnce(
+  <View>
+    <Image
+      source={{ uri: DOT_URI, width: 16, height: 16, scale: 1 }}
+      resizeMode="cover"
+      style={{ width: 48, height: 48 }}
+    />
+  </View>
+);
+const img = asEl(asEl(t5[0]).children[0]);
+check('Image node type is Image', img.type === 'Image');
+check(
+  'Image source.uri is the data URI',
+  typeof (img.props.source as any)?.uri === 'string' &&
+    (img.props.source as any).uri.startsWith('data:image/png;base64,')
+);
+check('Image source.width is intrinsic 16', (img.props.source as any)?.width === 16);
+check('Image resizeMode preserved', (img.props as any).resizeMode === 'cover');
+check('Image style.width override preserved', (img.props.style as any)?.width === 48);
+check('Image is a leaf (no children)', img.children.length === 0);
+
+// Determinism: same input -> identical serialized output
 const a = renderWidgetOnce(<Counter count={1} />);
 const b = renderWidgetOnce(<Counter count={1} />);
 check('deterministic tags across renders', JSON.stringify(a) === JSON.stringify(b));
 
-// --- 6. Tags are unique within a render --------------------------------------
+// Tags are unique within a render
 const collected: number[] = [];
 (function walk(nodes: SerializedNode[]) {
   for (const n of nodes) {
@@ -124,7 +150,6 @@ const collected: number[] = [];
 })(tree);
 check('tags unique within a render', new Set(collected).size === collected.length);
 
-// --- report ------------------------------------------------------------------
 if (failures > 0) {
   // eslint-disable-next-line no-console
   console.error(`\n${failures} check(s) failed`);

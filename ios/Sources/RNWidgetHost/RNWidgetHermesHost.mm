@@ -1,22 +1,44 @@
-// One-shot Hermes host for the headless widget runtime — the iOS sibling of
-// android/src/main/cpp/HermesWidgetHost.cpp. Every render/action boots a fresh
-// Hermes runtime, installs host globals (console, scheduling, Yoga), evaluates
-// the JS bundle, calls the registered entry, drains, and discards the runtime.
-// No TurboModules / UIManager / event bridge: a widget has no live JS at display
-// time, so the tree is serialized to JSON and returned directly (string in,
-// string out). This file is a near-verbatim port of the Android C++ host — the
-// JS contract (`__RNW_WIDGET_RENDER`, `__RNW_ACTIONS.invoke`, `__RNW_YOGA_LAYOUT`)
-// is platform-independent, so the SAME widget.bundle.js runs unchanged.
+// One-shot Hermes host for the headless widget runtime. Every render/action
+// boots a fresh Hermes runtime, installs host globals (console, scheduling,
+// Yoga), evaluates the JS bundle, calls the registered entry, drains, and
+// discards the runtime. There are no TurboModules / UIManager / event bridge: a
+// widget has no live JS at display time, so the tree is serialized to JSON and
+// returned directly (string in, string out). The JS contract
+// (`__RNW_WIDGET_RENDER`, `__RNW_ACTIONS.invoke`, `__RNW_YOGA_LAYOUT`) is
+// platform-independent, so the same widget.bundle.js runs on iOS and Android.
 
 #import "RNWidgetHermesHost.h"
 #import <os/log.h>
 
 #include <hermes/hermes.h>
 #include <jsi/jsi.h>
-#include <yoga/Yoga.h>
 
+// The shared, platform-neutral C++ core (native/host-core) provides the Yoga
+// layout host fn, the JSON/error-card helpers, the console + scheduling
+// installers, and the bundle-buffer factories. Console routes through an injected
+// Logger seam (OsLogLogger below) so os_log/NSLog is not hard-coded in the
+// installer. <yoga/Yoga.h> and the POSIX mmap headers are pulled in transitively
+// via rnwcore.
+#include "rnwcore/BundleBuffer.h"
+#include "rnwcore/Errors.h"
+#include "rnwcore/HostGlobals.h"
+#include "rnwcore/AsyncPump.h"     // Mailbox / LoadState / pumpLoad / settlePass
+#include "rnwcore/Dispatcher.h"    // Dispatcher / RenderOpts / kDefaultDeadlineMs
+#include "rnwcore/PlatformHost.h"  // HttpClient / FetchEnvelope / TransportTimeouts
+#include "rnwcore/Runtime.h"
+#include "rnwcore/Yoga.h"
+
+#include <mach/mach.h>
+#include <os/proc.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,305 +51,220 @@ static os_log_t RNWLog() {
 
 namespace {
 
-// --- console -> os_log -------------------------------------------------------
-// The bundle's setupConsole.ts replaces `console` with a multi-arg formatter
-// that routes single strings through `__RNW_log`. These reach the Xcode console
-// and `log stream --predicate 'subsystem == "com.appsent.widget"'`.
-void installConsole(jsi::Runtime &rt) {
-  auto logFn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_log"), 2,
-      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
-         size_t count) -> jsi::Value {
-        if (count < 2 || !args[0].isString() || !args[1].isString()) {
-          return jsi::Value::undefined();
-        }
-        const std::string level = args[0].getString(rt).utf8(rt);
-        const std::string message = args[1].getString(rt).utf8(rt);
-        os_log_type_t type = OS_LOG_TYPE_INFO;
-        if (level == "warn") {
-          type = OS_LOG_TYPE_DEFAULT;
-        } else if (level == "error") {
-          type = OS_LOG_TYPE_ERROR;
-        }
-        os_log_with_type(RNWLog(), type, "[%{public}s] %{public}s",
-                         level.c_str(), message.c_str());
-        // Also NSLog so it's trivially visible in the Xcode debug console.
-        NSLog(@"[RNWidget:%s] %s", level.c_str(), message.c_str());
-        return jsi::Value::undefined();
-      });
-  rt.global().setProperty(rt, "__RNW_log", logFn);
+using rnwcore::FetchEnvelope;
+using rnwcore::Mailbox;
 
-  static const char *kBootstrap =
-      "globalThis.console = {"
-      "  log:   function(m){ globalThis.__RNW_log('log',   String(m)); },"
-      "  warn:  function(m){ globalThis.__RNW_log('warn',  String(m)); },"
-      "  error: function(m){ globalThis.__RNW_log('error', String(m)); },"
-      "  info:  function(m){ globalThis.__RNW_log('info',  String(m)); }"
-      "};";
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::string(kBootstrap)),
-      "rnw://console-bootstrap.js");
+constexpr int kBodyCapBytes = 256 * 1024;  // 256KB response cap (jetsam budget)
+
+// Cap live Hermes runtimes at 1 per process: a placed widget runs in the
+// ~30MB-capped extension, so two concurrent boots could blow the cap.
+dispatch_semaphore_t rnwRuntimeSemaphore() {
+  static dispatch_semaphore_t sem;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{ sem = dispatch_semaphore_create(1); });
+  return sem;
 }
 
-// --- scheduling globals ------------------------------------------------------
-// Hermes' withMicrotaskQueue powers Promises/drainMicrotasks but exposes no
-// global `queueMicrotask`, and a bare runtime has no timers. The widget render
-// is a synchronous one-shot, so back `queueMicrotask` with Hermes' own queue and
-// defer `setTimeout` onto it (delay ignored). setInterval is a no-op.
-void installScheduling(jsi::Runtime &rt) {
-  static const char *kScheduling =
-      "(function (g) {"
-      "  if (typeof g.queueMicrotask !== 'function') {"
-      "    g.queueMicrotask = function (cb) { Promise.resolve().then(cb); };"
-      "  }"
-      "  var timers = Object.create(null);"
-      "  var nextId = 1;"
-      "  g.setTimeout = function (cb, ms) {"
-      "    var id = nextId++; timers[id] = 1;"
-      "    g.queueMicrotask(function () {"
-      "      if (timers[id]) { delete timers[id];"
-      "        if (typeof cb === 'function') cb(); }"
-      "    });"
-      "    return id;"
-      "  };"
-      "  g.clearTimeout = function (id) { delete timers[id]; };"
-      "  g.setInterval = function () { return 0; };"
-      "  g.clearInterval = function () {};"
-      "})(globalThis);";
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::string(kScheduling)),
-      "rnw://scheduling-bootstrap.js");
-}
-
-// --- Yoga layout engine (__RNW_YOGA_LAYOUT) ---------------------------------
-// The JS layout pass (src/layout) builds a neutral "Yoga IR" and calls this to
-// compute frames. We map IR -> Yoga C API exactly as the Android host and
-// test/yogaExecutorNode.mjs do, so on-device layout matches the Node test.
-
-struct EdgeName {
-  const char *name;
-  YGEdge edge;
-};
-
-const EdgeName kEdges[] = {
-    {"left", YGEdgeLeft},     {"top", YGEdgeTop},
-    {"right", YGEdgeRight},   {"bottom", YGEdgeBottom},
-    {"start", YGEdgeStart},   {"end", YGEdgeEnd},
-    {"horizontal", YGEdgeHorizontal}, {"vertical", YGEdgeVertical},
-    {"all", YGEdgeAll},
-};
-
-void applyLen(jsi::Runtime &rt, const jsi::Object &style, const char *key,
-              void (*setPoint)(YGNodeRef, float),
-              void (*setPercent)(YGNodeRef, float),
-              void (*setAuto)(YGNodeRef), YGNodeRef node) {
-  jsi::Value v = style.getProperty(rt, key);
-  if (v.isNumber()) {
-    setPoint(node, static_cast<float>(v.getNumber()));
-  } else if (v.isString()) {
-    std::string s = v.getString(rt).utf8(rt);
-    if (s == "auto") {
-      if (setAuto) setAuto(node);
-    } else if (!s.empty() && s.back() == '%') {
-      setPercent(node, static_cast<float>(std::atof(s.c_str())));
-    }
+// ConcurrencyGate impl backing the process-wide runtime cap (cap=1). The
+// Dispatcher acquires it around every boot and holds it for the whole method body,
+// covering both the boot and the RuntimeCradle teardown (which still needs the
+// live runtime), so the runtime is always destroyed before the gate is released.
+struct SemaphoreGate : rnwcore::ConcurrencyGate {
+  void acquire() override {
+    dispatch_semaphore_wait(rnwRuntimeSemaphore(), DISPATCH_TIME_FOREVER);
   }
+  void release() override {
+    dispatch_semaphore_signal(rnwRuntimeSemaphore());
+  }
+};
+
+// --- memory instrumentation -------------------------------------------------
+// jetsam enforces the widget-extension memory limit on PEAK phys_footprint, so
+// that is the number we log. os_proc_available_memory() reports bytes-until-
+// limit (0 if over) and is only meaningful on a real device. Logged around the
+// Hermes boot to expose the parse/compile memory transient.
+double rnwPhysFootprintMB() {
+  task_vm_info_data_t info;
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO,
+                reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
+    return -1.0;
+  }
+  return static_cast<double>(info.phys_footprint) / (1024.0 * 1024.0);
 }
 
-void applyEdges(jsi::Runtime &rt, const jsi::Object &style, const char *key,
-                void (*setPoint)(YGNodeRef, YGEdge, float),
-                void (*setPercent)(YGNodeRef, YGEdge, float),
-                void (*setAuto)(YGNodeRef, YGEdge), YGNodeRef node) {
-  jsi::Value ev = style.getProperty(rt, key);
-  if (!ev.isObject()) return;
-  jsi::Object edges = ev.getObject(rt);
-  for (const auto &e : kEdges) {
-    jsi::Value v = edges.getProperty(rt, e.name);
-    if (v.isNumber()) {
-      setPoint(node, e.edge, static_cast<float>(v.getNumber()));
-    } else if (v.isString()) {
-      std::string s = v.getString(rt).utf8(rt);
-      if (s == "auto") {
-        if (setAuto) setAuto(node, e.edge);
-      } else if (!s.empty() && s.back() == '%') {
-        setPercent(node, e.edge, static_cast<float>(std::atof(s.c_str())));
+void rnwLogMem(const char *phase) {
+  const double foot = rnwPhysFootprintMB();
+  const size_t avail = os_proc_available_memory();  // 0 on simulator/over-limit
+  os_log_info(RNWLog(), "[mem] %{public}s phys_footprint=%.1fMB avail=%.1fMB",
+              phase, foot,
+              avail ? static_cast<double>(avail) / (1024.0 * 1024.0) : -1.0);
+  NSLog(@"[RNWidget:mem] %s phys_footprint=%.1fMB avail=%.1fMB", phase, foot,
+        avail ? static_cast<double>(avail) / (1024.0 * 1024.0) : -1.0);
+}
+
+// Platform sink the shared console installer routes through: os_log_with_type to
+// the "com.appsent.widget"/"hermes" subsystem plus an NSLog so console output is
+// also visible in the Xcode debug console. mark() forwards to the rnwLogMem probe.
+struct OsLogLogger : rnwcore::Logger {
+  void log(Level level, const std::string &message) override {
+    const char *lvl = "log";
+    os_log_type_t type = OS_LOG_TYPE_INFO;
+    switch (level) {
+      case Level::Log:
+        lvl = "log";
+        type = OS_LOG_TYPE_INFO;
+        break;
+      case Level::Info:
+        lvl = "info";
+        type = OS_LOG_TYPE_INFO;
+        break;
+      case Level::Warn:
+        lvl = "warn";
+        type = OS_LOG_TYPE_DEFAULT;
+        break;
+      case Level::Error:
+        lvl = "error";
+        type = OS_LOG_TYPE_ERROR;
+        break;
+    }
+    os_log_with_type(RNWLog(), type, "[%{public}s] %{public}s", lvl,
+                     message.c_str());
+    NSLog(@"[RNWidget:%s] %s", lvl, message.c_str());
+  }
+  void mark(const char *phase) override { rnwLogMem(phase); }
+};
+
+// NSURLSession implementation of the rnwcore::HttpClient transport that the
+// shared installFetch (HostGlobals.cpp) drives. start()/cancelAll() are
+// owner-thread-only per the HttpClient contract (start runs inside the
+// __RNW_FETCH host fn; cancelAll runs in ~RuntimeCradle, both on the owner
+// thread), so the completion block captures ONLY the shared_ptr<Mailbox> + reqId,
+// never jsi / LoadState. The completion runs on an arbitrary session queue,
+// builds a rnwcore::FetchEnvelope, and pushes env.toJson() via Mailbox::deliver,
+// which is dropped if the mailbox is no longer alive (the late-completion /
+// teardown race is handled in the shared mailbox, not here).
+struct UrlSessionHttp : rnwcore::HttpClient {
+  NSURLSession *session = nil;  // per-boot ephemeral; invalidated on teardown
+
+  // Configure the per-boot ephemeral session from the bounded TransportTimeouts.
+  // Called by the owner thread before boot.
+  void configure(const rnwcore::TransportTimeouts &t) {
+    NSURLSessionConfiguration *cfg =
+        [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = t.requestTimeoutMs / 1000.0;
+    cfg.timeoutIntervalForResource = t.resourceTimeoutMs / 1000.0;
+    cfg.waitsForConnectivity = t.waitsForConnectivity ? YES : NO;
+    session = [NSURLSession sessionWithConfiguration:cfg];
+  }
+
+  // Build the FetchEnvelope from a URLSession completion. Runs off the owner
+  // thread (the session queue): pure ObjC/POD, no JSI. Serialized via toJson().
+  static std::string buildEnvelopeJson(NSData *data, NSURLResponse *response,
+                                       NSError *error) {
+    if (error != nil) {
+      NSString *m = error.localizedDescription ?: @"network error";
+      return FetchEnvelope::errorJson(std::string([m UTF8String] ?: "network error"));
+    }
+    if (data.length > (NSUInteger)kBodyCapBytes) {
+      return FetchEnvelope::errorJson("response too large");
+    }
+    NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]]
+                                  ? (NSHTTPURLResponse *)response
+                                  : nil;
+    long status = http ? (long)http.statusCode : 200;
+    NSString *ct = http ? http.allHeaderFields[@"Content-Type"] : nil;
+    if ([ct isKindOfClass:[NSString class]]) {
+      NSString *lc = [ct lowercaseString];
+      if ([lc rangeOfString:@"json"].location == NSNotFound &&
+          [lc rangeOfString:@"text"].location == NSNotFound) {
+        return FetchEnvelope::errorJson("non-text response");
       }
     }
-  }
-}
-
-void applyYogaStyle(jsi::Runtime &rt, YGNodeRef node, const jsi::Object &style) {
-  jsi::Value v;
-  v = style.getProperty(rt, "flexDirection");
-  if (v.isNumber()) YGNodeStyleSetFlexDirection(node, static_cast<YGFlexDirection>((int)v.getNumber()));
-  v = style.getProperty(rt, "justifyContent");
-  if (v.isNumber()) YGNodeStyleSetJustifyContent(node, static_cast<YGJustify>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignItems");
-  if (v.isNumber()) YGNodeStyleSetAlignItems(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignSelf");
-  if (v.isNumber()) YGNodeStyleSetAlignSelf(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "alignContent");
-  if (v.isNumber()) YGNodeStyleSetAlignContent(node, static_cast<YGAlign>((int)v.getNumber()));
-  v = style.getProperty(rt, "flexWrap");
-  if (v.isNumber()) YGNodeStyleSetFlexWrap(node, static_cast<YGWrap>((int)v.getNumber()));
-  v = style.getProperty(rt, "positionType");
-  if (v.isNumber()) YGNodeStyleSetPositionType(node, static_cast<YGPositionType>((int)v.getNumber()));
-  v = style.getProperty(rt, "display");
-  if (v.isNumber()) YGNodeStyleSetDisplay(node, static_cast<YGDisplay>((int)v.getNumber()));
-
-  v = style.getProperty(rt, "flexGrow");
-  if (v.isNumber()) YGNodeStyleSetFlexGrow(node, static_cast<float>(v.getNumber()));
-  v = style.getProperty(rt, "flexShrink");
-  if (v.isNumber()) YGNodeStyleSetFlexShrink(node, static_cast<float>(v.getNumber()));
-  v = style.getProperty(rt, "aspectRatio");
-  if (v.isNumber()) YGNodeStyleSetAspectRatio(node, static_cast<float>(v.getNumber()));
-
-  applyLen(rt, style, "flexBasis", YGNodeStyleSetFlexBasis, YGNodeStyleSetFlexBasisPercent, YGNodeStyleSetFlexBasisAuto, node);
-  applyLen(rt, style, "width", YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent, YGNodeStyleSetWidthAuto, node);
-  applyLen(rt, style, "height", YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent, YGNodeStyleSetHeightAuto, node);
-  applyLen(rt, style, "minWidth", YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent, nullptr, node);
-  applyLen(rt, style, "minHeight", YGNodeStyleSetMinHeight, YGNodeStyleSetMinHeightPercent, nullptr, node);
-  applyLen(rt, style, "maxWidth", YGNodeStyleSetMaxWidth, YGNodeStyleSetMaxWidthPercent, nullptr, node);
-  applyLen(rt, style, "maxHeight", YGNodeStyleSetMaxHeight, YGNodeStyleSetMaxHeightPercent, nullptr, node);
-
-  applyEdges(rt, style, "margin", YGNodeStyleSetMargin, YGNodeStyleSetMarginPercent, YGNodeStyleSetMarginAuto, node);
-  applyEdges(rt, style, "padding", YGNodeStyleSetPadding, YGNodeStyleSetPaddingPercent, nullptr, node);
-  applyEdges(rt, style, "position", YGNodeStyleSetPosition, YGNodeStyleSetPositionPercent, YGNodeStyleSetPositionAuto, node);
-
-  jsi::Value gv = style.getProperty(rt, "gap");
-  if (gv.isObject()) {
-    jsi::Object g = gv.getObject(rt);
-    jsi::Value a = g.getProperty(rt, "all");
-    if (a.isNumber()) YGNodeStyleSetGap(node, YGGutterAll, static_cast<float>(a.getNumber()));
-    jsi::Value r = g.getProperty(rt, "row");
-    if (r.isNumber()) YGNodeStyleSetGap(node, YGGutterRow, static_cast<float>(r.getNumber()));
-    jsi::Value c = g.getProperty(rt, "column");
-    if (c.isNumber()) YGNodeStyleSetGap(node, YGGutterColumn, static_cast<float>(c.getNumber()));
-  }
-}
-
-float availableSize(jsi::Runtime &rt, const jsi::Value &v) {
-  return v.isNumber() ? static_cast<float>(v.getNumber()) : YGUndefined;
-}
-
-void installYogaLayout(jsi::Runtime &rt) {
-  auto fn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_YOGA_LAYOUT"), 1,
-      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
-         size_t count) -> jsi::Value {
-        if (count < 1 || !args[0].isObject()) return jsi::Array(rt, 0);
-        jsi::Object input = args[0].getObject(rt);
-        jsi::Array nodes = input.getProperty(rt, "nodes").asObject(rt).asArray(rt);
-        const size_t n = nodes.size(rt);
-
-        // Own all allocated nodes so they're freed on EVERY exit path — success,
-        // the early-return below, or a jsi exception thrown while reading the IR.
-        // YGNodeFree is non-recursive, so freeing each node exactly once covers
-        // orphan nodes without double-freeing inserted children (which is why we
-        // don't use YGNodeFreeRecursive on just the root).
-        struct NodeBag {
-          std::vector<YGNodeRef> nodes;
-          ~NodeBag() {
-            for (YGNodeRef node : nodes)
-              if (node) YGNodeFree(node);
-          }
-        } bag;
-        bag.nodes.resize(n);
-        for (size_t i = 0; i < n; i++) bag.nodes[i] = YGNodeNew();
-        std::vector<YGNodeRef> &y = bag.nodes;
-
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object node = nodes.getValueAtIndex(rt, i).asObject(rt);
-          jsi::Object style = node.getProperty(rt, "style").asObject(rt);
-          applyYogaStyle(rt, y[i], style);
+    NSString *bodyStr =
+        data ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
+                    ?: @"")
+             : @"";
+    FetchEnvelope env;
+    env.ok = true;
+    env.status = (int)status;
+    env.body = std::string([bodyStr UTF8String] ?: "");
+    if (http) {
+      for (id k in http.allHeaderFields) {
+        id v = http.allHeaderFields[k];
+        if ([k isKindOfClass:[NSString class]] &&
+            [v isKindOfClass:[NSString class]]) {
+          NSString *lk = [(NSString *)k lowercaseString];
+          env.headers.emplace_back(std::string([lk UTF8String] ?: ""),
+                                   std::string([(NSString *)v UTF8String] ?: ""));
         }
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object node = nodes.getValueAtIndex(rt, i).asObject(rt);
-          jsi::Value cv = node.getProperty(rt, "children");
-          if (!cv.isObject()) continue;
-          jsi::Array children = cv.asObject(rt).asArray(rt);
-          const size_t c = children.size(rt);
-          for (size_t s = 0; s < c; s++) {
-            int idx = static_cast<int>(children.getValueAtIndex(rt, s).asNumber());
-            if (idx >= 0 && static_cast<size_t>(idx) < n) {
-              YGNodeInsertChild(y[i], y[idx], s);
-            }
-          }
-        }
-
-        const int root = static_cast<int>(input.getProperty(rt, "root").asNumber());
-        // Validate before indexing y[root]: a missing/garbage "root" or an empty
-        // node list must not read out of bounds. (The bag frees the nodes.)
-        if (n == 0 || root < 0 || static_cast<size_t>(root) >= n) {
-          return jsi::Array(rt, 0);
-        }
-        YGNodeCalculateLayout(y[root], availableSize(rt, input.getProperty(rt, "width")),
-                              availableSize(rt, input.getProperty(rt, "height")),
-                              YGDirectionLTR);
-
-        jsi::Array result(rt, n);
-        for (size_t i = 0; i < n; i++) {
-          jsi::Object f(rt);
-          f.setProperty(rt, "left", (double)YGNodeLayoutGetLeft(y[i]));
-          f.setProperty(rt, "top", (double)YGNodeLayoutGetTop(y[i]));
-          f.setProperty(rt, "width", (double)YGNodeLayoutGetWidth(y[i]));
-          f.setProperty(rt, "height", (double)YGNodeLayoutGetHeight(y[i]));
-          result.setValueAtIndex(rt, i, f);
-        }
-        return result;  // ~NodeBag frees every node exactly once.
-      });
-  rt.global().setProperty(rt, "__RNW_YOGA_LAYOUT", fn);
-}
-
-std::string jsonEscape(const std::string &in) {
-  std::string out;
-  out.reserve(in.size() + 16);
-  for (char c : in) {
-    switch (c) {
-      case '"': out += "\\\""; break;
-      case '\\': out += "\\\\"; break;
-      case '\n': out += "\\n"; break;
-      case '\r': out += "\\r"; break;
-      case '\t': out += "\\t"; break;
-      default: out += c;
+      }
     }
+    return env.toJson();
   }
-  return out;
-}
 
-// One-Text error card matching the SerializedNode[] shape the Swift renderer
-// consumes, so a native-side failure still draws *something*.
-std::string errorJson(const std::string &message) {
-  const std::string escaped = jsonEscape(message);
-  return "[{\"tag\":1,\"kind\":\"element\",\"type\":\"View\",\"props\":{\"style\""
-         ":{\"padding\":12,\"backgroundColor\":\"#7F1D1D\"}},\"children\":[{"
-         "\"tag\":2,\"kind\":\"element\",\"type\":\"Text\",\"props\":{\"style\":"
-         "{\"color\":\"#FECACA\",\"fontSize\":12}},\"children\":[{\"tag\":3,"
-         "\"kind\":\"text\",\"text\":\"" +
-         escaped + "\"}]}]}]";
-}
+  // Owner thread. Fire-and-forget URLSession kick; the completion block captures
+  // only the shared_ptr<Mailbox> + reqId. The param is `reqId`, not `id`, because
+  // `id` is an Objective-C keyword.
+  void start(uint64_t reqId, const std::string &url, const std::string &optsJson,
+             std::shared_ptr<Mailbox> mailbox) override {
+    NSString *urlStr = [[NSString alloc] initWithBytes:url.data()
+                                                length:url.size()
+                                              encoding:NSUTF8StringEncoding]
+                           ?: @"";
+    NSString *nsOpts = [[NSString alloc] initWithBytes:optsJson.data()
+                                                length:optsJson.size()
+                                              encoding:NSUTF8StringEncoding]
+                           ?: @"{}";
+    NSURL *nsUrl = [NSURL URLWithString:urlStr];
+    if (nsUrl == nil) {
+      mailbox->deliver(reqId, FetchEnvelope::errorJson("bad url"));
+      return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:nsUrl];
+    NSData *optsData = [nsOpts dataUsingEncoding:NSUTF8StringEncoding];
+    id opts = optsData ? [NSJSONSerialization JSONObjectWithData:optsData
+                                                         options:0
+                                                           error:nil]
+                       : nil;
+    if ([opts isKindOfClass:[NSDictionary class]]) {
+      NSDictionary *o = (NSDictionary *)opts;
+      id method = o[@"method"];
+      if ([method isKindOfClass:[NSString class]]) req.HTTPMethod = method;
+      id headers = o[@"headers"];
+      if ([headers isKindOfClass:[NSDictionary class]]) {
+        for (id k in (NSDictionary *)headers) {
+          id v = ((NSDictionary *)headers)[k];
+          if ([k isKindOfClass:[NSString class]] &&
+              [v isKindOfClass:[NSString class]])
+            [req setValue:v forHTTPHeaderField:k];
+        }
+      }
+      id body = o[@"body"];
+      if ([body isKindOfClass:[NSString class]] &&
+          ![req.HTTPMethod isEqualToString:@"GET"] &&
+          ![req.HTTPMethod isEqualToString:@"HEAD"]) {
+        req.HTTPBody = [(NSString *)body dataUsingEncoding:NSUTF8StringEncoding];
+      }
+    }
+    if (session == nil) {
+      mailbox->deliver(reqId, FetchEnvelope::errorJson("no session"));
+      return;
+    }
+    NSURLSessionDataTask *task = [session
+        dataTaskWithRequest:req
+          completionHandler:^(NSData *d, NSURLResponse *resp, NSError *err) {
+            // Captures only `mailbox` (shared_ptr, outlives the runtime) +
+            // reqId — never JSI / LoadState. Dropped if the mailbox is dead.
+            mailbox->deliver(reqId, buildEnvelopeJson(d, resp, err));
+          }];
+    [task resume];
+  }
 
-// Boot a fresh one-shot Hermes runtime, install host globals, evaluate the
-// bundle, and drain. Shared by render + action paths.
-std::unique_ptr<jsi::Runtime> bootRuntime(std::string bundle) {
-  auto config = ::hermes::vm::RuntimeConfig::Builder()
-                    .withMicrotaskQueue(true)
-                    .build();
-  std::unique_ptr<jsi::Runtime> runtime =
-      facebook::hermes::makeHermesRuntime(config);
-  jsi::Runtime &rt = *runtime;
-  installConsole(rt);
-  installScheduling(rt);
-  installYogaLayout(rt);
-  // Hermes auto-detects source vs. bytecode from the buffer header, so this
-  // works unchanged for a future precompiled .hbc. Drain once so module-init
-  // side effects (defineAction / registerWidget) settle.
-  rt.evaluateJavaScript(
-      std::make_shared<jsi::StringBuffer>(std::move(bundle)),
-      "widget.bundle.js");
-  rt.drainMicrotasks();
-  return runtime;
-}
+  // Owner thread (RAII teardown via ~RuntimeCradle). Late completions after this
+  // are harmless no-ops (the mailbox is already !alive).
+  void cancelAll() override { [session invalidateAndCancel]; }
+};
 
 std::string toStd(NSString *s) {
   if (s == nil) return {};
@@ -341,9 +278,38 @@ NSString *toNS(const std::string &s) {
              ?: @"";
 }
 
+// --- PlatformHost assembly --------------------------------------------------
+// The ObjC bridges below build a PlatformHost (the iOS seams + the per-entry
+// VmConfig / TransportTimeouts) and call rnwcore::Dispatcher. makeHost
+// centralizes the iOS heap policy and the gate so each bridge stays a few lines.
+//
+// VmConfig: the synchronous render/invoke paths use initHeap 2MB / max 64MB; the
+// load path uses initHeap 2MB / max 24MB. bytecodeOnly is false (full simulator
+// VM — see project.yml).
+rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
+                               SemaphoreGate *gate, uint32_t maxHeapBytes,
+                               int deadlineMs) {
+  rnwcore::PlatformHost host;
+  host.logger = logger;
+  host.http = http;       // nullptr on render/invoke; set on load
+  host.gate = gate;       // process-wide cap=1; wraps all boots
+  host.vm = rnwcore::VmConfig{2u << 20, maxHeapBytes, /*bytecodeOnly=*/false};
+  // Bounded transport timeouts derived from the pump deadline (resource < dl).
+  // The default 8000ms deadline yields request=6 / resource=7 / connect=5 /
+  // waitsForConnectivity=NO. Ignored on render/invoke (no http).
+  host.transport = rnwcore::TransportTimeouts::boundedBy(deadlineMs);
+  if (http) http->configure(host.transport);
+  return host;
+}
+
 }  // namespace
 
 @implementation RNWidgetHermesHost
+
+// Synchronous render/invoke heap: initHeap 2MB / max 64MB. Load heap: initHeap
+// 2MB / max 24MB.
+static const uint32_t kRenderMaxHeapBytes = 64u << 20;
+static const uint32_t kLoadMaxHeapBytes = 24u << 20;
 
 + (NSString *)renderWithBundle:(NSString *)bundleSource
                          props:(NSString *)propsJson
@@ -351,103 +317,121 @@ NSString *toNS(const std::string &s) {
                          width:(double)width
                         height:(double)height
                        storage:(NSString *)storageJson {
-  const std::string bundle = toStd(bundleSource);
-  const std::string props = toStd(propsJson);
-  const std::string name = toStd(widgetName);
-  const std::string storage = toStd(storageJson);
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, /*http=*/nullptr, &gate, kRenderMaxHeapBytes,
+               /*deadlineMs=*/0);
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(toStd(bundleSource)), host);
+  return toNS(d.render(toStd(propsJson),
+                       rnwcore::RenderOpts{width, height, toStd(widgetName)},
+                       toStd(storageJson)));
+}
 
-  // Opts the render entry forwards to the Yoga layout pass + widget selection.
-  std::string opts = "{\"width\":" + std::to_string((int)width) +
-                     ",\"height\":" + std::to_string((int)height);
-  if (!name.empty()) {
-    opts += ",\"widget\":\"" + jsonEscape(name) + "\"";
++ (NSString *)renderWithBundlePath:(NSString *)bundlePath
+                             props:(NSString *)propsJson
+                        widgetName:(NSString *)widgetName
+                             width:(double)width
+                            height:(double)height
+                           storage:(NSString *)storageJson {
+  std::shared_ptr<const jsi::Buffer> buffer =
+      rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) {
+    return toNS(rnwcore::errorCardJson("could not open bundle at " + toStd(bundlePath)));
   }
-  opts += "}";
-
-  std::string result;
-  try {
-    std::unique_ptr<jsi::Runtime> runtime = bootRuntime(bundle);
-    jsi::Runtime &rt = *runtime;
-
-    jsi::Value entryVal = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
-    if (!entryVal.isObject() || !entryVal.getObject(rt).isFunction(rt)) {
-      return toNS(errorJson("Bundle did not define __RNW_WIDGET_RENDER. Did the "
-                            "entry call registerWidget()?"));
-    }
-    jsi::Function entry = entryVal.getObject(rt).getFunction(rt);
-
-    std::vector<jsi::Value> callArgs;
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, props.empty() ? "{}" : props));
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, opts));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-    const jsi::Value *argsPtr = callArgs.data();
-    jsi::Value out = entry.call(rt, argsPtr, callArgs.size());
-    rt.drainMicrotasks();
-
-    result = out.isString() ? out.getString(rt).utf8(rt)
-                            : errorJson("__RNW_WIDGET_RENDER did not return a string");
-    // runtime destroyed here — one-shot per render.
-  } catch (const jsi::JSError &e) {
-    os_log_error(RNWLog(), "JS error: %{public}s", e.getMessage().c_str());
-    result = errorJson(std::string("JS error: ") + e.getMessage());
-  } catch (const std::exception &e) {
-    os_log_error(RNWLog(), "native error: %{public}s", e.what());
-    result = errorJson(std::string("Native error: ") + e.what());
-  } catch (...) {
-    result = errorJson("Unknown native error");
-  }
-
-  return toNS(result);
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, /*http=*/nullptr, &gate, kRenderMaxHeapBytes,
+               /*deadlineMs=*/0);
+  rnwcore::Dispatcher d(buffer, host);
+  return toNS(d.render(toStd(propsJson),
+                       rnwcore::RenderOpts{width, height, toStd(widgetName)},
+                       toStd(storageJson)));
 }
 
 + (NSString *)invokeActionWithBundle:(NSString *)bundleSource
                                 name:(NSString *)name
                               params:(NSString *)paramsJson
                              storage:(NSString *)storageJson {
-  const std::string bundle = toStd(bundleSource);
-  const std::string actionName = toStd(name);
-  const std::string params = toStd(paramsJson);
-  const std::string storage = toStd(storageJson);
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, /*http=*/nullptr, &gate, kRenderMaxHeapBytes,
+               /*deadlineMs=*/0);
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(toStd(bundleSource)), host);
+  return toNS(
+      d.invokeAction(toStd(name), toStd(paramsJson), toStd(storageJson)));
+}
 
-  std::string result;
-  try {
-    std::unique_ptr<jsi::Runtime> runtime = bootRuntime(bundle);
-    jsi::Runtime &rt = *runtime;
-
-    jsi::Value actionsVal = rt.global().getProperty(rt, "__RNW_ACTIONS");
-    jsi::Value invokeVal = actionsVal.isObject()
-        ? actionsVal.getObject(rt).getProperty(rt, "invoke")
-        : jsi::Value::undefined();
-    if (!invokeVal.isObject() || !invokeVal.getObject(rt).isFunction(rt)) {
-      return toNS("{\"ok\":false,\"error\":\"bundle did not install __RNW_ACTIONS\"}");
-    }
-    jsi::Function invoke = invokeVal.getObject(rt).getFunction(rt);
-
-    std::vector<jsi::Value> callArgs;
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, actionName));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, params.empty() ? "{}" : params));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-    const jsi::Value *argsPtr = callArgs.data();
-    jsi::Value out = invoke.call(rt, argsPtr, callArgs.size());
-    rt.drainMicrotasks();
-
-    result = out.isString()
-        ? out.getString(rt).utf8(rt)
-        : "{\"ok\":false,\"error\":\"invoke did not return a string\"}";
-  } catch (const jsi::JSError &e) {
-    os_log_error(RNWLog(), "action JS error: %{public}s", e.getMessage().c_str());
-    result = "{\"ok\":false,\"error\":\"" + jsonEscape(e.getMessage()) + "\"}";
-  } catch (const std::exception &e) {
-    result = "{\"ok\":false,\"error\":\"" + jsonEscape(e.what()) + "\"}";
-  } catch (...) {
-    result = "{\"ok\":false,\"error\":\"unknown native error\"}";
++ (NSString *)invokeActionWithBundlePath:(NSString *)bundlePath
+                                    name:(NSString *)name
+                                  params:(NSString *)paramsJson
+                                 storage:(NSString *)storageJson {
+  std::shared_ptr<const jsi::Buffer> buffer =
+      rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) {
+    return @"{\"ok\":false,\"error\":\"bundle file not found\"}";
   }
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, /*http=*/nullptr, &gate, kRenderMaxHeapBytes,
+               /*deadlineMs=*/0);
+  rnwcore::Dispatcher d(buffer, host);
+  return toNS(
+      d.invokeAction(toStd(name), toStd(paramsJson), toStd(storageJson)));
+}
 
-  return toNS(result);
++ (NSString *)loadAndRenderWithBundlePath:(NSString *)bundlePath
+                                    props:(NSString *)propsJson
+                               widgetName:(NSString *)widgetName
+                                    width:(double)width
+                                   height:(double)height
+                                  storage:(NSString *)storageJson
+                                  context:(NSString *)ctxJson
+                               deadlineMs:(int)deadlineMs {
+  std::shared_ptr<const jsi::Buffer> buffer =
+      rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) {
+    return toNS(rnwcore::errorCardJson("could not open bundle at " + toStd(bundlePath)));
+  }
+  // C++ fallback only; the Swift caller's default (8000) governs what is actually
+  // passed here.
+  const int deadline = deadlineMs ? deadlineMs : rnwcore::kDefaultDeadlineMs;
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  UrlSessionHttp http;
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, &http, &gate, kLoadMaxHeapBytes, deadline);
+  rnwcore::Dispatcher d(buffer, host);
+  return toNS(d.loadAndRender(
+      toStd(propsJson), rnwcore::RenderOpts{width, height, toStd(widgetName)},
+      toStd(storageJson), toStd(ctxJson), deadline));
+}
+
+// Declarative refresh-policy read. Boots a render-style Hermes (no http / no load
+// state) and calls rnwcore::Dispatcher::policy, which invokes
+// __RNW_WIDGET_POLICY(widgetName) and returns the RefreshPolicy JSON (or
+// {"kind":"never"} on any failure). Reuses the render heap policy and the
+// process-wide SemaphoreGate; this path never fetches, so it has no deadline or
+// transport. RefreshPolicy+Timeline.swift decodes the result.
++ (NSString *)readPolicyWithBundlePath:(NSString *)bundlePath
+                            widgetName:(nullable NSString *)widgetName {
+  std::shared_ptr<const jsi::Buffer> buffer =
+      rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) {
+    // No bundle => no policy we can read => the conservative "never" default, so
+    // the provider simply doesn't schedule a refresh (mirrors the core default).
+    return @"{\"kind\":\"never\"}";
+  }
+  static OsLogLogger logger;  // process-lifetime sink; stateless, reused
+  SemaphoreGate gate;
+  rnwcore::PlatformHost host =
+      makeHost(&logger, /*http=*/nullptr, &gate, kRenderMaxHeapBytes,
+               /*deadlineMs=*/0);
+  rnwcore::Dispatcher d(buffer, host);
+  return toNS(d.policy(toStd(widgetName)));
 }
 
 @end

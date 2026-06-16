@@ -1,18 +1,22 @@
 {
-  "name": "@appsent-co/react-native-widget",
+  "name": "@appsent-co/react-native-widget-workspace",
   "version": "0.0.0",
   "private": true,
-  "description": "Build home-screen widgets in React (Android first, raw RemoteViews + Yoga)",
+  "description": "pnpm workspace root for @appsent-co/react-native-widget (Android first, raw RemoteViews + Yoga). The published package lives in packages/react-native-widget; this root only orchestrates bundle/test/conformance/typecheck.",
   "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./headless": "./src/headless.ts"
-  },
   "scripts": {
-    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs",
+    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && pnpm build:plugin && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
+    "conformance": "tsx test/conformance.test.mjs",
     "test:bundle": "node test/headless.test.mjs",
+    "test:loader": "node test/loader.test.mjs",
+    "test:island": "node test/bundle-island.test.mjs",
+    "test:hotreload": "tsx test/hot-reload.test.mts",
+    "test:hbc": "node test/hermes-bytecode.test.mjs",
+    "test:plugin": "pnpm build:plugin && node test/plugin.test.mjs",
     "build:bundle": "node scripts/build-widget-bundle.mjs",
-    "typecheck": "tsc --noEmit"
+    "build:plugin": "tsc -p plugin/tsconfig.json",
+    "typecheck": "tsc --noEmit && pnpm typecheck:plugin",
+    "typecheck:plugin": "tsc --noEmit -p plugin/tsconfig.json"
   },
   "keywords": [
     "react",
@@ -29,17 +33,32 @@
     "react": ">=19.0.0"
   },
   "dependencies": {
-    "react-reconciler": "0.32.0"
+    "react-reconciler": "0.32.0",
+    "expo": "~55.0.26",
+    "react": "19.2.0",
+    "react-native": "0.83.6"
   },
   "devDependencies": {
+    "@bacons/apple-targets": "^4.0.7",
+    "@expo/config-plugins": "^54.0.4",
+    "expo": "55.0.26",
     "@types/node": "^22.10.0",
     "@types/react": "^19.1.0",
     "@types/react-reconciler": "^0.28.9",
     "esbuild": "^0.24.2",
     "react": "19.1.0",
+    "react-native": "0.83.6",
     "tsx": "^4.19.0",
     "typescript": "^5.9.2",
     "yoga-layout": "^3.2.1"
   },
-  "packageManager": "pnpm@10.33.4+sha512.1c67b3b359b2d408119ba1ed289f34b8fc3c6873412bec6fd264fbdc82489e510fcbecb9ce9d22dae7f3b76269d8441046014bdca53b9979cd7a561ad631b800"
+  "packageManager": "pnpm@10.33.4+sha512.1c67b3b359b2d408119ba1ed289f34b8fc3c6873412bec6fd264fbdc82489e510fcbecb9ce9d22dae7f3b76269d8441046014bdca53b9979cd7a561ad631b800",
+  "pnpm": {
+    "comment": "The Expo example is SDK 55 (react-native 0.83.6). pnpm resolved @expo/dom-webview to 56.0.5, which dragged a second expo-modules-core (56.x) into the graph — the Android app then crashed at launch with ClassNotFoundException expo.modules.kotlin.types.AnyTypeCache (a 56-only class linked against a 55 runtime). Pin both to the 55 line so there is ONE expo-modules-core.",
+    "overrides": {
+      "expo": "55.0.26",
+      "@expo/dom-webview": "~55.0.6",
+      "expo-modules-core": "~55.0.25"
+    }
+  }
 }

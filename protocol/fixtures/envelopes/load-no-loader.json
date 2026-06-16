@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "producer": "await globalThis.__RNW_LOAD(\"default\", \"{}\")",
+    "description": "No-op load: the default widget declares no loader -> {ok:true, data:null} (NOT an error)."
+  },
+  "args": {
+    "widgetName": "default",
+    "ctxJson": "{}"
+  },
+  "envelope": {
+    "ok": true,
+    "data": null
+  }
+}

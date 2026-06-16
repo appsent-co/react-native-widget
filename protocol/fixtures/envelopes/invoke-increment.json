@@ -1,0 +1,20 @@
+{
+  "_meta": {
+    "producer": "globalThis.__RNW_ACTIONS.invoke(\"increment\", \"{\\\"amount\\\":5}\", \"{\\\"count\\\":9}\")",
+    "description": "Action happy path: example 'increment' handler does current(9)+by(5)=14, writes storage -> dirty -> {ok:true, result:{count:14}, state:{count:14}}."
+  },
+  "args": {
+    "name": "increment",
+    "paramsJson": "{\"amount\":5}",
+    "storageJson": "{\"count\":9}"
+  },
+  "envelope": {
+    "ok": true,
+    "result": {
+      "count": 14
+    },
+    "state": {
+      "count": 14
+    }
+  }
+}

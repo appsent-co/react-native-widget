@@ -14,10 +14,20 @@ import os
 public enum RNWidgetStorage {
   private static let log = Logger(subsystem: "com.appsent.widget", category: "storage")
 
-  /// App Group shared between the example app and its widget extension. On the
+  /// App Group shared between the host app and its widget extension. On the
   /// simulator this resolves to a local suite even without a provisioning
   /// profile; falls back to standard defaults if the suite is unavailable.
-  public static let appGroup = "group.com.appsent.widgetexample"
+  ///
+  /// Resolved from the `RNWAppGroup` Info.plist key, which the
+  /// `@appsent-co/react-native-widget` config plugin writes into BOTH the host
+  /// app and the widget extension Info.plist (from the plugin's `appGroup`
+  /// option, default `group.<ios.bundleIdentifier>`). This keeps the runtime
+  /// suite name in lockstep with the entitlement value the plugin grants,
+  /// regardless of bundle id. Falls back to the example's group only when the
+  /// key is absent (e.g. a hand-rolled target that didn't set it).
+  public static let appGroup: String =
+    (Bundle.main.object(forInfoDictionaryKey: "RNWAppGroup") as? String)
+      ?? "group.com.appsent.widgetexample"
   private static let key = "rnw_widget_state"
 
   private static var defaults: UserDefaults {

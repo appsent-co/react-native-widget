@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import com.appsent.widget.model.WidgetTree
 import kotlinx.serialization.json.Json
@@ -15,18 +16,25 @@ import kotlinx.serialization.json.jsonObject
  * Base AppWidgetProvider that drives the full pipe: get the serialized tree from
  * a [WidgetHost], translate it to RemoteViews, and push it for each widget id.
  *
- * Concrete widgets subclass this and supply a host (and later, per-widget props
- * read from WidgetStorage). The provider runs in the APP's process (a broadcast
- * receiver), so a host that boots Hermes — for both render and action taps — is
- * fine here.
+ * Concrete widgets subclass this and supply a host. The provider runs in the
+ * app's process (a broadcast receiver), so a host that boots Hermes — for both
+ * render and action taps — is fine here.
  */
 abstract class BaseWidgetProvider : AppWidgetProvider() {
 
-    /** Where the serialized tree comes from (asset now, Hermes in Phase 1b). */
+    /** Where the serialized tree comes from. */
     protected abstract fun createHost(context: Context): WidgetHost
 
-    /** Props passed to the render entry. Phase 3 reads these from WidgetStorage. */
+    /** Props passed to the render entry. */
     protected open fun rootProps(context: Context): String = WidgetHost.EMPTY_PROPS
+
+    /** Data-driven widgets (those with a `defineLoader`) run loadAndRender (loader →
+     *  fetch → data → render) instead of a static render. Default: static. */
+    protected open fun isDataDriven(): Boolean = false
+
+    /** The registered widget name, threaded into the loader ctx (`ctx.widget`).
+     *  Null = the default widget. */
+    protected open fun widgetName(): String? = null
 
     override fun onUpdate(
         context: Context,
@@ -37,16 +45,62 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         // Hermes, so move it off-main and hold the broadcast open with goAsync().
         runOffMain(context) { appContext ->
             val host = createHost(appContext)
-            appWidgetIds.forEach { id -> renderToWidget(appContext, appWidgetManager, host, id) }
+            // Read the declarative refresh policy once per update (it boots
+            // Hermes, same as render) and schedule WorkManager refresh for each
+            // widget id. The Worker re-triggers ACTION_APPWIDGET_UPDATE, which
+            // comes back here for a fresh render.
+            val policy = readRefreshPolicy(host)
+            val provider = ComponentName(appContext, javaClass)
+            appWidgetIds.forEach { id ->
+                renderToWidget(appContext, appWidgetManager, host, id)
+                RefreshScheduler.schedule(appContext, provider, id, policy)
+            }
         }
+    }
+
+    /**
+     * The launcher reports the widget's true cell size here — once just after
+     * first placement (onUpdate often fires earlier, with empty options, so that
+     * render falls back to [cellSizeDp]'s default), and again on every user
+     * resize. Re-render at the new size so a `flex: 1` root fills the cell instead
+     * of staying stuck at the placeholder default. The refresh policy was already
+     * scheduled in onUpdate, so a pure resize only needs the re-render.
+     */
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        // Boots Hermes -> off the main thread, broadcast held open with goAsync().
+        // cellSizeDp reads the now-populated options back from appWidgetManager.
+        runOffMain(context) { appContext ->
+            renderToWidget(appContext, appWidgetManager, createHost(appContext), appWidgetId)
+        }
+    }
+
+    /** Read and decode this provider's RefreshPolicy via the host's readPolicy.
+     *  Failures fall back to never (no refresh). */
+    private fun readRefreshPolicy(host: WidgetHost): RefreshScheduler.RefreshPolicy = try {
+        val json = host.readPolicy()
+        Log.i(TAG, "readPolicy -> $json")
+        RefreshScheduler.decode(json)
+    } catch (t: Throwable) {
+        Log.e(TAG, "readPolicy failed", t)
+        RefreshScheduler.RefreshPolicy.Never
+    }
+
+    /** Cancel any scheduled refresh work when the last widget instance is removed. */
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val provider = ComponentName(context, javaClass)
+        appWidgetIds.forEach { id -> RefreshScheduler.cancel(context, provider, id) }
+        super.onDeleted(context, appWidgetIds)
     }
 
     /**
      * Action taps arrive here as a [WidgetActions.ACTION] broadcast (from the
      * PendingIntent the adapter wired). Run the handler in a one-shot Hermes,
-     * then re-render the widget so any state change surfaces. (Phase 2 has no
-     * persistent state yet, so the re-render is visually a no-op — it proves the
-     * loop; Phase 3 adds WidgetStorage.)
+     * then re-render the widget so any state change surfaces.
      */
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != WidgetActions.ACTION) {
@@ -85,7 +139,22 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     ) {
         val (w, h) = cellSizeDp(manager, id)
         val storage = WidgetStorage(appContext).load()
-        val serialized = host.render(rootProps(appContext), w, h, storage)
+        // Data-driven widgets run their async loader (fetch → data) before the
+        // render; static widgets render straight from props. The loader ctx
+        // mirrors iOS RNWidgetRuntime.loadAndRender:
+        // {"storage":<storage>,"width":w,"height":h[,"widget":"<name>"]}.
+        val serialized = if (isDataDriven()) {
+            val ctx = buildString {
+                append("{\"storage\":").append(storage)
+                append(",\"width\":").append(w)
+                append(",\"height\":").append(h)
+                widgetName()?.let { append(",\"widget\":\"").append(it).append("\"") }
+                append("}")
+            }
+            host.loadAndRender(rootProps(appContext), w, h, storage, ctx)
+        } else {
+            host.render(rootProps(appContext), w, h, storage)
+        }
         val action = ActionContext(id, ComponentName(appContext, javaClass))
         val remoteViews = WidgetRenderer(appContext).render(WidgetTree.parse(serialized), action)
         manager.updateAppWidget(id, remoteViews)

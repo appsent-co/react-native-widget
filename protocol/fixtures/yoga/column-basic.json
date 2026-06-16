@@ -1,0 +1,60 @@
+{
+  "_meta": {
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "description": "Column root cell 200x100 with two stacked equal flex:1 children. FlexDirection.Column=0 default-axis stacking."
+  },
+  "input": {
+    "root": 0,
+    "width": 200,
+    "height": 100,
+    "nodes": [
+      {
+        "style": {
+          "flexDirection": 0,
+          "width": 200,
+          "height": 100
+        },
+        "children": [
+          1,
+          2
+        ]
+      },
+      {
+        "style": {
+          "flexGrow": 1,
+          "flexShrink": 1,
+          "flexBasis": 0
+        },
+        "children": []
+      },
+      {
+        "style": {
+          "flexGrow": 1,
+          "flexShrink": 1,
+          "flexBasis": 0
+        },
+        "children": []
+      }
+    ]
+  },
+  "frames": [
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 50
+    },
+    {
+      "left": 0,
+      "top": 50,
+      "width": 200,
+      "height": 50
+    }
+  ]
+}

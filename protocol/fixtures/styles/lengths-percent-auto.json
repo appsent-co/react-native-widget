@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "width:'50%' (percent passthrough), height:30 (point), maxWidth:'auto', minHeight:10."
+  },
+  "input": {
+    "width": "50%",
+    "height": 30,
+    "maxWidth": "auto",
+    "minHeight": 10
+  },
+  "ir": {
+    "width": "50%",
+    "height": 30,
+    "minHeight": 10,
+    "maxWidth": "auto"
+  }
+}

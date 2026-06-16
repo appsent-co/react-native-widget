@@ -1,0 +1,16 @@
+{
+  "_meta": {
+    "producer": "styleToYoga(input)  // packages/layout/style.ts",
+    "description": "flexDirection:'row' (2), justifyContent:'space-between' (3), alignItems:'center' (2) -> numeric enums."
+  },
+  "input": {
+    "flexDirection": "row",
+    "justifyContent": "space-between",
+    "alignItems": "center"
+  },
+  "ir": {
+    "flexDirection": 2,
+    "justifyContent": 3,
+    "alignItems": 2
+  }
+}

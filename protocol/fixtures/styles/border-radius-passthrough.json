@@ -1,0 +1,16 @@
+{
+  "_meta": {
+    "producer": "resolveStyle(input)  // packages/reconciler/resolveStyle.ts",
+    "description": "Serialized-tree style passthrough: resolveStyle resolves backgroundColor to canonical rgba and keeps borderRadius (a non-color visual key) verbatim. borderRadius now has native parity — iOS cornerRadius (WidgetTreeView.swift) and Android setViewOutlinePreferredRadius (WidgetRenderer.kt via Style.borderRadius())."
+  },
+  "input": {
+    "backgroundColor": "#1D4ED8",
+    "borderRadius": 12,
+    "foo": "bar"
+  },
+  "resolved": {
+    "backgroundColor": "rgba(29,78,216,1)",
+    "borderRadius": 12,
+    "foo": "bar"
+  }
+}

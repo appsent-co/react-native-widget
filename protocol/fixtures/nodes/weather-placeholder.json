@@ -1,0 +1,56 @@
+{
+  "_meta": {
+    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\", \"{}\")",
+    "description": "WeatherWidget with NO data (4th arg omitted) -> first-display placeholder: View>Text('Loading weather…'), plus Yoga frames at 300x200."
+  },
+  "args": {
+    "propsJson": "{}",
+    "optsJson": "{\"width\":300,\"height\":200,\"widget\":\"weather\"}",
+    "storageJson": "{}"
+  },
+  "tree": [
+    {
+      "tag": 3,
+      "kind": "element",
+      "type": "View",
+      "props": {
+        "style": {
+          "padding": 16,
+          "backgroundColor": "rgba(12,74,110,1)"
+        }
+      },
+      "children": [
+        {
+          "tag": 2,
+          "kind": "element",
+          "type": "Text",
+          "props": {
+            "style": {
+              "color": "rgba(224,242,254,1)",
+              "fontSize": 14
+            }
+          },
+          "children": [
+            {
+              "tag": 1,
+              "kind": "text",
+              "text": "Loading weather…"
+            }
+          ],
+          "layout": {
+            "left": 16,
+            "top": 16,
+            "width": 124,
+            "height": 19
+          }
+        }
+      ],
+      "layout": {
+        "left": 0,
+        "top": 0,
+        "width": 300,
+        "height": 51
+      }
+    }
+  ]
+}

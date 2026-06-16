@@ -1,7 +1,6 @@
-// Thin reader over the `style` object inside a node's props — the iOS sibling of
-// android/.../Style.kt. Reads the RN style subset the renderer cares about for
-// the PoC (backgroundColor, color, fontSize). Values are RN units (points for
-// sizes), passed straight to SwiftUI.
+// Reader over the `style` object inside a node's props. Reads the subset of RN
+// styles the renderer uses (backgroundColor, color, fontSize). Values are RN
+// units (points for sizes), passed straight to SwiftUI.
 
 import SwiftUI
 
@@ -20,53 +19,37 @@ public struct Style {
     style[key]?.stringValue
   }
 
+  /// Read a color style key. Colors are resolved in JS: every input (hex, named,
+  /// shorthand) is normalised to the canonical `rgba(r,g,b,a)` form (r/g/b ints
+  /// 0-255, a float 0-1) before crossing to native, so this side reads only that
+  /// form and has no hex/named parser. Always produces an sRGB Color (no SwiftUI
+  /// adaptive system colors) so iOS and Android agree byte-for-byte. Returns nil
+  /// if the value is absent or not the canonical form.
   public func color(_ key: String) -> Color? {
     guard let raw = str(key) else { return nil }
-    return Style.parseColor(raw)
+    return Style.parseRgba(raw)
   }
 
-  /// Parse a CSS-ish color string: #RGB, #RRGGBB, #RRGGBBAA (RN order). Mirrors
-  /// the subset of Android's Color.parseColor the widgets actually use.
-  public static func parseColor(_ raw: String) -> Color? {
-    var s = raw.trimmingCharacters(in: .whitespaces)
-    guard s.hasPrefix("#") else { return namedColor(s) }
-    s.removeFirst()
-
-    func expand(_ str: String) -> String {
-      // #RGB -> #RRGGBB
-      str.map { "\($0)\($0)" }.joined()
-    }
-    if s.count == 3 { s = expand(s) }
-
-    guard let value = UInt64(s, radix: 16) else { return nil }
-    let r, g, b, a: Double
-    switch s.count {
-    case 6:
-      r = Double((value >> 16) & 0xFF) / 255
-      g = Double((value >> 8) & 0xFF) / 255
-      b = Double(value & 0xFF) / 255
-      a = 1
-    case 8:  // #RRGGBBAA (React Native convention)
-      r = Double((value >> 24) & 0xFF) / 255
-      g = Double((value >> 16) & 0xFF) / 255
-      b = Double((value >> 8) & 0xFF) / 255
-      a = Double(value & 0xFF) / 255
-    default:
-      return nil
-    }
-    return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
-  }
-
-  private static func namedColor(_ name: String) -> Color? {
-    switch name.lowercased() {
-    case "white": return .white
-    case "black": return .black
-    case "red": return .red
-    case "green": return .green
-    case "blue": return .blue
-    case "gray", "grey": return .gray
-    case "clear", "transparent": return .clear
-    default: return nil
-    }
+  /// Parse the canonical `rgba(r,g,b,a)` form to an sRGB SwiftUI Color.
+  public static func parseRgba(_ raw: String) -> Color? {
+    let s = raw.trimmingCharacters(in: .whitespaces)
+    guard s.hasPrefix("rgba("), s.hasSuffix(")") else { return nil }
+    let inner = s.dropFirst("rgba(".count).dropLast()
+    let parts = inner.split(separator: ",", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return nil }
+    let nums = parts.map { $0.trimmingCharacters(in: .whitespaces) }
+    guard
+      let r = Int(nums[0]),
+      let g = Int(nums[1]),
+      let b = Int(nums[2]),
+      let a = Double(nums[3])
+    else { return nil }
+    return Color(
+      .sRGB,
+      red: Double(min(max(r, 0), 255)) / 255,
+      green: Double(min(max(g, 0), 255)) / 255,
+      blue: Double(min(max(b, 0), 255)) / 255,
+      opacity: min(max(a, 0), 1)
+    )
   }
 }

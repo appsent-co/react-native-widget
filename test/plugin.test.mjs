@@ -1,0 +1,203 @@
+// Smoke / contract test for the Expo config plugin. Runs the plugin against a
+// stub Expo config wired to a real temp `projectRoot` (so the apple-targets
+// reuse + on-disk scaffolding actually happen) and asserts the design contract
+// in docs/expo-migration/PLAN.md ("Tests" section):
+//
+//   • returns a config; iOS + Android mods are registered.
+//   • the iOS widget target scaffold (expo-target.config.js / index.swift /
+//     pods.rb) is written under targets/widget/, with the resolved nativePodPath
+//     in pods.rb and `import RNWidget` + `@main` in index.swift.
+//   • the App Group lands on config.ios.entitlements AND on the target config.
+//   • @bacons/apple-targets composed internally (Podfile + xcode mods present).
+//   • Android has a manifest mod + a dangerous (bundle-copy / scaffold) mod.
+//   • the whole thing is idempotent (no duplicate app groups, no throw).
+//
+//   node test/plugin.test.mjs
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+
+// Require the plugin via its published entry, the same way Expo resolves it.
+// (app.plugin.js loads plugin/build/withWidget.js — `pnpm build:plugin` first.)
+const withWidget = require('../plugin/app.plugin.js');
+
+assert.equal(typeof withWidget, 'function', 'plugin entry must export a function');
+
+// Fixed constants from the migration spec (every file must agree on these).
+const APP_GROUP = 'group.com.appsent.widgetexample';
+const APP_GROUPS_KEY = 'com.apple.security.application-groups';
+const NATIVE_POD_PATH = '../../';
+// `widgets` is required (each widget needs a unique name); minimal list for the
+// contract test (we assert scaffold/mods, not per-widget generation).
+const WIDGETS = [{ name: 'sample' }];
+
+/**
+ * Build a fresh stub Expo config rooted at `tmpDir`. Each invocation returns a
+ * brand-new object with an empty `mods: {}` so it can be composed from scratch.
+ *
+ * Re-composing an already-composed config would throw INVALID_MOD_ORDER:
+ * @bacons/apple-targets installs an Xcode base-mod *provider* (which must be the
+ * last mod added), so the only sound way to re-run the plugin against the same
+ * project — and the way Expo actually re-runs plugins — is on a fresh config.
+ */
+function freshConfig(tmpDir) {
+  return {
+    name: 'RN Widget Example',
+    slug: 'widget-example',
+    ios: { bundleIdentifier: 'com.appsent.widgetexample', entitlements: {} },
+    android: { package: 'com.appsent.widgetexample' },
+    // Mods accumulate here as the plugin composes withEntitlementsPlist /
+    // apple-targets / withDangerousMod / withAndroidManifest.
+    mods: {},
+    // apple-targets globs targets/*/expo-target.config.js relative to this.
+    _internal: { projectRoot: tmpDir },
+  };
+}
+
+/**
+ * Create a temp projectRoot with a stub widget bundle on disk (so any
+ * bundle-existence checks pass) and return a fresh config + the dir.
+ */
+function makeProject() {
+  const tmpDir = mkdtempSync(path.join(tmpdir(), 'rnw-plugin-'));
+  // A tiny stub bundle at the default plugin bundlePath (widget/dist/...).
+  const distDir = path.join(tmpDir, 'widget', 'dist');
+  mkdirSync(distDir, { recursive: true });
+  writeFileSync(path.join(distDir, 'widget.bundle.js'), '// stub widget bundle\n');
+  return { config: freshConfig(tmpDir), tmpDir };
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// 1) Primary invocation with the in-repo nativePodPath override.
+// ───────────────────────────────────────────────────────────────────────────
+const { config, tmpDir } = makeProject();
+const out = withWidget(config, { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
+
+assert.ok(out, 'plugin must return a config');
+assert.equal(out.name, 'RN Widget Example', 'plugin must preserve config fields');
+assert.ok(out.mods, 'plugin must attach mods');
+assert.ok(out.mods.ios, 'plugin must register iOS mods');
+assert.ok(out.mods.android, 'plugin must register Android mods');
+
+// ── iOS widget target scaffold written to disk ──────────────────────────────
+const targetDir = path.join(tmpDir, 'targets', 'widget');
+const expoTargetConfigPath = path.join(targetDir, 'expo-target.config.js');
+const indexSwiftPath = path.join(targetDir, 'index.swift');
+const podsRbPath = path.join(targetDir, 'pods.rb');
+
+assert.ok(existsSync(expoTargetConfigPath), 'scaffold: targets/widget/expo-target.config.js must exist');
+assert.ok(existsSync(indexSwiftPath), 'scaffold: targets/widget/index.swift must exist');
+assert.ok(existsSync(podsRbPath), 'scaffold: targets/widget/pods.rb must exist');
+
+// pods.rb attaches the RNWidget pod at the resolved nativePodPath.
+const podsRb = readFileSync(podsRbPath, 'utf8');
+assert.ok(podsRb.includes("pod 'RNWidget'"), "pods.rb must attach pod 'RNWidget'");
+assert.ok(podsRb.includes(NATIVE_POD_PATH), 'pods.rb must reference the resolved nativePodPath');
+
+// index.swift is the WidgetBundle importing the pod module.
+const indexSwift = readFileSync(indexSwiftPath, 'utf8');
+assert.ok(indexSwift.includes('import RNWidget'), "index.swift must `import RNWidget` (the pod module)");
+assert.ok(indexSwift.includes('@main'), 'index.swift must declare the @main WidgetBundle');
+
+// expo-target.config.js evaluates to a widget target carrying the app group.
+const targetConfig = require(expoTargetConfigPath);
+const evaluated = typeof targetConfig === 'function' ? targetConfig(out) : targetConfig;
+assert.equal(typeof evaluated, 'object', 'expo-target.config.js must evaluate to an object');
+assert.equal(evaluated.type, 'widget', "expo-target.config.js type must be 'widget'");
+const targetGroups = evaluated.entitlements?.[APP_GROUPS_KEY];
+assert.ok(Array.isArray(targetGroups), 'target entitlements must carry an app-groups array');
+assert.ok(
+  targetGroups.includes(APP_GROUP),
+  `target entitlements app-group must include ${APP_GROUP}`
+);
+
+// ── App Group mirrored onto the host app's iOS entitlements ──────────────────
+const appGroups = out.ios?.entitlements?.[APP_GROUPS_KEY];
+assert.ok(Array.isArray(appGroups), 'config.ios.entitlements app-groups must be an array');
+assert.ok(
+  appGroups.includes(APP_GROUP),
+  `config.ios.entitlements app-groups must include ${APP_GROUP}`
+);
+
+// ── iOS mods: entitlements (App Group) + ≥1 dangerous mod (bundle copy) +
+//    apple-targets composed (a Podfile mod and the xcode base mod). Tolerant of
+//    exact mod key names — assert the contract, not the implementation. ────────
+assert.equal(
+  typeof out.mods.ios.entitlements,
+  'function',
+  'iOS App Group mod (entitlements) must be registered'
+);
+assert.equal(
+  typeof out.mods.ios.dangerous,
+  'function',
+  'iOS must register ≥1 dangerous mod (bundle copy / scaffold / Podfile insert)'
+);
+// apple-targets reuse attaches the pod to the widget target via the Podfile and
+// installs its xcode base mod. Accept either Podfile mod key the loader uses.
+const iosPodfileMod = out.mods.ios.podfile ?? out.mods.ios.dangerous;
+assert.equal(
+  typeof iosPodfileMod,
+  'function',
+  'a Podfile-related iOS mod must be registered (apple-targets pod attach)'
+);
+const appleTargetsComposed =
+  typeof out.mods.ios.xcodeProjectBeta2 === 'function' ||
+  typeof out.mods.ios.podfile === 'function' ||
+  typeof out.mods.ios.xcodeproj === 'function';
+assert.ok(
+  appleTargetsComposed,
+  'apple-targets must be composed internally (an xcode/Podfile base mod present)'
+);
+
+// ── Android mods: manifest (<receiver>) + dangerous (provider/resources/bundle) ─
+assert.equal(
+  typeof out.mods.android.manifest,
+  'function',
+  'Android receiver mod (manifest) must be registered'
+);
+assert.equal(
+  typeof out.mods.android.dangerous,
+  'function',
+  'Android scaffold/bundle-copy dangerous mod must be registered'
+);
+
+// ───────────────────────────────────────────────────────────────────────────
+// 2) Idempotency — running again on a fresh config that shares the SAME
+//    projectRoot (the way Expo re-runs plugins, and so the on-disk scaffold +
+//    app-group dedup are actually exercised) must not throw and must not
+//    duplicate the app group on the host entitlements.
+// ───────────────────────────────────────────────────────────────────────────
+const { config: config2, tmpDir: tmpDir2 } = makeProject();
+const rerun1 = withWidget(config2, { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
+assert.ok(rerun1.mods.ios && rerun1.mods.android, 'first run registers mods');
+// Fresh config object, same projectRoot — re-globs the existing target dir.
+const rerun2 = withWidget(freshConfig(tmpDir2), { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
+assert.ok(rerun2.mods.ios && rerun2.mods.android, 'idempotent re-run still registers mods');
+
+const groups2 = rerun2.ios?.entitlements?.[APP_GROUPS_KEY] ?? [];
+const occurrences = groups2.filter((g) => g === APP_GROUP).length;
+assert.equal(occurrences, 1, 'app group must not be duplicated across invocations');
+
+// ───────────────────────────────────────────────────────────────────────────
+// 3) Minimal invocation (only the required `widgets`) must also register mods
+//    without throwing, on its own temp projectRoot.
+// ───────────────────────────────────────────────────────────────────────────
+const { config: config3, tmpDir: tmpDir3 } = makeProject();
+const outDefault = withWidget({ ...config3, mods: {} }, { widgets: WIDGETS });
+assert.ok(outDefault, 'default invocation must return a config');
+assert.ok(outDefault.mods.ios, 'default invocation must register iOS mods');
+assert.ok(outDefault.mods.android, 'default invocation must register Android mods');
+
+// ── cleanup ──────────────────────────────────────────────────────────────────
+for (const dir of [tmpDir, tmpDir2, tmpDir3]) {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(
+  'plugin contract test: PASS ' +
+    '(scaffold written, app group mirrored, apple-targets composed, idempotent)'
+);

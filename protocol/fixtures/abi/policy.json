@@ -1,0 +1,30 @@
+{
+  "_meta": {
+    "producer": "globalThis.__RNW_WIDGET_POLICY('weather') / ('default')",
+    "description": "__RNW_WIDGET_POLICY ABI: returns a RefreshPolicy JSON. weather=periodic 30m (1800000ms), default=never. NOTE: this entry has ZERO native callers today (grep across android/ ios/ finds none) — the scheduler that would consume it is unbuilt. Fixture documents the JS surface only."
+  },
+  "fn": "__RNW_WIDGET_POLICY",
+  "direction": "outbound (native calls JS) — but NO native caller exists yet",
+  "argOrder": [
+    "widgetName"
+  ],
+  "cases": [
+    {
+      "args": [
+        "weather"
+      ],
+      "return": {
+        "kind": "periodic",
+        "everyMs": 1800000
+      }
+    },
+    {
+      "args": [
+        "default"
+      ],
+      "return": {
+        "kind": "never"
+      }
+    }
+  ]
+}

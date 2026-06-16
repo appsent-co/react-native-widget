@@ -1,0 +1,48 @@
+{
+  "_meta": {
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "description": "Column root 200x100 with padding:{all:10} and one flex:1 child. Verifies Yoga bakes parent padding into the child border-box origin."
+  },
+  "input": {
+    "root": 0,
+    "width": 200,
+    "height": 100,
+    "nodes": [
+      {
+        "style": {
+          "flexDirection": 0,
+          "width": 200,
+          "height": 100,
+          "padding": {
+            "all": 10
+          }
+        },
+        "children": [
+          1
+        ]
+      },
+      {
+        "style": {
+          "flexGrow": 1,
+          "flexShrink": 1,
+          "flexBasis": 0
+        },
+        "children": []
+      }
+    ]
+  },
+  "frames": [
+    {
+      "left": 0,
+      "top": 0,
+      "width": 200,
+      "height": 100
+    },
+    {
+      "left": 10,
+      "top": 10,
+      "width": 180,
+      "height": 80
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Forward-looking Git LFS config for the single iOS vendor root (native/vendor).
+# Documents intent for NEW commits of the large prebuilt binaries; this does NOT
+# rewrite or migrate any existing history (the xcframeworks already committed
+# under native/vendor were moved via `git mv` without history rewrite — Phase 3c).
+#
+# To actually back already-tracked binaries with LFS you would run a one-time
+# `git lfs migrate` (history rewrite) — deliberately OUT OF SCOPE here.
+
+# All files inside any vendored .xcframework (Mach-O slices, dSYMs, etc.).
+native/vendor/**/*.xcframework/** filter=lfs diff=lfs merge=lfs -text
+
+# The framework binaries themselves (extension-less Mach-O dylibs/static libs
+# named after the framework, e.g. .../hermes.framework/hermes).
+native/vendor/**/hermes filter=lfs diff=lfs merge=lfs -text
+native/vendor/**/hermesvmlean filter=lfs diff=lfs merge=lfs -text
