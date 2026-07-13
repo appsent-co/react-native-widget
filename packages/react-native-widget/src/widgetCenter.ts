@@ -13,7 +13,7 @@
 // ║    2. test/bundle-island.test.mjs greps the built bundle for the            ║
 // ║       ReactWidgetCenter symbols and FAILS CI on a leak.                      ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
-import {TurboModuleRegistry} from 'react-native';
+import {Platform, TurboModuleRegistry} from 'react-native';
 import type {Spec} from './NativeReactWidgetCenter';
 
 /** Opaque, JSON-serializable state a widget renders from. */
@@ -74,6 +74,21 @@ export function getWidgetState(widgetId: string | null = null): WidgetState | nu
 /** Ask the OS to re-render the widget WITHOUT mutating its state. */
 export function reloadWidget(widgetId: string | null = null): void {
   requireModule().reloadWidget(widgetId);
+}
+
+/** Push a real default-props preview into the launcher's widget picker for every
+ *  registered widget, so the gallery shows the actual render instead of a static
+ *  placeholder. ANDROID-ONLY: Android 15 / API 35+ pushes a live preview via
+ *  `setWidgetPreview`; below 35 the picker falls back to the provider's
+ *  `previewImage`/`previewLayout`. A no-op on iOS (which renders its WidgetKit
+ *  gallery preview live, and whose native module has no such method) — the
+ *  early return here keeps the public API a safe cross-platform call. Call once
+ *  after the app initializes; the OS rate-limits it. */
+export function publishWidgetPreviews(): void {
+  // The iOS ReactWidgetCenter native module does not implement this method, so
+  // returning early avoids a "not a function" throw for cross-platform callers.
+  if (Platform.OS !== 'android') return;
+  requireModule().publishWidgetPreviews();
 }
 
 /** DEV-only: stage a freshly-built widget bundle (raw JS source) into the

@@ -19,6 +19,11 @@ export interface Spec extends TurboModule {
   getWidgetState(widgetId: string | null): string | null;
   /** Ask the OS to re-render the widget WITHOUT changing state. */
   reloadWidget(widgetId: string | null): void;
+  /** Push a real default-props preview into the launcher's widget picker for
+   *  every registered widget. ANDROID-ONLY (15 / API 35+ via setWidgetPreview; a
+   *  no-op below 35). No iOS implementation — call via the `publishWidgetPreviews`
+   *  wrapper in widgetCenter.ts, which gates on Platform.OS. The OS rate-limits it. */
+  publishWidgetPreviews(): void;
   /** DEV-only: stage a freshly-built widget bundle (raw JS source) into the
    *  widget's shared storage so the next render evaluates it. Ignored by release
    *  builds (the staged bundle is only read under DEBUG). Pair with

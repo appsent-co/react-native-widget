@@ -89,6 +89,15 @@ export type WidgetSpec = {
   /** Override the Android appwidget-provider xml resource name. Derived as
    *  `<class_snake>_info` otherwise. */
   androidInfoResource?: string;
+  /** Path (absolute or project-relative) to a static PNG/WebP shown as this
+   *  widget's ANDROID picker preview (`android:previewImage`). Copied into the
+   *  generated `res/drawable-nodpi/<infoResource>_preview.<ext>` on every
+   *  prebuild — so the preview lives in your source tree and survives
+   *  `expo prebuild --clean` (the generated `android/` is disposable). The
+   *  launcher shows it on pre-API-35 launchers; API 35+ uses the live
+   *  `setWidgetPreview` push instead. iOS renders its gallery preview live, so
+   *  this is Android-only. */
+  androidPreviewImage?: string;
 };
 
 /** Options for the @appsent-co/react-native-widget config plugin. */
@@ -172,8 +181,12 @@ const WIDGET_LOADING = 'Loading…';
 
 /**
  * One fully-resolved Android widget: a `<receiver>` + generated provider .kt +
- * appwidget-info xml + a description string. `fqcn` is the manifest android:name;
- * `descriptionStringName` is the strings.xml key the info xml references.
+ * appwidget-info xml + a label + a description string. `fqcn` is the manifest
+ * android:name; `descriptionStringName` is the strings.xml key the info xml
+ * references; `labelStringName` is the strings.xml key the receiver's
+ * android:label references (the per-widget name shown in the launcher's widget
+ * picker — without it every receiver inherits the app label and the widgets are
+ * indistinguishable).
  */
 type ResolvedAndroidWidget = {
   /** Provider class simple name (the .kt filename + class name). */
@@ -184,12 +197,24 @@ type ResolvedAndroidWidget = {
   name: string;
   /** Data-driven widgets run the loader/fetch instead of a static render. */
   dataDriven: boolean;
+  /** JSON string for the static-render rootProps ("{}" when none). Mirrors the
+   *  iOS ResolvedIosWidget.propsJSON — one source of truth across platforms.
+   *  Ignored when `dataDriven` (the loader supplies data instead). */
+  propsJSON: string;
   /** appwidget-provider xml resource name (`@xml/<infoResource>`). */
   infoResource: string;
   /** strings.xml key for this widget's gallery description. */
   descriptionStringName: string;
   /** The gallery description text. */
   description: string;
+  /** strings.xml key for this widget's picker label (the receiver android:label). */
+  labelStringName: string;
+  /** The picker label text (the spec's displayName). */
+  label: string;
+  /** Optional source path (absolute or project-relative) of a static picker
+   *  preview image, copied into res/drawable-nodpi each prebuild. Undefined when
+   *  the widget declares no `androidPreviewImage`. */
+  previewImagePath?: string;
 };
 
 /**
@@ -339,9 +364,15 @@ function resolveAndroidWidgets(
       fqcn: `${androidPkg}.${className}`,
       name: spec.name,
       dataDriven: spec.dataDriven === true,
+      propsJSON: JSON.stringify(spec.props ?? {}),
       infoResource,
       descriptionStringName: `${infoResource}_description`,
       description: spec.description ?? WIDGET_DESCRIPTION,
+      labelStringName: `${infoResource}_label`,
+      // Same default as the iOS displayName (resolveIosWidgets) — one source of
+      // truth across platforms, so a widget reads identically in both pickers.
+      label: spec.displayName ?? `RN ${pascal(spec.name)}`,
+      previewImagePath: spec.androidPreviewImage,
     };
   });
 }
@@ -381,6 +412,36 @@ export function resolveIosWidgets(specs: WidgetSpec[]): ResolvedIosWidget[] {
       propsJSON: JSON.stringify(spec.props ?? {}),
     };
   });
+}
+
+/**
+ * A Kotlin double-quoted string literal for arbitrary text. NOT `JSON.stringify`:
+ * Kotlin interpolates `$` even inside a plain "..." literal (`$name` / `${expr}`),
+ * which JSON escaping does not handle — so `$` MUST be escaped as `\$`, else
+ * embedded JSON either fails to compile (`${...}`) or silently mangles a value
+ * (`$word`). Escapes backslash + double-quote (so the literal stays closed), the
+ * C-style whitespace escapes Kotlin recognizes (\n \r \t), and any other control
+ * char as `\uXXXX`. Printable BMP chars and astral codepoints (emoji) pass
+ * through literally — the generated .kt is written UTF-8. Iterates by codepoint
+ * (`for...of`) so a surrogate pair (emoji) is copied whole, not split.
+ */
+export function kotlinString(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    switch (ch) {
+      case '\\': out += '\\\\'; break;
+      case '"': out += '\\"'; break;
+      case '$': out += '\\$'; break;
+      case '\n': out += '\\n'; break;
+      case '\r': out += '\\r'; break;
+      case '\t': out += '\\t'; break;
+      default: {
+        const code = ch.codePointAt(0)!;
+        out += code < 0x20 ? `\\u${code.toString(16).padStart(4, '0')}` : ch;
+      }
+    }
+  }
+  return `"${out}"`;
 }
 
 /** A Swift string literal for arbitrary text — JSON escaping matches Swift for
@@ -774,17 +835,31 @@ function withWidgetReceiverAndroid(
       const name = r.$?.['android:name'];
       return !(typeof name === 'string' && MANAGED_RECEIVER.test(name) && !wanted.has(name));
     }));
-    // One <receiver> per widget. Skip any whose android:name is already present
-    // (idempotent across re-prebuilds and consumer-declared receivers).
+    // One <receiver> per widget. An android:label gives each widget a distinct
+    // name in the launcher's widget picker; without it every receiver inherits
+    // the app label and the widgets are indistinguishable (they collapse into a
+    // single app entry).
     for (const widget of opts.androidWidgets) {
-      const already = receivers.some(
+      const labelRef = `@string/${widget.labelStringName}`;
+      const existing = receivers.find(
         (r) => r.$?.['android:name'] === widget.fqcn
       );
-      if (already) continue;
+      if (existing) {
+        // Idempotent across re-prebuilds, and retrofit the label onto a receiver
+        // generated before labels existed. Only fill a missing label so a
+        // consumer-declared android:label is never clobbered. (android:label is
+        // absent from the manifest attribute typings, so index through a record.)
+        const attrs = existing.$ as Record<string, string | undefined> | undefined;
+        if (attrs && !attrs['android:label']) {
+          attrs['android:label'] = labelRef;
+        }
+        continue;
+      }
       receivers.push({
         $: {
           'android:name': widget.fqcn,
           'android:exported': 'true',
+          'android:label': labelRef,
         },
         'intent-filter': [
           {
@@ -816,13 +891,25 @@ function withWidgetReceiverAndroid(
 // the per-widget description strings, and copy the bundle into src/main/assets.
 // ---------------------------------------------------------------------------
 
+/** XML-escape text for a strings.xml node body / attribute. A free-form
+ *  `displayName`/`description` (e.g. "News & Weather") would otherwise emit a
+ *  bare `&`/`<` and make strings.xml malformed, failing aapt. */
+export function xmlEscape(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 /** Merge a `<string name="key">value</string>` item into strings.xml in place. */
 function mergeStringResource(
   stringsPath: string,
   name: string,
   value: string
 ): void {
-  const item = `    <string name="${name}">${value}</string>`;
+  const item = `    <string name="${name}">${xmlEscape(value)}</string>`;
   if (fs.existsSync(stringsPath)) {
     const contents = fs.readFileSync(stringsPath, 'utf8');
     // Don't clobber a consumer-defined string of the same name.
@@ -839,23 +926,135 @@ function mergeStringResource(
 }
 
 /**
+ * Does a drawable resource named `name` exist in any `res/drawable*` bucket? The
+ * plugin runs at prebuild with NO device, so it can't render previews — but it
+ * CAN see a committed preview image and reference it. Checks the common
+ * bitmap/xml extensions across every density dir (drawable, -nodpi, -hdpi, …).
+ */
+export function drawableExists(resRoot: string, name: string): boolean {
+  let dirs: string[];
+  try {
+    dirs = fs.readdirSync(resRoot);
+  } catch {
+    return false; // no res dir yet (first prebuild) → no drawables
+  }
+  const exts = ['png', 'webp', 'jpg', 'xml'];
+  return dirs
+    .filter((d) => d === 'drawable' || d.startsWith('drawable-'))
+    .some((d) =>
+      exts.some((ext) => fs.existsSync(path.join(resRoot, d, `${name}.${ext}`)))
+    );
+}
+
+/**
+ * Copy a widget's source `androidPreviewImage` into the generated
+ * `res/drawable-nodpi/<previewName>.<ext>` so the static picker preview survives
+ * `expo prebuild --clean` (the source image lives in the consumer's tree, not the
+ * disposable `android/`). No-op when no path is set. Stales are cleared first so a
+ * changed extension (png→webp) can't leave two drawables with the same name (an
+ * aapt duplicate-resource error). `-nodpi` because the snapshot is pre-rasterized
+ * at a fixed size — aapt must not density-scale it.
+ */
+export function copyAndroidPreviewImage(
+  previewImagePath: string | undefined,
+  projectRoot: string,
+  resRoot: string,
+  previewName: string
+): void {
+  if (!previewImagePath) return;
+  const src = path.isAbsolute(previewImagePath)
+    ? previewImagePath
+    : path.join(projectRoot, previewImagePath);
+  if (!fs.existsSync(src)) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[react-native-widget] androidPreviewImage not found: ${src} — the widget ` +
+        `picker will fall back to the app icon for "${previewName}".`
+    );
+    return;
+  }
+  const ext = (path.extname(src).slice(1) || 'png').toLowerCase();
+  const drawableDir = path.join(resRoot, 'drawable-nodpi');
+  fs.mkdirSync(drawableDir, { recursive: true });
+  // Clear any prior copy under a different extension before writing.
+  for (const e of ['png', 'webp', 'jpg']) {
+    if (e !== ext) {
+      const stale = path.join(drawableDir, `${previewName}.${e}`);
+      if (fs.existsSync(stale)) fs.rmSync(stale);
+    }
+  }
+  fs.copyFileSync(src, path.join(drawableDir, `${previewName}.${ext}`));
+}
+
+/**
+ * Reconcile `android:previewImage` on an existing appwidget-info xml so it always
+ * matches drawable presence — ADD it (after initialLayout) when the drawable
+ * exists, REMOVE a stale ref when it doesn't (a missing @drawable fails aapt).
+ * Idempotent: re-running prebuild converges. No-op when the xml is absent.
+ *
+ * `previewImage` is THE picker preview: the template no longer sets a
+ * `previewLayout` (it only ever pointed at the "Loading…" placeholder, which
+ * takes precedence over `previewImage` on API 31+ launchers and so would hide the
+ * real snapshot). With no `previewLayout`, the committed snapshot shows in the
+ * gallery on every pre-35 launcher; on API 35+ the live `setWidgetPreview` push
+ * supersedes it; with no snapshot at all the launcher falls back to the app icon.
+ *
+ * This deliberately bypasses generate-if-missing for THIS attribute: the base xml
+ * is written once (consumer edits survive) but previewImage tracks the on-disk
+ * drawable on every run — a preview committed AFTER the xml existed would
+ * otherwise never be wired up.
+ */
+export function reconcilePreviewImage(
+  infoXmlPath: string,
+  drawableName: string,
+  present: boolean
+): void {
+  if (!fs.existsSync(infoXmlPath)) return;
+  const before = fs.readFileSync(infoXmlPath, 'utf8');
+  // Strip any existing previewImage attribute (handles re-runs + stale refs).
+  let xml = before.replace(/\s*android:previewImage="[^"]*"/g, '');
+  if (present) {
+    // Anchor after initialLayout (a required attr, always present). Function
+    // replacer (not a string) so a `$` in drawableName can't be read as a
+    // replacement pattern ($1/$&/etc.).
+    xml = xml.replace(
+      /(android:initialLayout="[^"]*")/,
+      (m) => `${m}\n    android:previewImage="@drawable/${drawableName}"`
+    );
+  }
+  if (xml !== before) fs.writeFileSync(infoXmlPath, xml);
+}
+
+/**
  * Build the per-widget provider .kt template substitutions:
  *   • `<widgetNameArg>`     — `` (default) or `, "weather"` (3rd HermesWidgetHost arg).
+ *   • `<rootPropsOverride>` — `` (default) or a `rootProps()` override carrying the
+ *     spec's static props as escaped JSON, so the Android render receives the same
+ *     props the iOS provider gets (4-space indented, trailing newline).
  *   • `<dataDrivenOverrides>` — `` (default) or the isDataDriven()/widgetName()
  *     overrides (4-space indented, trailing newline so the `}` lands on its own line)
  *     that BaseWidgetProvider's hooks read to run the loader/fetch path.
  */
 function providerTemplateValues(widget: ResolvedAndroidWidget): {
   widgetNameArg: string;
+  rootPropsOverride: string;
   dataDrivenOverrides: string;
 } {
   const widgetNameArg = widget.name ? `, ${JSON.stringify(widget.name)}` : '';
+  // Static props → a rootProps() override (escaped JSON in a Kotlin literal).
+  // Skipped for data-driven widgets (the loader supplies data; static props are
+  // ignored, mirroring iOS where `.load` wins over `.render(propsJSON:)`) and
+  // when props are empty/`{}` (BaseWidgetProvider already returns EMPTY_PROPS).
+  const rootPropsOverride =
+    !widget.dataDriven && widget.propsJSON && widget.propsJSON !== '{}'
+      ? `    override fun rootProps(context: Context): String = ${kotlinString(widget.propsJSON)}\n`
+      : '';
   const dataDrivenOverrides =
     widget.dataDriven && widget.name
       ? `    override fun isDataDriven(): Boolean = true\n` +
         `    override fun widgetName(): String = ${JSON.stringify(widget.name)}\n`
       : '';
-  return { widgetNameArg, dataDrivenOverrides };
+  return { widgetNameArg, rootPropsOverride, dataDrivenOverrides };
 }
 
 function withWidgetGeneratedAndroid(
@@ -876,7 +1075,7 @@ function withWidgetGeneratedAndroid(
         const lastDot = widget.fqcn.lastIndexOf('.');
         const pkg = lastDot === -1 ? '' : widget.fqcn.slice(0, lastDot);
         const pkgPath = pkg.split('.').join(path.sep);
-        const { widgetNameArg, dataDrivenOverrides } =
+        const { widgetNameArg, rootPropsOverride, dataDrivenOverrides } =
           providerTemplateValues(widget);
 
         // java/<pkgPath>/<className>.kt
@@ -888,21 +1087,56 @@ function withWidgetGeneratedAndroid(
               package: pkg,
               className: widget.className,
               widgetNameArg,
+              rootPropsOverride,
               dataDrivenOverrides,
             }
           )
         );
 
         // res/xml/<infoResource>.xml — points at this widget's description string.
+        const infoXmlPath = path.join(
+          mainRoot,
+          'res',
+          'xml',
+          `${widget.infoResource}.xml`
+        );
         writeIfMissing(
-          path.join(mainRoot, 'res', 'xml', `${widget.infoResource}.xml`),
+          infoXmlPath,
           renderTemplate(templatesDir('android-widget', 'rnw_widget_info.xml'), {
             descriptionResource: widget.descriptionStringName,
           })
         );
 
-        // res/values/strings.xml — this widget's gallery description (merge; don't
-        // clobber a consumer-defined string of the same name).
+        // Static picker preview (the API<35 widget picker shows this; the picker
+        // never runs widget code). A consumer's `androidPreviewImage` lives in
+        // their SOURCE tree; copy it into the disposable generated res/ each run so
+        // the preview survives `expo prebuild --clean`. Then reference
+        // @drawable/<infoResource>_preview ONLY when the drawable exists (copied or
+        // hand-committed) — a dangling @drawable ref fails aapt. Reconciled on
+        // EVERY run (not generate-if-missing). On API 35+ the live
+        // setWidgetPreview() push supersedes it.
+        const previewName = `${widget.infoResource}_preview`;
+        const resRoot = path.join(mainRoot, 'res');
+        copyAndroidPreviewImage(
+          widget.previewImagePath,
+          cfg.modRequest.projectRoot,
+          resRoot,
+          previewName
+        );
+        reconcilePreviewImage(
+          infoXmlPath,
+          previewName,
+          drawableExists(resRoot, previewName)
+        );
+
+        // res/values/strings.xml — this widget's picker label + gallery
+        // description (merge; don't clobber a consumer-defined string of the
+        // same name).
+        mergeStringResource(
+          path.join(mainRoot, 'res', 'values', 'strings.xml'),
+          widget.labelStringName,
+          widget.label
+        );
         mergeStringResource(
           path.join(mainRoot, 'res', 'values', 'strings.xml'),
           widget.descriptionStringName,

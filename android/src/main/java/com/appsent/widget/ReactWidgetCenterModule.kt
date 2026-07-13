@@ -119,6 +119,24 @@ class ReactWidgetCenterModule(
         }
     }
 
+    /**
+     * publishWidgetPreviews(): push a real default-props preview into the
+     * launcher's widget picker for every registered provider (API 35+; a clean
+     * no-op below). Hops to the background executor — it boots Hermes per provider
+     * — and is OS rate-limited (~2 calls/hour), so the app calls it once after
+     * init, not per render.
+     */
+    @ReactMethod
+    fun publishWidgetPreviews() {
+        io.execute {
+            try {
+                WidgetPreviewPublisher.publishAll(reactApplicationContext)
+            } catch (t: Throwable) {
+                Log.e(TAG, "publishWidgetPreviews failed", t)
+            }
+        }
+    }
+
     override fun invalidate() {
         io.shutdown()
         super.invalidate()

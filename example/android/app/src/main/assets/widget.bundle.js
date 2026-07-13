@@ -9766,7 +9766,7 @@ ${e.stack}` : "";
     greeting = "Hello from React \u{1F44B}"
   }) {
     const count = getWidgetStorage("count", 0);
-    return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(View, { style: { padding: 16, backgroundColor: "#0F172A" }, children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(View, { style: { flex: 1, padding: 16, backgroundColor: "#0F172A" }, children: [
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { style: { fontSize: 18, color: "#F8FAFC" }, children: greeting }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(View, { style: { flexDirection: "row", paddingTop: 8 }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Text, { style: { color: "#93C5FD", paddingRight: 6 }, children: "Count:" }),
@@ -9828,7 +9828,7 @@ ${e.stack}` : "";
   }
 
   // example/widget/index.tsx
-  registerWidget(SampleWidget);
+  registerWidget(SampleWidget, "sample");
   registerWidget(LogoWidget, "logo");
   registerWidget(WeatherWidget, "weather", {
     loader: loadWeather,

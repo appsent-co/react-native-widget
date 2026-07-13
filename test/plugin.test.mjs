@@ -165,6 +165,112 @@ assert.equal(
   'Android scaffold/bundle-copy dangerous mod must be registered'
 );
 
+// Each Android widget must resolve a distinct picker label (the receiver's
+// android:label). Without it every receiver inherits the app label and the
+// widgets collapse into a single, indistinguishable entry in the launcher.
+const { normalizeOpts } = require('../plugin/build/withWidget.js');
+const resolved = normalizeOpts(
+  { widgets: [{ name: 'sample', displayName: 'RN Widget' }, { name: 'logo' }] },
+  { ios: { bundleIdentifier: 'com.appsent.widgetexample' }, android: { package: 'com.appsent.widgetexample' } }
+);
+const [sampleA, logoA] = resolved.androidWidgets;
+assert.equal(sampleA.label, 'RN Widget', 'explicit displayName must drive the Android label');
+assert.equal(logoA.label, 'RN Logo', 'omitted displayName must default to `RN <Name>`');
+assert.equal(
+  sampleA.labelStringName,
+  'rnw_sample_widget_provider_info_label',
+  'Android label must resolve a per-widget strings.xml key'
+);
+assert.notEqual(
+  sampleA.labelStringName,
+  logoA.labelStringName,
+  'each widget must get a distinct label string resource'
+);
+
+// android:previewImage reconciliation — the static preview the API<35 picker
+// shows. It must be emitted ONLY when a preview drawable exists (a dangling
+// @drawable ref fails aapt), reconciled on every run (not generate-if-missing),
+// and must keep previewLayout as the universal fallback.
+const { drawableExists, reconcilePreviewImage } = require('../plugin/build/withWidget.js');
+{
+  const fxDir = mkdtempSync(path.join(tmpdir(), 'rnw-preview-'));
+  const resDir = path.join(fxDir, 'res');
+  const xmlDir = path.join(resDir, 'xml');
+  mkdirSync(xmlDir, { recursive: true });
+  const infoXml = path.join(xmlDir, 'rnw_sample_widget_provider_info.xml');
+  const baseXml =
+    `<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"\n` +
+    `    android:initialLayout="@layout/rnw_widget_loading"\n` +
+    `    android:description="@string/x" />\n`;
+  const previewName = 'rnw_sample_widget_provider_info_preview';
+
+  // No drawable yet → drawableExists false, reconcile is a no-op (no dangling ref).
+  writeFileSync(infoXml, baseXml);
+  assert.equal(drawableExists(resDir, previewName), false, 'no drawable → absent');
+  reconcilePreviewImage(infoXml, previewName, drawableExists(resDir, previewName));
+  assert.ok(!readFileSync(infoXml, 'utf8').includes('previewImage'), 'no previewImage without a drawable');
+
+  // Commit a drawable (any density bucket) → detected → previewImage injected
+  // (anchored after initialLayout — there is no previewLayout to compete with it).
+  const drawableDir = path.join(resDir, 'drawable-nodpi');
+  mkdirSync(drawableDir, { recursive: true });
+  writeFileSync(path.join(drawableDir, `${previewName}.png`), 'PNG');
+  assert.equal(drawableExists(resDir, previewName), true, 'committed drawable → present');
+  reconcilePreviewImage(infoXml, previewName, true);
+  let patched = readFileSync(infoXml, 'utf8');
+  assert.ok(patched.includes(`android:previewImage="@drawable/${previewName}"`), 'previewImage injected');
+  assert.ok(patched.includes('android:initialLayout='), 'initialLayout preserved');
+
+  // Idempotent — a second reconcile must not duplicate the attribute.
+  reconcilePreviewImage(infoXml, previewName, true);
+  patched = readFileSync(infoXml, 'utf8');
+  assert.equal((patched.match(/android:previewImage=/g) || []).length, 1, 'previewImage not duplicated');
+
+  // Drawable removed → stale ref stripped (so aapt never sees a dangling @drawable).
+  reconcilePreviewImage(infoXml, previewName, false);
+  assert.ok(!readFileSync(infoXml, 'utf8').includes('previewImage'), 'stale previewImage removed');
+
+  rmSync(fxDir, { recursive: true, force: true });
+}
+
+// androidPreviewImage: a durable source image is copied into res/drawable-nodpi
+// each prebuild (so it survives `expo prebuild --clean`), then detected + wired.
+const { copyAndroidPreviewImage } = require('../plugin/build/withWidget.js');
+{
+  const fxDir = mkdtempSync(path.join(tmpdir(), 'rnw-copy-'));
+  const projectRoot = path.join(fxDir, 'proj');
+  const resRoot = path.join(fxDir, 'android', 'res');
+  mkdirSync(path.join(projectRoot, 'widget-previews'), { recursive: true });
+  const srcPng = path.join(projectRoot, 'widget-previews', 'sample.png');
+  writeFileSync(srcPng, 'PNGDATA');
+  const previewName = 'rnw_sample_widget_provider_info_preview';
+  const copied = path.join(resRoot, 'drawable-nodpi', `${previewName}.png`);
+
+  // No path → no-op (no copy, no throw).
+  copyAndroidPreviewImage(undefined, projectRoot, resRoot, previewName);
+  assert.ok(!existsSync(copied), 'undefined path → nothing copied');
+
+  // Project-relative path → copied to res/drawable-nodpi and discoverable.
+  copyAndroidPreviewImage('./widget-previews/sample.png', projectRoot, resRoot, previewName);
+  assert.ok(existsSync(copied), 'preview image copied into res/drawable-nodpi');
+  assert.equal(readFileSync(copied, 'utf8'), 'PNGDATA', 'copied bytes match source');
+  assert.ok(drawableExists(resRoot, previewName), 'copied drawable is then detected');
+
+  // Absolute path + extension change (png → webp) must clear the stale .png so
+  // aapt never sees two drawables with the same name.
+  const srcWebp = path.join(projectRoot, 'widget-previews', 'sample.webp');
+  writeFileSync(srcWebp, 'WEBPDATA');
+  copyAndroidPreviewImage(srcWebp, projectRoot, resRoot, previewName);
+  assert.ok(existsSync(path.join(resRoot, 'drawable-nodpi', `${previewName}.webp`)), 'webp copied');
+  assert.ok(!existsSync(copied), 'stale .png cleared on extension change');
+
+  // Missing source → warn + no-op (no throw, no copy).
+  copyAndroidPreviewImage('./widget-previews/nope.png', projectRoot, resRoot, 'rnw_x_info_preview');
+  assert.ok(!existsSync(path.join(resRoot, 'drawable-nodpi', 'rnw_x_info_preview.png')), 'missing source → no copy');
+
+  rmSync(fxDir, { recursive: true, force: true });
+}
+
 // ───────────────────────────────────────────────────────────────────────────
 // 2) Idempotency — running again on a fresh config that shares the SAME
 //    projectRoot (the way Expo re-runs plugins, and so the on-disk scaffold +

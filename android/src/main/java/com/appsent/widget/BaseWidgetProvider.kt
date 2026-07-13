@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.widget.RemoteViews
 import com.appsent.widget.model.WidgetTree
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -138,12 +139,57 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         id: Int,
     ) {
         val (w, h) = cellSizeDp(manager, id)
+        val serialized = serializeTree(appContext, host, w, h)
+        val action = ActionContext(id, ComponentName(appContext, javaClass))
+        val remoteViews = WidgetRenderer(appContext).render(WidgetTree.parse(serialized), action)
+        manager.updateAppWidget(id, remoteViews)
+    }
+
+    /**
+     * Render this provider's widget to a [RemoteViews] for a PREVIEW (the launcher
+     * picker via AppWidgetManager.setWidgetPreview, API 35+). Reuses the EXACT
+     * render pipeline as [renderToWidget] — same host, same default [rootProps],
+     * but at a caller-supplied cell size, with NO ActionContext (a picker preview
+     * is non-interactive, so click intents are omitted), and STATIC ONLY: even a
+     * data-driven widget renders its static placeholder rather than running its
+     * loader, so the preview push never blocks on the network (matching
+     * WidgetPreviewRenderer's snapshot policy — "no network in the picker").
+     * Boots Hermes, so call OFF the main thread.
+     */
+    internal fun renderPreviewRemoteViews(
+        appContext: Context,
+        host: WidgetHost,
+        widthDp: Int,
+        heightDp: Int,
+    ): RemoteViews {
+        val serialized = serializeTree(appContext, host, widthDp, heightDp, staticOnly = true)
+        // No ActionContext: a preview can't be interactive in the picker.
+        return WidgetRenderer(appContext).render(WidgetTree.parse(serialized), action = null)
+    }
+
+    /** Same-package bridge so the preview publisher can obtain this provider's
+     *  host without widening the protected [createHost]. */
+    internal fun hostFor(context: Context): WidgetHost = createHost(context)
+
+    /**
+     * Shared tree production for both live render and preview: data-driven widgets
+     * run their async loader (fetch → data) before the render; static widgets
+     * render straight from props. The loader ctx mirrors iOS
+     * RNWidgetRuntime.loadAndRender:
+     * {"storage":<storage>,"width":w,"height":h[,"widget":"<name>"]}.
+     *
+     * [staticOnly] forces the static path even for a data-driven widget — used by
+     * the preview render so a picker preview never blocks on the network.
+     */
+    private fun serializeTree(
+        appContext: Context,
+        host: WidgetHost,
+        w: Int,
+        h: Int,
+        staticOnly: Boolean = false,
+    ): String {
         val storage = WidgetStorage(appContext).load()
-        // Data-driven widgets run their async loader (fetch → data) before the
-        // render; static widgets render straight from props. The loader ctx
-        // mirrors iOS RNWidgetRuntime.loadAndRender:
-        // {"storage":<storage>,"width":w,"height":h[,"widget":"<name>"]}.
-        val serialized = if (isDataDriven()) {
+        return if (isDataDriven() && !staticOnly) {
             val ctx = buildString {
                 append("{\"storage\":").append(storage)
                 append(",\"width\":").append(w)
@@ -155,9 +201,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         } else {
             host.render(rootProps(appContext), w, h, storage)
         }
-        val action = ActionContext(id, ComponentName(appContext, javaClass))
-        val remoteViews = WidgetRenderer(appContext).render(WidgetTree.parse(serialized), action)
-        manager.updateAppWidget(id, remoteViews)
     }
 
     /** Pull the `state` object out of an action result envelope, as a JSON

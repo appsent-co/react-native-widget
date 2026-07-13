@@ -9,7 +9,6 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/rnw_widget_loading"
-    android:previewLayout="@layout/rnw_widget_loading"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:description="@string/<descriptionResource>" />

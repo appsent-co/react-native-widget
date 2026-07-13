@@ -13,6 +13,7 @@
 // registered) and re-renders — tap → invoke → persist → re-render.
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -25,6 +26,7 @@ import {
   setWidgetStorage,
   type ActionDescriptor,
 } from '@appsent-co/react-native-widget';
+import { publishWidgetPreviews } from '@appsent-co/react-native-widget/app';
 
 import { WidgetPreview, type WidgetInteraction } from './WidgetPreview';
 import { SampleWidget } from './widget/SampleWidget';
@@ -48,6 +50,19 @@ export default function App() {
   // Seed the in-memory WidgetStorage so the Sample widget's render reads the
   // current count. Deterministic from state; runs before the child previews.
   setWidgetStorage('count', count);
+
+  // Push a real default-props preview into the Android widget picker, once on
+  // mount (Android 15 / API 35+ via setWidgetPreview; a clean no-op below and on
+  // iOS, which renders its gallery preview live). Android-only: the iOS native
+  // module has no such method yet.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    try {
+      publishWidgetPreviews();
+    } catch {
+      // Native module not linked (e.g. Expo Go) — preview push is best-effort.
+    }
+  }, []);
 
   // Run the weather widget's loader once on mount — the same fetch the headless
   // host runs in the background — then feed the result in as the `data` prop.

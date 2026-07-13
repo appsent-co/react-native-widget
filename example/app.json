@@ -27,20 +27,23 @@
           "widgets": [
             {
               "name": "sample",
-              "props": { "greeting": "Hello from React 👋" },
+              "props": { "greeting": "Hello from app.json 👋" },
               "displayName": "RN Widget",
-              "description": "A React-rendered home-screen widget (Hermes + Yoga + SwiftUI)."
+              "description": "A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).",
+              "androidPreviewImage": "./widget-previews/sample.png"
             },
             {
               "name": "logo",
               "displayName": "RN Logo",
-              "description": "Imported PNG (data-URI inlined at bundle time)."
+              "description": "Imported PNG (data-URI inlined at bundle time).",
+              "androidPreviewImage": "./widget-previews/logo.png"
             },
             {
               "name": "weather",
               "dataDriven": true,
               "displayName": "RN Weather",
-              "description": "Live weather (React + fetch)."
+              "description": "Live weather (React + fetch).",
+              "androidPreviewImage": "./widget-previews/weather.png"
             }
           ]
         }

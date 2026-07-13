@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 // Named exports off the COMPILED plugin (tsc → plugin/build/, CommonJS).
-const { normalizeOpts, resolveIosWidgets, renderIosWidgetBundle } = require('../plugin/build/withWidget.js');
+const { normalizeOpts, resolveIosWidgets, renderIosWidgetBundle, kotlinString, xmlEscape } = require('../plugin/build/withWidget.js');
 
 const config = {
   ios: { bundleIdentifier: 'com.appsent.widgetexample' },
@@ -57,6 +57,39 @@ check('Android: name + dataDriven threaded', () => {
   assert.equal(opts.androidWidgets[1].name, 'logo');
   assert.equal(opts.androidWidgets[2].dataDriven, true);
   assert.equal(opts.androidWidgets[0].dataDriven, false);
+});
+check('Android: propsJSON resolved from spec.props (mirrors iOS)', () => {
+  assert.equal(opts.androidWidgets[0].propsJSON, '{"greeting":"Hi"}');
+  assert.equal(opts.androidWidgets[1].propsJSON, '{}', 'no props → "{}"');
+  assert.equal(opts.androidWidgets[2].propsJSON, '{}', 'data-driven still resolves "{}"');
+});
+
+// ── 1b. Kotlin string-literal escaping for embedded JSON (Android rootProps) ──
+// Unlike Swift, Kotlin interpolates `$` inside plain "..." literals, so the
+// escaper MUST escape `$` (else JSON props break compilation or mangle values).
+check('kotlinString: returns a quoted literal; emoji pass through, quotes escaped', () => {
+  const json = JSON.stringify({ greeting: 'Hello from app.json 👋' });
+  // Whole result is a double-quoted Kotlin literal.
+  assert.equal(kotlinString(json), '"{\\"greeting\\":\\"Hello from app.json 👋\\"}"');
+});
+check('kotlinString: `$` is escaped as \\$ (no Kotlin interpolation)', () => {
+  const json = JSON.stringify({ a: '$x ${y}' });
+  const lit = kotlinString(json);
+  assert.ok(lit.includes('\\$x'), 'a bare $ must become \\$');
+  assert.ok(lit.includes('\\${y}'), 'a ${...} must be escaped so Kotlin does not interpolate');
+  assert.ok(!/[^\\]\$\{/.test(lit), 'no unescaped ${ may remain');
+});
+check('kotlinString: backslash + control chars escaped', () => {
+  assert.equal(kotlinString('a\\b'), '"a\\\\b"');
+  assert.equal(kotlinString(''), '"\\u0001\\u0007"');
+  assert.equal(kotlinString('tab\tnl\n'), '"tab\\tnl\\n"');
+});
+// A free-form displayName/description with markup-special chars must not break
+// strings.xml (a bare & or < fails aapt).
+check('xmlEscape: &/<>/quotes escaped for strings.xml', () => {
+  assert.equal(xmlEscape('News & Weather'), 'News &amp; Weather');
+  assert.equal(xmlEscape('a < b > c'), 'a &lt; b &gt; c');
+  assert.equal(xmlEscape(`"q" 'a'`), '&quot;q&quot; &apos;a&apos;');
 });
 check('iOS: kinds derived from names', () => {
   assert.deepEqual(

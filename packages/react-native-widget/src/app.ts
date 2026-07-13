@@ -16,6 +16,7 @@ export {
   mergeWidgetState,
   getWidgetState,
   reloadWidget,
+  publishWidgetPreviews,
   stageDevBundle,
   stageDevBundleBytecode,
   isWidgetCenterAvailable,

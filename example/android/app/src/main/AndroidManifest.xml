@@ -27,13 +27,19 @@
         <data android:scheme="widgetexample"/>
       </intent-filter>
     </activity>
-    <receiver android:name="com.appsent.widgetexample.RnwWidgetProvider" android:exported="true">
+    <receiver android:name="com.appsent.widgetexample.RnwSampleWidgetProvider" android:exported="true" android:label="@string/rnw_sample_widget_provider_info_label">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
       </intent-filter>
-      <meta-data android:name="android.appwidget.provider" android:resource="@xml/rnw_widget_provider_info"/>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/rnw_sample_widget_provider_info"/>
     </receiver>
-    <receiver android:name="com.appsent.widgetexample.RnwWeatherWidgetProvider" android:exported="true">
+    <receiver android:name="com.appsent.widgetexample.RnwLogoWidgetProvider" android:exported="true" android:label="@string/rnw_logo_widget_provider_info_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/rnw_logo_widget_provider_info"/>
+    </receiver>
+    <receiver android:name="com.appsent.widgetexample.RnwWeatherWidgetProvider" android:exported="true" android:label="@string/rnw_weather_widget_provider_info_label">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
       </intent-filter>
