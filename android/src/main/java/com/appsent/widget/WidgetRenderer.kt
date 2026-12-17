@@ -2,11 +2,20 @@ package com.appsent.widget
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.SystemClock
+import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.AlignmentSpan
+import android.text.style.LineHeightSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.util.Base64
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -18,32 +27,28 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlin.math.ceil
 
 /**
  * Translates a serialized widget tree into a [RemoteViews] hierarchy, the only
  * thing the launcher can render.
  *
- * Layout is driven by the JS-side Yoga pass: every node carries a computed
- * [Frame] (dp, relative to its parent). Each container is a FrameLayout, each
- * `Text` a TextView, and every node is placed at its frame via left/top margins
- * + width/height (API 31+ setters). Yoga already folded
- * padding/margin/justify/align/gap into the frames, so the adapter applies only
- * position, size, and visual styles.
+ * Layout is driven by the Yoga pass (with native `StaticLayout` measurement via
+ * `YGNodeSetMeasureFunc`): every node carries a computed [Frame] (dp, relative
+ * to its parent). Both containers AND `Text` nodes have their Yoga width/height
+ * stamped onto RemoteViews so wrapping, `textAlign`, `numberOfLines`, and
+ * ellipsis match layout accurately. (`Timer` stays wrap_content so self-ticking
+ * digits never clip.)
  *
- * A `Button` with an `action` prop and a `Link` with a `url` get a
- * `setOnClickPendingIntent`. Wiring requires an [ActionContext] (which widget +
- * which provider); without it the views are built but inert.
+ * Button PendingIntents target the non-exported [WidgetActionReceiver] so
+ * third-party apps cannot forge `com.appsent.widget.ACTION` broadcasts.
  */
 class WidgetRenderer(private val context: Context) {
     private val pkg = context.packageName
 
     fun render(nodes: List<WidgetNode>, action: ActionContext? = null): RemoteViews {
         val root = RemoteViews(pkg, R.layout.rnw_root)
-        // Fill the whole cell with the top-level widget's background color so any
-        // area the content doesn't cover (the root node sizes to its content via
-        // Yoga, which can be shorter than the cell) shows the widget color instead
-        // of the launcher wallpaper behind it. iOS parity: WidgetTreeView applies
-        // the same `.background(rootBackground)` to the cell.
         rootBackgroundColor(nodes)?.let {
             root.setInt(R.id.rnw_root, "setBackgroundColor", it)
         }
@@ -55,10 +60,6 @@ class WidgetRenderer(private val context: Context) {
         return root
     }
 
-    /** The background color of the top-level widget container — used to fill the
-     *  whole widget cell so it never shows the launcher wallpaper where the
-     *  content stops short. Mirrors iOS `WidgetTreeView.rootBackground`: the first
-     *  top-level element node that declares a `backgroundColor`. */
     private fun rootBackgroundColor(nodes: List<WidgetNode>): Int? {
         for (node in nodes) {
             if (node is ElementNode) {
@@ -69,37 +70,24 @@ class WidgetRenderer(private val context: Context) {
     }
 
     private fun buildNode(node: WidgetNode, action: ActionContext?): RemoteViews = when (node) {
-        is TextNode -> buildText(node.text, null)
+        is TextNode -> buildText(node.text, null, null)
         is ElementNode -> when (node.type) {
-            "Text" -> buildText(collectText(node), Style.of(node.props))
+            "Text" -> buildText(collectText(node), Style.of(node.props), node.props)
             "Timer" -> buildTimer(node)
             "Image" -> buildImage(node)
             else -> buildBox(node, action) // View, Button, Link, unknown
         }
     }
 
-    /**
-     * Self-ticking clock leaf -> a [android.widget.Chronometer]. The launcher
-     * ticks it every second on its own — no app/Hermes involvement, no widget
-     * update, no refresh budget.
-     *
-     * The Chronometer counts relative to a `base` expressed in
-     * [SystemClock.elapsedRealtime] units, so we convert the wall-clock epoch
-     * endpoints into that domain:
-     *   - `to`   (countdown target): base in the future by (to - now) ms, plus
-     *     setChronometerCountDown(true) -> shows the time remaining, ticking to 0.
-     *   - `from` (count-up origin): base in the past by (now - from) ms -> shows
-     *     the elapsed time, ticking up.
-     * setChronometer(base, format, started=true) starts it without the app
-     * holding a reference (RemoteViews can't call start()).
-     */
     private fun buildTimer(node: ElementNode): RemoteViews {
         val rv = RemoteViews(pkg, R.layout.rnw_timer)
         val style = Style.of(node.props)
         style.color("color")?.let { rv.setTextColor(R.id.rnw_timer, it) }
-        style.num("fontSize")?.let {
-            rv.setTextViewTextSize(R.id.rnw_timer, TypedValue.COMPLEX_UNIT_SP, it)
-        }
+        rv.setTextViewTextSize(
+            R.id.rnw_timer,
+            TypedValue.COMPLEX_UNIT_SP,
+            style.num("fontSize") ?: DEFAULT_FONT_SIZE_SP,
+        )
 
         val nowEpoch = System.currentTimeMillis()
         val nowElapsed = SystemClock.elapsedRealtime()
@@ -108,37 +96,29 @@ class WidgetRenderer(private val context: Context) {
 
         when {
             to != null -> {
-                // Future base, counting down -> remaining time.
                 rv.setChronometer(R.id.rnw_timer, nowElapsed + (to - nowEpoch), null, true)
                 rv.setChronometerCountDown(R.id.rnw_timer, true)
             }
             from != null -> {
-                // Past base, counting up -> elapsed time.
                 rv.setChronometer(R.id.rnw_timer, nowElapsed - (nowEpoch - from), null, true)
                 rv.setChronometerCountDown(R.id.rnw_timer, false)
             }
             else -> {
-                // No endpoint -> a stopped chronometer at "now".
                 rv.setChronometer(R.id.rnw_timer, nowElapsed, null, false)
             }
         }
         return rv
     }
 
-    /** Read a numeric epoch-ms prop (`to`/`from`) off a Timer node. */
     private fun epochMs(node: ElementNode, key: String): Long? =
         (node.props[key] as? JsonPrimitive)?.doubleOrNull?.toLong()
 
-    /** Every container is a FrameLayout; children are placed by their frames.
-     *  Button/Link additionally get a click PendingIntent. */
     private fun buildBox(node: ElementNode, action: ActionContext?): RemoteViews {
         val rv = RemoteViews(pkg, R.layout.rnw_box)
         val style = Style.of(node.props)
         style.color("backgroundColor")?.let {
             rv.setInt(R.id.rnw_container, "setBackgroundColor", it)
         }
-        // Clip the box to a rounded outline. The radius is dp, matching the JS
-        // Yoga units.
         style.borderRadius()?.let { radius ->
             rv.setViewOutlinePreferredRadius(
                 R.id.rnw_container,
@@ -155,46 +135,129 @@ class WidgetRenderer(private val context: Context) {
         return rv
     }
 
-    private fun buildText(content: String, style: Style?): RemoteViews {
-        val rv = RemoteViews(pkg, R.layout.rnw_text)
-        rv.setTextViewText(R.id.rnw_text, content)
-        if (style != null) {
-            style.color("color")?.let { rv.setTextColor(R.id.rnw_text, it) }
-            style.num("fontSize")?.let {
-                rv.setTextViewTextSize(R.id.rnw_text, TypedValue.COMPLEX_UNIT_SP, it)
-            }
+    /**
+     * Build a styled TextView RemoteViews supporting `color`, `fontSize` (SP,
+     * honoring Android `fontScale`), `fontWeight`, `textAlign`, `lineHeight`,
+     * `numberOfLines`, and `ellipsizeMode`.
+     *
+     * Uses ParcelableSpans (`StyleSpan`, `TypefaceSpan(family)`,
+     * `AlignmentSpan.Standard`, `LineHeightSpan.Standard`) so every styling
+     * attribute survives RemoteViews binder IPC on API 31+ without calling
+     * non-remotable `TextView` methods.
+     */
+    private fun buildText(
+        content: String,
+        style: Style?,
+        props: JsonObject?,
+    ): RemoteViews {
+        val ellipsizeMode = (props?.get("ellipsizeMode") as? JsonPrimitive)?.contentOrNull?.lowercase()
+        val numberOfLines = (props?.get("numberOfLines") as? JsonPrimitive)?.intOrNull
+            ?: (props?.get("numberOfLines") as? JsonPrimitive)?.doubleOrNull?.toInt()
+        val rv = RemoteViews(pkg, textLayoutFor(ellipsizeMode, numberOfLines))
+
+        val styledText: CharSequence = buildStyledCharSequence(content, style)
+        rv.setTextViewText(R.id.rnw_text, styledText)
+
+        style?.color("color")?.let { rv.setTextColor(R.id.rnw_text, it) }
+        // Always stamp fontSize (defaulting to 14sp) so launcher theme defaults
+        // (often 15-16sp) never clip text measured at 14sp by RnwTextMeasurer.
+        rv.setTextViewTextSize(
+            R.id.rnw_text,
+            TypedValue.COMPLEX_UNIT_SP,
+            style?.num("fontSize") ?: DEFAULT_FONT_SIZE_SP,
+        )
+
+        if (numberOfLines != null && numberOfLines > 0) {
+            rv.setInt(R.id.rnw_text, "setMaxLines", numberOfLines)
         }
         return rv
     }
 
-    /**
-     * Image leaf -> an [android.widget.ImageView]. Unlike Text/Timer, an Image
-     * is a *measured leaf with an explicit frame*: applyFrame stamps the Yoga
-     * width/height onto it (display size = source.width/scale x source.height/scale,
-     * or style.width/height), and the bitmap is drawn under the scaleType baked
-     * into the chosen layout variant.
-     *
-     * ScaleType is an enum and NOT remotable, so resizeMode can't be set at
-     * runtime via RemoteViews — instead we pick the layout whose ImageView
-     * already declares the matching android:scaleType (cover->centerCrop,
-     * contain->fitCenter, stretch->fitXY, center->center; default 'cover').
-     *
-     * Source decoding: props.source is the locked object form
-     * `{ uri, width?, height?, scale? }`. Only data URIs
-     * ("data:image/...;base64,...") are supported here — we slice off the part
-     * after ";base64,", Base64-decode it, and BitmapFactory.decodeByteArray it.
-     * Remote/file/content URIs (http/file/content) are OUT OF SCOPE for now and
-     * no-op gracefully (an inert, image-less view) — a future addition.
-     *
-     * Every failure path (missing/empty/non-data uri, bad base64, undecodable
-     * bytes) leaves an inert ImageView rather than crashing, exactly like an
-     * empty box.
-     */
+    private fun textLayoutFor(ellipsizeMode: String?, numberOfLines: Int?): Int = when (ellipsizeMode) {
+        "head" -> if (numberOfLines == 1) R.layout.rnw_text_start_single else R.layout.rnw_text_start
+        "middle" -> if (numberOfLines == 1) R.layout.rnw_text_middle_single else R.layout.rnw_text_middle
+        "clip" -> R.layout.rnw_text_clip
+        else -> R.layout.rnw_text // "tail" + default -> android:ellipsize="end"
+    }
+
+    private fun buildStyledCharSequence(content: String, style: Style?): CharSequence {
+        if (style == null || content.isEmpty()) return content
+        val weight = style.fontWeight()
+        val align = style.textAlign()
+        val lineHeight = style.lineHeight()
+        if (weight == null && align == null && lineHeight == null) return content
+
+        val spannable = SpannableString(content)
+        val len = spannable.length
+
+        // Weight span (ParcelableSpans only so IPC to launcher preserves them).
+        weightSpanFor(weight)?.let { span ->
+            spannable.setSpan(span, 0, len, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+
+        // Alignment span (honored within the Yoga-stamped TextView width).
+        alignmentFor(align)?.let { layoutAlign ->
+            spannable.setSpan(
+                AlignmentSpan.Standard(layoutAlign),
+                0,
+                len,
+                Spanned.SPAN_INCLUSIVE_EXCLUSIVE,
+            )
+        }
+
+        // Line height span (scaled by sp -> px to match fontScale & StaticLayout).
+        if (lineHeight != null && lineHeight > 0f) {
+            val px = ceil(
+                TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_SP,
+                    lineHeight,
+                    context.resources.displayMetrics,
+                ).toDouble(),
+            ).toInt()
+            if (px > 0) {
+                spannable.setSpan(
+                    LineHeightSpan.Standard(px),
+                    0,
+                    len,
+                    Spanned.SPAN_INCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+        return spannable
+    }
+
+    private fun weightSpanFor(weight: String?): Any? = when (weight) {
+        null, "normal", "regular", "400" -> null
+        "100", "ultralight", "200", "thin" -> TypefaceSpan("sans-serif-thin")
+        "300", "light" -> TypefaceSpan("sans-serif-light")
+        "500", "medium" -> TypefaceSpan("sans-serif-medium")
+        "600", "semibold", "700", "bold" -> StyleSpan(Typeface.BOLD)
+        "800", "heavy", "900", "black" -> TypefaceSpan("sans-serif-black")
+        else -> {
+            val n = weight.toIntOrNull()
+            when {
+                n == null -> null
+                n >= 800 -> TypefaceSpan("sans-serif-black")
+                n >= 600 -> StyleSpan(Typeface.BOLD)
+                n >= 500 -> TypefaceSpan("sans-serif-medium")
+                n <= 200 -> TypefaceSpan("sans-serif-thin")
+                n <= 300 -> TypefaceSpan("sans-serif-light")
+                else -> null
+            }
+        }
+    }
+
+    private fun alignmentFor(align: String?): Layout.Alignment? = when (align) {
+        "center" -> Layout.Alignment.ALIGN_CENTER
+        "right" -> Layout.Alignment.ALIGN_OPPOSITE
+        "left" -> Layout.Alignment.ALIGN_NORMAL
+        else -> null
+    }
+
     private fun buildImage(node: ElementNode): RemoteViews {
         val resizeMode = (node.props["resizeMode"] as? JsonPrimitive)?.contentOrNull
         val rv = RemoteViews(pkg, imageLayoutFor(resizeMode))
 
-        // Round the image corners to match buildBox: outline-clip the image id.
         Style.of(node.props).borderRadius()?.let { radius ->
             rv.setViewOutlinePreferredRadius(
                 R.id.rnw_image,
@@ -209,24 +272,17 @@ class WidgetRenderer(private val context: Context) {
         return rv
     }
 
-    /** Map resizeMode -> the layout variant whose ImageView carries the matching
-     *  android:scaleType. Unknown/missing -> 'cover' (RN default). */
     private fun imageLayoutFor(resizeMode: String?): Int = when (resizeMode) {
         "contain" -> R.layout.rnw_image_contain
         "stretch" -> R.layout.rnw_image_stretch
         "center" -> R.layout.rnw_image_center
-        else -> R.layout.rnw_image // "cover" + default + unknown
+        else -> R.layout.rnw_image
     }
 
-    /**
-     * Decode the data-URI bitmap off an Image node, or null when the source is
-     * absent, not a data URI, or undecodable. Remote/file URIs are skipped here
-     * (future addition).
-     */
     private fun decodeImageBitmap(node: ElementNode): android.graphics.Bitmap? {
         val source = node.props["source"] as? JsonObject ?: return null
         val uri = (source["uri"] as? JsonPrimitive)?.contentOrNull ?: return null
-        if (!uri.startsWith("data:")) return null // http/file/content: future addition
+        if (!uri.startsWith("data:")) return null
 
         val marker = ";base64,"
         val idx = uri.indexOf(marker)
@@ -236,9 +292,9 @@ class WidgetRenderer(private val context: Context) {
 
         return try {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size) // null if not an image
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: IllegalArgumentException) {
-            null // malformed base64
+            null
         }
     }
 
@@ -261,8 +317,8 @@ class WidgetRenderer(private val context: Context) {
         }
     }
 
-    /** Broadcast PendingIntent → the widget's provider → one-shot Hermes runs
-     *  the action. Unique `data` Uri so each node's intent is distinct. */
+    /** Broadcast PendingIntent -> non-exported [WidgetActionReceiver] ->
+     *  serialized executor -> Hermes action -> diff-merged storage -> rerender. */
     private fun broadcastIntent(
         name: String,
         params: String,
@@ -270,10 +326,11 @@ class WidgetRenderer(private val context: Context) {
         action: ActionContext,
     ): PendingIntent {
         val intent = Intent(WidgetActions.ACTION).apply {
-            component = action.provider
+            component = ComponentName(context, WidgetActionReceiver::class.java)
             putExtra(WidgetActions.EXTRA_NAME, name)
             putExtra(WidgetActions.EXTRA_PARAMS, params)
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, action.appWidgetId)
+            putExtra(WidgetActions.EXTRA_PROVIDER, action.provider.flattenToString())
             data = Uri.parse("rnw://w/${action.appWidgetId}/a/$tag")
         }
         return PendingIntent.getBroadcast(
@@ -294,7 +351,6 @@ class WidgetRenderer(private val context: Context) {
         )
     }
 
-    /** Pull `{name, params}` out of a Button's serialized `action` prop. */
     private fun actionDescriptor(node: ElementNode): Pair<String, String>? {
         val action = node.props["action"] as? JsonObject ?: return null
         val name = (action["name"] as? JsonPrimitive)?.contentOrNull ?: return null
@@ -309,10 +365,10 @@ class WidgetRenderer(private val context: Context) {
 
     /**
      * Place [node] at its Yoga frame within the parent FrameLayout: left/top via
-     * margins, plus an explicit size for containers. Text leaves keep
-     * wrap_content (their frame only fed sibling layout).
-     *
-     * RemoteViews.MARGIN_* ints are marked obsolete but function on API 31+.
+     * margins, plus explicit width/height for containers, Images, AND Text
+     * leaves (measured natively via StaticLayout so wrapping, textAlign, and
+     * ellipsize operate inside the exact Yoga box). Only [Timer] keeps
+     * wrap_content so self-ticking digits never clip.
      */
     @Suppress("DEPRECATION")
     private fun applyFrame(rv: RemoteViews, node: WidgetNode) {
@@ -320,18 +376,14 @@ class WidgetRenderer(private val context: Context) {
         val viewId = rootViewIdOf(node)
         rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_LEFT, frame.left, TypedValue.COMPLEX_UNIT_DIP)
         rv.setViewLayoutMargin(viewId, RemoteViews.MARGIN_TOP, frame.top, TypedValue.COMPLEX_UNIT_DIP)
-        if (!isTextLeaf(node)) {
+        if (!isTimer(node)) {
             rv.setViewLayoutWidth(viewId, frame.width, TypedValue.COMPLEX_UNIT_DIP)
             rv.setViewLayoutHeight(viewId, frame.height, TypedValue.COMPLEX_UNIT_DIP)
         }
     }
 
-    /** A measured leaf: Text (or bare text) and Timer. Like Text, a Timer keeps
-     *  wrap_content (its frame only fed sibling layout) so its self-ticking
-     *  digits are never clipped by a rough estimate. */
     private fun isTextLeaf(node: WidgetNode): Boolean =
-        node is TextNode ||
-            (node is ElementNode && (node.type == "Text" || node.type == "Timer"))
+        node is TextNode || (node is ElementNode && node.type == "Text")
 
     private fun isTimer(node: WidgetNode): Boolean =
         node is ElementNode && node.type == "Timer"
@@ -339,9 +391,6 @@ class WidgetRenderer(private val context: Context) {
     private fun isImage(node: WidgetNode): Boolean =
         node is ElementNode && node.type == "Image"
 
-    /** The id of a node's outermost view (where layout params live). Image is a
-     *  measured leaf but NOT a text leaf — applyFrame stamps its explicit Yoga
-     *  width/height onto R.id.rnw_image (it must not stay wrap_content). */
     private fun rootViewIdOf(node: WidgetNode): Int = when {
         isTimer(node) -> R.id.rnw_timer
         isImage(node) -> R.id.rnw_image
@@ -353,8 +402,12 @@ class WidgetRenderer(private val context: Context) {
         node.children.forEach { child ->
             when (child) {
                 is TextNode -> append(child.text)
-                is ElementNode -> append(collectText(child)) // nested <Text>
+                is ElementNode -> append(collectText(child))
             }
         }
+    }
+
+    private companion object {
+        const val DEFAULT_FONT_SIZE_SP = 14f
     }
 }

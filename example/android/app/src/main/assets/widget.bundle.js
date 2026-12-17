@@ -63,9 +63,9 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     });
   };
 
-  // node_modules/.pnpm/react@19.1.0/node_modules/react/cjs/react.production.js
+  // node_modules/.pnpm/react@19.2.0/node_modules/react/cjs/react.production.js
   var require_react_production = __commonJS({
-    "node_modules/.pnpm/react@19.1.0/node_modules/react/cjs/react.production.js"(exports) {
+    "node_modules/.pnpm/react@19.2.0/node_modules/react/cjs/react.production.js"(exports) {
       "use strict";
       var REACT_ELEMENT_TYPE = Symbol.for("react.transitional.element");
       var REACT_PORTAL_TYPE = Symbol.for("react.portal");
@@ -78,6 +78,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       var REACT_SUSPENSE_TYPE = Symbol.for("react.suspense");
       var REACT_MEMO_TYPE = Symbol.for("react.memo");
       var REACT_LAZY_TYPE = Symbol.for("react.lazy");
+      var REACT_ACTIVITY_TYPE = Symbol.for("react.activity");
       var MAYBE_ITERATOR_SYMBOL = Symbol.iterator;
       function getIteratorFn(maybeIterable) {
         if (null === maybeIterable || "object" !== typeof maybeIterable) return null;
@@ -128,27 +129,22 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       assign(pureComponentPrototype, Component.prototype);
       pureComponentPrototype.isPureReactComponent = true;
       var isArrayImpl = Array.isArray;
-      var ReactSharedInternals = { H: null, A: null, T: null, S: null, V: null };
+      function noop() {
+      }
+      var ReactSharedInternals = { H: null, A: null, T: null, S: null };
       var hasOwnProperty = Object.prototype.hasOwnProperty;
-      function ReactElement(type, key, self, source, owner, props) {
-        self = props.ref;
+      function ReactElement(type, key, props) {
+        var refProp = props.ref;
         return {
           $$typeof: REACT_ELEMENT_TYPE,
           type,
           key,
-          ref: void 0 !== self ? self : null,
+          ref: void 0 !== refProp ? refProp : null,
           props
         };
       }
       function cloneAndReplaceKey(oldElement, newKey) {
-        return ReactElement(
-          oldElement.type,
-          newKey,
-          void 0,
-          void 0,
-          void 0,
-          oldElement.props
-        );
+        return ReactElement(oldElement.type, newKey, oldElement.props);
       }
       function isValidElement(object) {
         return "object" === typeof object && null !== object && object.$$typeof === REACT_ELEMENT_TYPE;
@@ -163,8 +159,6 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       function getElementKey(element, index) {
         return "object" === typeof element && null !== element && null != element.key ? escape("" + element.key) : index.toString(36);
       }
-      function noop$1() {
-      }
       function resolveThenable(thenable) {
         switch (thenable.status) {
           case "fulfilled":
@@ -172,7 +166,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
           case "rejected":
             throw thenable.reason;
           default:
-            switch ("string" === typeof thenable.status ? thenable.then(noop$1, noop$1) : (thenable.status = "pending", thenable.then(
+            switch ("string" === typeof thenable.status ? thenable.then(noop, noop) : (thenable.status = "pending", thenable.then(
               function(fulfilledValue) {
                 "pending" === thenable.status && (thenable.status = "fulfilled", thenable.value = fulfilledValue);
               },
@@ -304,9 +298,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
         }
         console.error(error);
       };
-      function noop() {
-      }
-      exports.Children = {
+      var Children = {
         map: mapChildren,
         forEach: function(children, forEachFunc, forEachContext) {
           mapChildren(
@@ -337,6 +329,8 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
           return children;
         }
       };
+      exports.Activity = REACT_ACTIVITY_TYPE;
+      exports.Children = Children;
       exports.Component = Component;
       exports.Fragment = REACT_FRAGMENT_TYPE;
       exports.Profiler = REACT_PROFILER_TYPE;
@@ -355,14 +349,17 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
           return fn.apply(null, arguments);
         };
       };
+      exports.cacheSignal = function() {
+        return null;
+      };
       exports.cloneElement = function(element, config, children) {
         if (null === element || void 0 === element)
           throw Error(
             "The argument must be a React element, but you passed " + element + "."
           );
-        var props = assign({}, element.props), key = element.key, owner = void 0;
+        var props = assign({}, element.props), key = element.key;
         if (null != config)
-          for (propName in void 0 !== config.ref && (owner = void 0), void 0 !== config.key && (key = "" + config.key), config)
+          for (propName in void 0 !== config.key && (key = "" + config.key), config)
             !hasOwnProperty.call(config, propName) || "key" === propName || "__self" === propName || "__source" === propName || "ref" === propName && void 0 === config.ref || (props[propName] = config[propName]);
         var propName = arguments.length - 2;
         if (1 === propName) props.children = children;
@@ -371,7 +368,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
             childArray[i] = arguments[i + 2];
           props.children = childArray;
         }
-        return ReactElement(element.type, key, void 0, void 0, owner, props);
+        return ReactElement(element.type, key, props);
       };
       exports.createContext = function(defaultValue) {
         defaultValue = {
@@ -404,7 +401,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
         if (type && type.defaultProps)
           for (propName in childrenLength = type.defaultProps, childrenLength)
             void 0 === props[propName] && (props[propName] = childrenLength[propName]);
-        return ReactElement(type, key, void 0, void 0, null, props);
+        return ReactElement(type, key, props);
       };
       exports.createRef = function() {
         return { current: null };
@@ -437,7 +434,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
         } catch (error) {
           reportGlobalError(error);
         } finally {
-          ReactSharedInternals.T = prevTransition;
+          null !== prevTransition && null !== currentTransition.types && (prevTransition.types = currentTransition.types), ReactSharedInternals.T = prevTransition;
         }
       };
       exports.unstable_useCacheRefresh = function() {
@@ -460,13 +457,11 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       exports.useDeferredValue = function(value, initialValue) {
         return ReactSharedInternals.H.useDeferredValue(value, initialValue);
       };
-      exports.useEffect = function(create, createDeps, update) {
-        var dispatcher = ReactSharedInternals.H;
-        if ("function" === typeof update)
-          throw Error(
-            "useEffect CRUD overload is not enabled in this build of React."
-          );
-        return dispatcher.useEffect(create, createDeps);
+      exports.useEffect = function(create, deps) {
+        return ReactSharedInternals.H.useEffect(create, deps);
+      };
+      exports.useEffectEvent = function(callback) {
+        return ReactSharedInternals.H.useEffectEvent(callback);
       };
       exports.useId = function() {
         return ReactSharedInternals.H.useId();
@@ -505,13 +500,13 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       exports.useTransition = function() {
         return ReactSharedInternals.H.useTransition();
       };
-      exports.version = "19.1.0";
+      exports.version = "19.2.0";
     }
   });
 
-  // node_modules/.pnpm/react@19.1.0/node_modules/react/index.js
+  // node_modules/.pnpm/react@19.2.0/node_modules/react/index.js
   var require_react = __commonJS({
-    "node_modules/.pnpm/react@19.1.0/node_modules/react/index.js"(exports, module) {
+    "node_modules/.pnpm/react@19.2.0/node_modules/react/index.js"(exports, module) {
       "use strict";
       if (true) {
         module.exports = require_react_production();
@@ -806,9 +801,9 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     }
   });
 
-  // node_modules/.pnpm/react-reconciler@0.32.0_react@19.1.0/node_modules/react-reconciler/cjs/react-reconciler.production.js
+  // node_modules/.pnpm/react-reconciler@0.32.0_react@19.2.0/node_modules/react-reconciler/cjs/react-reconciler.production.js
   var require_react_reconciler_production = __commonJS({
-    "node_modules/.pnpm/react-reconciler@0.32.0_react@19.1.0/node_modules/react-reconciler/cjs/react-reconciler.production.js"(exports, module) {
+    "node_modules/.pnpm/react-reconciler@0.32.0_react@19.2.0/node_modules/react-reconciler/cjs/react-reconciler.production.js"(exports, module) {
       "use strict";
       module.exports = function($$$config) {
         function createFiber(tag, pendingProps, key, mode) {
@@ -8640,9 +8635,9 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     }
   });
 
-  // node_modules/.pnpm/react-reconciler@0.32.0_react@19.1.0/node_modules/react-reconciler/index.js
+  // node_modules/.pnpm/react-reconciler@0.32.0_react@19.2.0/node_modules/react-reconciler/index.js
   var require_react_reconciler = __commonJS({
-    "node_modules/.pnpm/react-reconciler@0.32.0_react@19.1.0/node_modules/react-reconciler/index.js"(exports, module) {
+    "node_modules/.pnpm/react-reconciler@0.32.0_react@19.2.0/node_modules/react-reconciler/index.js"(exports, module) {
       "use strict";
       if (true) {
         module.exports = require_react_reconciler_production();
@@ -8910,6 +8905,9 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     handlers.set(name, handler);
     return (params = {}) => ({ name, params });
   }
+  function isThenable(value) {
+    return value !== null && (typeof value === "object" || typeof value === "function") && typeof value.then === "function";
+  }
   function invokeAction(name, paramsJson, storageJson) {
     loadStorageSnapshot(storageJson);
     const handler = handlers.get(name);
@@ -8921,17 +8919,53 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       return JSON.stringify({ ok: false, error: `no action "${name}"` });
     }
     const params = parseObject(paramsJson, "action params");
-    try {
-      const result = handler(params);
+    const finishOk = (result) => {
       const state2 = dumpStorageIfDirty();
       const env = { ok: true, result: result === void 0 ? null : result };
       if (state2 !== null) env.state = state2;
       return JSON.stringify(env);
-    } catch (e) {
+    };
+    const finishErr = (prefix, e) => {
       const msg = e instanceof Error ? e.message : String(e);
-      console.error(`[react-native-widget] action "${name}" threw: ${msg}`);
+      console.error(`[react-native-widget] action "${name}" ${prefix}: ${msg}`);
       return JSON.stringify({ ok: false, error: msg });
+    };
+    try {
+      const result = handler(params);
+      if (isThenable(result)) {
+        return Promise.resolve(result).then(
+          (resolved) => finishOk(resolved),
+          (err) => finishErr("rejected", err)
+        );
+      }
+      return finishOk(result);
+    } catch (e) {
+      return finishErr("threw", e);
     }
+  }
+
+  // packages/authoring/registry/renderContext.ts
+  var DEFAULT_CONTEXT = {
+    colorScheme: "light",
+    fontScale: 1,
+    widget: "default"
+  };
+  var currentContext = __spreadValues({}, DEFAULT_CONTEXT);
+  function normalizeColorScheme(raw) {
+    return raw === "dark" ? "dark" : "light";
+  }
+  function normalizeFontScale(raw) {
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 1;
+  }
+  function loadRenderContext(opts) {
+    currentContext = {
+      colorScheme: normalizeColorScheme(opts.colorScheme),
+      fontScale: normalizeFontScale(opts.fontScale),
+      width: typeof opts.width === "number" && Number.isFinite(opts.width) ? opts.width : void 0,
+      height: typeof opts.height === "number" && Number.isFinite(opts.height) ? opts.height : void 0,
+      widget: opts.widget
+    };
+    return currentContext;
   }
 
   // packages/authoring/registry/loader.ts
@@ -8960,7 +8994,9 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       width: typeof raw.width === "number" ? raw.width : void 0,
       height: typeof raw.height === "number" ? raw.height : void 0,
       widget: typeof raw.widget === "string" ? raw.widget : "",
-      config: raw.config && typeof raw.config === "object" ? raw.config : void 0
+      config: raw.config && typeof raw.config === "object" ? raw.config : void 0,
+      colorScheme: raw.colorScheme === "light" || raw.colorScheme === "dark" ? normalizeColorScheme(raw.colorScheme) : void 0,
+      fontScale: typeof raw.fontScale === "number" && Number.isFinite(raw.fontScale) && raw.fontScale > 0 ? normalizeFontScale(raw.fontScale) : void 0
     };
     const fail = (prefix, e) => {
       const msg = e instanceof Error ? e.message : String(e);
@@ -9181,6 +9217,21 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     const fs = styleOf(node).fontSize;
     return typeof fs === "number" && Number.isFinite(fs) ? fs : DEFAULT_FONT_SIZE;
   }
+  function fontWeightOf(node) {
+    const fw = styleOf(node).fontWeight;
+    if (typeof fw === "string" && fw.length > 0) return fw;
+    if (typeof fw === "number" && Number.isFinite(fw)) return String(fw);
+    return void 0;
+  }
+  function lineHeightOf(node) {
+    const lh = styleOf(node).lineHeight;
+    return typeof lh === "number" && Number.isFinite(lh) && lh > 0 ? lh : void 0;
+  }
+  function numberOfLinesOf(node) {
+    if (node.kind !== "element") return void 0;
+    const n = node.props.numberOfLines;
+    return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : void 0;
+  }
   function isImageLeaf(node) {
     return node.kind === "element" && node.type === "Image";
   }
@@ -9193,7 +9244,7 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     return { width: dim(s.width), height: dim(s.height) };
   }
   var warnedNoEngine = false;
-  function computeLayout(nodes, cellWidth, cellHeight) {
+  function computeLayout(nodes, cellWidth, cellHeight, options) {
     const engine = globalThis.__RNW_YOGA_LAYOUT;
     if (typeof engine !== "function") {
       if (!warnedNoEngine) {
@@ -9204,6 +9255,8 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
       }
       return;
     }
+    const nativeTextMeasure = globalThis.__RNW_YOGA_TEXT_MEASURE === true;
+    const fontScale = typeof (options == null ? void 0 : options.fontScale) === "number" && Number.isFinite(options.fontScale) && options.fontScale > 0 ? options.fontScale : 1;
     const irNodes = [];
     const refs = [];
     const ROOT = 0;
@@ -9215,11 +9268,25 @@ if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} 
     const visit = (node) => {
       const index = irNodes.length;
       if (isTextLeaf(node)) {
-        const { width, height } = measureText(textOf(node), fontSizeOf(node));
+        const text = textOf(node);
+        const fontSize = fontSizeOf(node);
         const style = styleToYoga(styleOf(node));
-        if (style.width === void 0) style.width = width;
-        if (style.height === void 0) style.height = height;
-        irNodes.push({ style, children: [] });
+        if (nativeTextMeasure) {
+          const tm = { text, fontSize };
+          const fw = fontWeightOf(node);
+          if (fw !== void 0) tm.fontWeight = fw;
+          const lh = lineHeightOf(node);
+          if (lh !== void 0) tm.lineHeight = lh;
+          const nol = numberOfLinesOf(node);
+          if (nol !== void 0) tm.numberOfLines = nol;
+          if (fontScale !== 1) tm.fontScale = fontScale;
+          irNodes.push({ style, children: [], textMeasure: tm });
+        } else {
+          const { width, height } = measureText(text, fontSize * fontScale);
+          if (style.width === void 0) style.width = width;
+          if (style.height === void 0) style.height = height;
+          irNodes.push({ style, children: [] });
+        }
         refs.push(node);
         return index;
       }
@@ -9606,6 +9673,8 @@ ${e.stack}` : "";
   }
   function renderWidgetOnce(element) {
     const container = { children: [], nextTag: 1 };
+    let uncaughtError = null;
+    let hasUncaught = false;
     const root = Reconciler.createContainer(
       container,
       1,
@@ -9618,13 +9687,26 @@ ${e.stack}` : "";
       // concurrentUpdatesByDefault
       "",
       // identifierPrefix
-      (e) => reportError2("uncaught", e),
+      (e) => {
+        if (!hasUncaught) {
+          hasUncaught = true;
+          uncaughtError = e;
+        }
+        reportError2("uncaught", e);
+      },
       (e) => reportError2("caught", e),
       (e) => reportError2("recoverable", e),
       null
       // transitionCallbacks
     );
     commitSync(root, element);
+    if (hasUncaught) {
+      try {
+        commitSync(root, null);
+      } catch (e) {
+      }
+      throw uncaughtError;
+    }
     const tree = serializeTree(container);
     commitSync(root, null);
     return tree;
@@ -9656,6 +9738,9 @@ ${e.stack}` : "";
   }
 
   // packages/authoring/registry/renderRegisteredWidget.ts
+  function setLastError(message) {
+    globalThis.__RNW_LAST_ERROR = message;
+  }
   function errorTree(message) {
     return [
       {
@@ -9676,29 +9761,39 @@ ${e.stack}` : "";
     ];
   }
   function renderRegisteredWidget(propsJson, optsJson, storageJson, dataJson) {
+    setLastError(null);
     loadStorageSnapshot(storageJson);
     const props = parseObject(propsJson, "props");
     const opts = parseObject(optsJson, "opts");
     const data = parseValue(dataJson, "data");
     const widgetName = typeof opts.widget === "string" ? opts.widget : DEFAULT_WIDGET;
+    const ctx = loadRenderContext({
+      colorScheme: opts.colorScheme,
+      fontScale: opts.fontScale,
+      width: opts.width,
+      height: opts.height,
+      widget: widgetName
+    });
     const Component = getWidget(widgetName);
     if (!Component) {
       const known = registeredWidgetNames().join(", ") || "(none)";
-      return JSON.stringify(
-        errorTree(
-          `No widget registered for "${widgetName}". Registered: ${known}. Call registerWidget(Component) in your bundle entry.`
-        )
-      );
+      const msg = `No widget registered for "${widgetName}". Registered: ${known}. Call registerWidget(Component) in your bundle entry.`;
+      setLastError(msg);
+      return JSON.stringify(errorTree(msg));
     }
     try {
-      const componentProps = data !== void 0 ? __spreadProps(__spreadValues({}, props), { data }) : props;
+      let componentProps = data !== void 0 ? __spreadProps(__spreadValues({}, props), { data }) : props;
+      if ((opts.colorScheme === "light" || opts.colorScheme === "dark") && !Object.prototype.hasOwnProperty.call(componentProps, "colorScheme")) {
+        componentProps = __spreadProps(__spreadValues({}, componentProps), { colorScheme: ctx.colorScheme });
+      }
       const tree = renderWidgetOnce((0, import_react.createElement)(Component, componentProps));
       if (typeof opts.width === "number" && typeof opts.height === "number") {
-        computeLayout(tree, opts.width, opts.height);
+        computeLayout(tree, opts.width, opts.height, { fontScale: ctx.fontScale });
       }
       return JSON.stringify(tree);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      setLastError(msg);
       console.error(`[react-native-widget] render failed: ${msg}`);
       return JSON.stringify(errorTree(`Render error: ${msg}`));
     }

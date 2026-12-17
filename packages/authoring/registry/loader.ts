@@ -9,12 +9,17 @@
 // components do not fetch, they render the loaded data.
 
 import { parseObject } from '../../runtime/jsonSafe';
+import {
+  normalizeColorScheme,
+  normalizeFontScale,
+  type ColorScheme,
+} from './renderContext';
 import { loadStorageSnapshot } from './storage';
 
 /** Context handed to a loader: the render props, a read-only WidgetStorage
- *  snapshot, the widget cell size (dp), the widget name, and (iOS) the
- *  configuration from an AppIntent-configurable widget. Everything the loader
- *  needs to decide WHAT to fetch (e.g. a configured city). */
+ *  snapshot, the widget cell size (dp), the widget name, appearance/text-scale
+ *  context, and (iOS) the configuration from an AppIntent-configurable widget.
+ *  Everything the loader needs to decide WHAT to fetch (e.g. a configured city). */
 export interface LoaderContext {
   props: Record<string, unknown>;
   storage: Record<string, unknown>;
@@ -22,6 +27,8 @@ export interface LoaderContext {
   height?: number;
   widget: string;
   config?: Record<string, unknown>;
+  colorScheme?: ColorScheme;
+  fontScale?: number;
 }
 
 /** A data loader. May be async (the whole point) and may call `fetch`. Returns
@@ -100,6 +107,14 @@ export function runLoader(name: string, ctxJson?: string): Promise<string> {
     config:
       raw.config && typeof raw.config === 'object'
         ? (raw.config as Record<string, unknown>)
+        : undefined,
+    colorScheme:
+      raw.colorScheme === 'light' || raw.colorScheme === 'dark'
+        ? normalizeColorScheme(raw.colorScheme)
+        : undefined,
+    fontScale:
+      typeof raw.fontScale === 'number' && Number.isFinite(raw.fontScale) && raw.fontScale > 0
+        ? normalizeFontScale(raw.fontScale)
         : undefined,
   };
 

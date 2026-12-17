@@ -29,7 +29,13 @@ declare global {
     | undefined;
   // eslint-disable-next-line no-var
   var __RNW_ACTIONS:
-    | { invoke: (name: string, paramsJson?: string, storageJson?: string) => string }
+    | {
+        invoke: (
+          name: string,
+          paramsJson?: string,
+          storageJson?: string
+        ) => string | Promise<string>;
+      }
     | undefined;
   // eslint-disable-next-line no-var
   var __RNW_LOAD: ((widgetName: string, ctxJson?: string) => Promise<string>) | undefined;
@@ -51,10 +57,14 @@ export function installAbi(): void {
   ): string => renderRegisteredWidget(propsJson ?? '{}', optsJson, storageJson, dataJson);
 
   // Action invocation entry for the native tap path. The storage snapshot flows
-  // in; any mutation comes back in the result's `state`.
+  // in; any mutation comes back in the result's `state`. Returns a JSON string
+  // for sync actions or a Promise<string> for async actions (pumped natively).
   globalThis.__RNW_ACTIONS = {
-    invoke: (name: string, paramsJson?: string, storageJson?: string): string =>
-      invokeAction(name, paramsJson, storageJson),
+    invoke: (
+      name: string,
+      paramsJson?: string,
+      storageJson?: string
+    ): string | Promise<string> => invokeAction(name, paramsJson, storageJson),
   };
 
   // Headless data-load pre-pass. The native host (iOS getTimeline / an Android

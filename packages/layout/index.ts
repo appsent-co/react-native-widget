@@ -10,7 +10,7 @@ import type { SerializedElement, SerializedNode } from '../reconciler/types';
 import { DEFAULT_FONT_SIZE, measureText } from './measureText';
 import { styleToYoga } from './style';
 import { FlexDirection } from './yogaEnums';
-import type { YogaLayoutInput, YogaNodeIR } from './types';
+import type { TextMeasureIR, YogaLayoutInput, YogaNodeIR } from './types';
 
 function styleOf(node: SerializedNode): Record<string, unknown> {
   if (node.kind === 'element') {
@@ -49,6 +49,24 @@ function fontSizeOf(node: SerializedNode): number {
   return typeof fs === 'number' && Number.isFinite(fs) ? fs : DEFAULT_FONT_SIZE;
 }
 
+function fontWeightOf(node: SerializedNode): string | undefined {
+  const fw = styleOf(node).fontWeight;
+  if (typeof fw === 'string' && fw.length > 0) return fw;
+  if (typeof fw === 'number' && Number.isFinite(fw)) return String(fw);
+  return undefined;
+}
+
+function lineHeightOf(node: SerializedNode): number | undefined {
+  const lh = styleOf(node).lineHeight;
+  return typeof lh === 'number' && Number.isFinite(lh) && lh > 0 ? lh : undefined;
+}
+
+function numberOfLinesOf(node: SerializedNode): number | undefined {
+  if (node.kind !== 'element') return undefined;
+  const n = node.props.numberOfLines;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+}
+
 /** A measured image leaf: an `Image` element. Like a text leaf it has no Yoga
  *  children — its basis size is the image's display size (intrinsic px / scale,
  *  per RN convention), which an explicit `style.width`/`style.height` overrides. */
@@ -79,6 +97,12 @@ function imageDisplaySize(node: SerializedNode): {
 
 let warnedNoEngine = false;
 
+export interface ComputeLayoutOptions {
+  /** System text scale factor (Dynamic Type on iOS / configuration.fontScale on
+   *  Android). Defaults to 1. */
+  fontScale?: number;
+}
+
 /**
  * Compute and attach Yoga frames to `nodes` (the serialized top-level widget
  * tree) for a widget cell of `cellWidth` x `cellHeight` dp.
@@ -86,7 +110,8 @@ let warnedNoEngine = false;
 export function computeLayout(
   nodes: SerializedNode[],
   cellWidth: number,
-  cellHeight: number
+  cellHeight: number,
+  options?: ComputeLayoutOptions
 ): void {
   const engine = globalThis.__RNW_YOGA_LAYOUT;
   if (typeof engine !== 'function') {
@@ -100,6 +125,14 @@ export function computeLayout(
     }
     return;
   }
+
+  const nativeTextMeasure = globalThis.__RNW_YOGA_TEXT_MEASURE === true;
+  const fontScale =
+    typeof options?.fontScale === 'number' &&
+    Number.isFinite(options.fontScale) &&
+    options.fontScale > 0
+      ? options.fontScale
+      : 1;
 
   const irNodes: YogaNodeIR[] = [];
   const refs: (SerializedNode | null)[] = [];
@@ -117,13 +150,31 @@ export function computeLayout(
   const visit = (node: SerializedNode): number => {
     const index = irNodes.length;
     if (isTextLeaf(node)) {
-      const { width, height } = measureText(textOf(node), fontSizeOf(node));
-      // Carry the estimate as the leaf's basis size, but still let real flex
-      // styles (from a <Text style>) apply on top.
+      const text = textOf(node);
+      const fontSize = fontSizeOf(node);
       const style = styleToYoga(styleOf(node));
-      if (style.width === undefined) style.width = width;
-      if (style.height === undefined) style.height = height;
-      irNodes.push({ style, children: [] });
+      if (nativeTextMeasure) {
+        // Native Yoga installs YGNodeSetMeasureFunc backed by CoreText (iOS) or
+        // StaticLayout (Android). Do NOT stamp heuristic width/height — leaving
+        // unset axes auto lets Yoga invoke the native measure callback under the
+        // real width constraints (wrapping, alignment, numberOfLines, fontScale).
+        const tm: TextMeasureIR = { text, fontSize };
+        const fw = fontWeightOf(node);
+        if (fw !== undefined) tm.fontWeight = fw;
+        const lh = lineHeightOf(node);
+        if (lh !== undefined) tm.lineHeight = lh;
+        const nol = numberOfLinesOf(node);
+        if (nol !== undefined) tm.numberOfLines = nol;
+        if (fontScale !== 1) tm.fontScale = fontScale;
+        irNodes.push({ style, children: [], textMeasure: tm });
+      } else {
+        // Fallback when no native text measurer is installed (e.g. headless Node
+        // tests without a measure callback): use the portable heuristic.
+        const { width, height } = measureText(text, fontSize * fontScale);
+        if (style.width === undefined) style.width = width;
+        if (style.height === undefined) style.height = height;
+        irNodes.push({ style, children: [] });
+      }
       refs.push(node);
       return index;
     }

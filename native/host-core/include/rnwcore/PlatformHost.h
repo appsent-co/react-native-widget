@@ -167,15 +167,46 @@ struct ConcurrencyGate {
   virtual void release() = 0;  // iOS = dispatch_semaphore_signal
 };
 
+// TextMeasurer — platform text-measurement seam plugged into Yoga's
+// `YGNodeSetMeasureFunc` (CoreText on iOS, StaticLayout on Android). Called
+// synchronously on the owner thread during `YGNodeCalculateLayout`.
+struct TextMeasureRequest {
+  std::string text;
+  float fontSize = 14.0f;
+  std::string fontWeight;   // e.g. "normal", "bold", "100".."900"
+  float lineHeight = 0.0f;  // 0 => platform default
+  int numberOfLines = 0;    // 0 => unlimited
+  float fontScale = 1.0f;   // Dynamic Type / Android configuration.fontScale
+};
+
+struct MeasuredSize {
+  float width = 0.0f;
+  float height = 0.0f;
+};
+
+enum class MeasureMode {
+  Undefined = 0,
+  Exactly = 1,
+  AtMost = 2,
+};
+
+struct TextMeasurer {
+  virtual ~TextMeasurer() = default;
+  virtual MeasuredSize measure(const TextMeasureRequest& req, float width,
+                               MeasureMode widthMode, float height,
+                               MeasureMode heightMode) = 0;
+};
+
 // The aggregate the core takes. A platform fills this once per call (or caches
 // it). Everything platform-specific is reachable only through here.
 struct PlatformHost {
-  Logger* logger = nullptr;          // required
-  HttpClient* http = nullptr;        // required only for load path
-  ConcurrencyGate* gate = nullptr;   // optional (nullptr => no cap)
-  MemoryBudget* budget = nullptr;    // optional (nullptr => no gating)
-  VmConfig vm{};                     // by value
-  TransportTimeouts transport{};     // by value; load path passes to http
+  Logger* logger = nullptr;              // required
+  HttpClient* http = nullptr;            // required for load / async actions
+  ConcurrencyGate* gate = nullptr;       // optional (nullptr => no cap)
+  MemoryBudget* budget = nullptr;        // optional (nullptr => no gating)
+  TextMeasurer* textMeasurer = nullptr;  // optional (nullptr => JS heuristic)
+  VmConfig vm{};                         // by value
+  TransportTimeouts transport{};         // by value; load/action paths use this
   // The jsi::Buffer for the bundle is passed per-call to the Dispatcher, not
   // stored here, because the same PlatformHost may serve a render(source) and a
   // load(.hbc).

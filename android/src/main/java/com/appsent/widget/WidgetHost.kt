@@ -3,31 +3,40 @@ package com.appsent.widget
 import android.content.Context
 
 /**
+ * Structured result of a single-boot render (+ policy read), eliminating the
+ * second Hermes boot previously required to read `__RNW_WIDGET_POLICY` and
+ * surfacing error status for last-known-good (LKG) fallback + error hooks.
+ */
+data class RenderResult(
+    val treeJson: String,
+    val policyJson: String = """{"kind":"never"}""",
+    val ok: Boolean = true,
+    val error: String? = null,
+)
+
+/**
  * Produces the serialized widget tree (the JS `SerializedNode[]` JSON) for a
- * given set of props. This is the seam between "where the tree comes from" and
- * "how it's drawn". Two implementations:
- *
- *  - [AssetWidgetHost] (Phase 1a, now): reads a static JSON asset. Lets us build
- *    and run the whole Android pipe before Hermes exists.
- *  - HermesWidgetHost (Phase 1b): boots a one-shot Hermes in the app process,
- *    runs the JS bundle's render entry, and returns its serialized output.
- *
- * [BaseWidgetProvider] invokes this on a background thread (via goAsync), so a
- * host that boots a JS runtime here won't block the main thread / trigger an ANR.
+ * given set of props.
  */
 interface WidgetHost {
-    /**
-     * Produce the serialized tree for [props], laid out for a widget cell of
-     * [widthDp] x [heightDp] (Yoga needs the available size), with [storageJson]
-     * as the WidgetStorage snapshot components read.
-     */
     fun render(props: String, widthDp: Int, heightDp: Int, storageJson: String): String
 
-    /** Data-driven render: run the widget's async loader (which may `await
-     *  fetch(...)`), then render with the loaded data injected as the `data`
-     *  prop. Hosts without a JS runtime fall back to a plain [render]. Blocks on
-     *  the network up to [deadlineMs], so call OFF the main thread. The default
-     *  deadline mirrors HermesWidgetHost.DEFAULT_DEADLINE_MS (20s). */
+    /** Single-boot render + RefreshPolicy read, threading appearance and text
+     *  scaling context (`colorScheme`, `fontScale`) into JS + native layout. */
+    fun renderWithPolicy(
+        props: String,
+        widthDp: Int,
+        heightDp: Int,
+        storageJson: String,
+        colorScheme: String = "light",
+        fontScale: Float = 1f,
+    ): RenderResult = RenderResult(
+        treeJson = render(props, widthDp, heightDp, storageJson),
+        policyJson = readPolicy(),
+        ok = true,
+        error = null,
+    )
+
     fun loadAndRender(
         props: String,
         widthDp: Int,
@@ -37,28 +46,43 @@ interface WidgetHost {
         deadlineMs: Int = 20_000,
     ): String = render(props, widthDp, heightDp, storageJson)
 
-    /** Run a named action (Phase 2/3) with the WidgetStorage snapshot, returning
-     *  the result envelope JSON (`{"ok":..,"result"|"error":..,"state"?:..}` —
-     *  `state` is the mutated storage to persist). Hosts without a JS runtime
-     *  report a failure. */
-    fun invokeAction(name: String, paramsJson: String, storageJson: String): String =
-        """{"ok":false,"error":"this host cannot run actions"}"""
+    /** Single-boot load + render + RefreshPolicy read, threading `colorScheme`
+     *  and `fontScale` into layout and render context. Call OFF the main thread
+     *  (inside [RefreshWorker]). */
+    fun loadAndRenderWithPolicy(
+        props: String,
+        widthDp: Int,
+        heightDp: Int,
+        storageJson: String,
+        ctxJson: String,
+        colorScheme: String = "light",
+        fontScale: Float = 1f,
+        deadlineMs: Int = 20_000,
+    ): RenderResult = RenderResult(
+        treeJson = loadAndRender(props, widthDp, heightDp, storageJson, ctxJson, deadlineMs),
+        policyJson = readPolicy(),
+        ok = true,
+        error = null,
+    )
 
-    /** Read this widget's declarative refresh policy (axis A) as a `RefreshPolicy`
-     *  JSON string (see [RefreshScheduler]). Hosts without a JS runtime have no
-     *  policy to read and return the conservative `{"kind":"never"}` default, so
-     *  the scheduler does nothing. The Hermes host overrides this to call
-     *  `__RNW_WIDGET_POLICY`. */
+    /** Run a named action (sync or async `await fetch()`) with the WidgetStorage
+     *  snapshot, returning `{ok, result|error, state?}` JSON. */
+    fun invokeAction(
+        name: String,
+        paramsJson: String,
+        storageJson: String,
+        deadlineMs: Int = DEFAULT_ACTION_DEADLINE_MS,
+    ): String = """{"ok":false,"error":"this host cannot run actions"}"""
+
     fun readPolicy(): String = """{"kind":"never"}"""
 
     companion object {
         const val EMPTY_PROPS = "{}"
+        const val DEFAULT_ACTION_DEADLINE_MS = 8_000
     }
 }
 
-/** Reads the serialized tree from an app asset. Ignores cell size + storage —
- *  the static asset already carries whatever layout it was authored with. No JS
- *  runtime, so [invokeAction] uses the interface default (failure). */
+/** Reads the serialized tree from an app asset (static/test host). */
 class AssetWidgetHost(
     private val context: Context,
     private val assetName: String,

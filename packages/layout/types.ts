@@ -56,10 +56,24 @@ export interface YogaStyleIR {
   gap?: { all?: number; row?: number; column?: number };
 }
 
+/** Text-measurement payload attached to text leaves when native text
+ *  measurement (`YGNodeSetMeasureFunc` with CoreText / StaticLayout) is active. */
+export interface TextMeasureIR {
+  text: string;
+  fontSize: number;
+  fontWeight?: string;
+  lineHeight?: number;
+  numberOfLines?: number;
+  fontScale?: number;
+}
+
 export interface YogaNodeIR {
   style: YogaStyleIR;
   /** Indices into {@link YogaLayoutInput.nodes}. Empty for leaves. */
   children: number[];
+  /** Present on text leaves so the native Yoga executor can attach a real
+   *  `YGNodeSetMeasureFunc` (CoreText on iOS / StaticLayout on Android). */
+  textMeasure?: TextMeasureIR;
 }
 
 export interface YogaLayoutInput {
@@ -89,4 +103,6 @@ export type YogaLayoutFn = (input: YogaLayoutInput) => Frame[];
 declare global {
   // eslint-disable-next-line no-var
   var __RNW_YOGA_LAYOUT: YogaLayoutFn | undefined;
+  // eslint-disable-next-line no-var
+  var __RNW_YOGA_TEXT_MEASURE: boolean | undefined;
 }

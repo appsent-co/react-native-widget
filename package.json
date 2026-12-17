@@ -5,7 +5,8 @@
   "description": "pnpm workspace root for @appsent-co/react-native-widget (Android first, raw RemoteViews + Yoga). The published package lives in packages/react-native-widget; this root only orchestrates bundle/test/conformance/typecheck.",
   "type": "module",
   "scripts": {
-    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && pnpm build:plugin && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
+    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && tsx test/tier1-hardening.test.mjs && pnpm build:plugin && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
+    "test:tier1": "tsx test/tier1-hardening.test.mjs",
     "conformance": "tsx test/conformance.test.mjs",
     "test:bundle": "node test/headless.test.mjs",
     "test:loader": "node test/loader.test.mjs",

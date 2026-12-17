@@ -2,6 +2,7 @@
 
 #include "rnwcore/Yoga.h"
 
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
@@ -145,13 +146,46 @@ float availableSize(jsi::Runtime& rt, const jsi::Value& v) {
   return v.isNumber() ? static_cast<float>(v.getNumber()) : YGUndefined;
 }
 
+MeasureMode toMeasureMode(YGMeasureMode mode) {
+  switch (mode) {
+    case YGMeasureModeExactly:
+      return MeasureMode::Exactly;
+    case YGMeasureModeAtMost:
+      return MeasureMode::AtMost;
+    case YGMeasureModeUndefined:
+    default:
+      return MeasureMode::Undefined;
+  }
+}
+
+YGSize rnwMeasureTextFunc(YGNodeConstRef node, float width,
+                          YGMeasureMode widthMode, float height,
+                          YGMeasureMode heightMode) {
+  auto* ctx = static_cast<const TextMeasureContext*>(YGNodeGetContext(node));
+  if (!ctx || !ctx->measurer) return YGSize{0.0f, 0.0f};
+  MeasuredSize measured =
+      ctx->measurer->measure(ctx->request, width, toMeasureMode(widthMode),
+                             height, toMeasureMode(heightMode));
+  float w = (std::isfinite(measured.width) && measured.width > 0.0f)
+                ? measured.width
+                : 0.0f;
+  float h = (std::isfinite(measured.height) && measured.height > 0.0f)
+                ? measured.height
+                : 0.0f;
+  return YGSize{w, h};
+}
+
 }  // namespace
 
-void installYogaLayout(jsi::Runtime& rt) {
+void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer) {
+  if (textMeasurer != nullptr) {
+    rt.global().setProperty(rt, "__RNW_YOGA_TEXT_MEASURE", jsi::Value(true));
+  }
+
   auto fn = jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "__RNW_YOGA_LAYOUT"), 1,
-      [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
-         size_t count) -> jsi::Value {
+      [textMeasurer](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
+                     size_t count) -> jsi::Value {
         if (count < 1 || !args[0].isObject()) return jsi::Array(rt, 0);
         jsi::Object input = args[0].getObject(rt);
         jsi::Array nodes =
@@ -176,14 +210,52 @@ void installYogaLayout(jsi::Runtime& rt) {
         for (size_t i = 0; i < n; i++) {
           jsi::Object node = nodes.getValueAtIndex(rt, i).asObject(rt);
           jsi::Value cv = node.getProperty(rt, "children");
-          if (!cv.isObject()) continue;
-          jsi::Array children = cv.asObject(rt).asArray(rt);
-          const size_t c = children.size(rt);
-          for (size_t s = 0; s < c; s++) {
-            int idx =
-                static_cast<int>(children.getValueAtIndex(rt, s).asNumber());
-            if (idx >= 0 && static_cast<size_t>(idx) < n) {
-              YGNodeInsertChild(y[i], y[idx], s);
+          size_t childCount = 0;
+          if (cv.isObject()) {
+            jsi::Array children = cv.asObject(rt).asArray(rt);
+            childCount = children.size(rt);
+            for (size_t s = 0; s < childCount; s++) {
+              int idx =
+                  static_cast<int>(children.getValueAtIndex(rt, s).asNumber());
+              if (idx >= 0 && static_cast<size_t>(idx) < n) {
+                YGNodeInsertChild(y[i], y[idx], s);
+              }
+            }
+          }
+          // Attach native YGNodeSetMeasureFunc only on leaf nodes carrying
+          // `textMeasure` (Yoga forbids measure funcs on nodes with children).
+          if (textMeasurer != nullptr && childCount == 0) {
+            jsi::Value tmv = node.getProperty(rt, "textMeasure");
+            if (tmv.isObject()) {
+              jsi::Object tm = tmv.getObject(rt);
+              auto ctx = std::make_unique<TextMeasureContext>();
+              ctx->measurer = textMeasurer;
+              jsi::Value tv = tm.getProperty(rt, "text");
+              if (tv.isString()) ctx->request.text = tv.getString(rt).utf8(rt);
+              jsi::Value fsv = tm.getProperty(rt, "fontSize");
+              if (fsv.isNumber() && fsv.getNumber() > 0) {
+                ctx->request.fontSize = static_cast<float>(fsv.getNumber());
+              }
+              jsi::Value fwv = tm.getProperty(rt, "fontWeight");
+              if (fwv.isString()) {
+                ctx->request.fontWeight = fwv.getString(rt).utf8(rt);
+              }
+              jsi::Value lhv = tm.getProperty(rt, "lineHeight");
+              if (lhv.isNumber() && lhv.getNumber() > 0) {
+                ctx->request.lineHeight = static_cast<float>(lhv.getNumber());
+              }
+              jsi::Value nlv = tm.getProperty(rt, "numberOfLines");
+              if (nlv.isNumber() && nlv.getNumber() > 0) {
+                ctx->request.numberOfLines = static_cast<int>(nlv.getNumber());
+              }
+              jsi::Value scv = tm.getProperty(rt, "fontScale");
+              if (scv.isNumber() && scv.getNumber() > 0) {
+                ctx->request.fontScale = static_cast<float>(scv.getNumber());
+              }
+              YGNodeSetContext(y[i], ctx.get());
+              YGNodeSetNodeType(y[i], YGNodeTypeText);
+              YGNodeSetMeasureFunc(y[i], &rnwMeasureTextFunc);
+              bag.measureContexts.push_back(std::move(ctx));
             }
           }
         }

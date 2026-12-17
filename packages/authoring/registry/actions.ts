@@ -20,8 +20,9 @@ export interface ActionDescriptor {
 }
 
 /** An action handler. Receives the params the descriptor was created with.
- *  Synchronous, since the one-shot invoke is synchronous. */
-export type ActionHandler = (params: Record<string, unknown>) => unknown;
+ *  May be synchronous or async (returning a Promise and calling `await fetch()`
+ *  when wired through the native async pump). */
+export type ActionHandler = (params: Record<string, unknown>) => Promise<unknown> | unknown;
 
 const handlers = new Map<string, ActionHandler>();
 
@@ -52,18 +53,32 @@ interface InvokeResult {
   state?: Record<string, unknown>;
 }
 
+/** Check whether a value is Promise-like (thenable). */
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
 /**
  * Run a registered action. Called by the native action path via
  * `globalThis.__RNW_ACTIONS.invoke`. Loads the WidgetStorage snapshot first so
  * the handler can read current state; if the handler writes (setWidgetStorage),
- * the new state comes back in `state` for the host to persist. Never throws —
- * failures come back as `{ ok: false, error }`.
+ * the new state comes back in `state` for the host to persist.
+ *
+ * Sync handlers return a JSON string directly (zero async overhead, full
+ * backwards compatibility). Async handlers (returning a Promise, e.g. calling
+ * `await fetch(...)`) return a `Promise<string>` that the native host drives
+ * through the async pump before reading the final `state`. Never throws or
+ * rejects — failures come back as `{ ok: false, error }`.
  */
 export function invokeAction(
   name: string,
   paramsJson?: string,
   storageJson?: string
-): string {
+): string | Promise<string> {
   loadStorageSnapshot(storageJson);
 
   const handler = handlers.get(name);
@@ -78,17 +93,31 @@ export function invokeAction(
 
   const params = parseObject(paramsJson, 'action params');
 
-  try {
-    const result = handler(params);
+  const finishOk = (result: unknown): string => {
     const state = dumpStorageIfDirty();
     const env: InvokeResult = { ok: true, result: result === undefined ? null : result };
     if (state !== null) env.state = state;
     return JSON.stringify(env);
-  } catch (e) {
+  };
+
+  const finishErr = (prefix: string, e: unknown): string => {
     const msg = e instanceof Error ? e.message : String(e);
     // eslint-disable-next-line no-console
-    console.error(`[react-native-widget] action "${name}" threw: ${msg}`);
+    console.error(`[react-native-widget] action "${name}" ${prefix}: ${msg}`);
     return JSON.stringify({ ok: false, error: msg } satisfies InvokeResult);
+  };
+
+  try {
+    const result = handler(params);
+    if (isThenable(result)) {
+      return Promise.resolve(result).then(
+        (resolved) => finishOk(resolved),
+        (err) => finishErr('rejected', err)
+      );
+    }
+    return finishOk(result);
+  } catch (e) {
+    return finishErr('threw', e);
   }
 }
 

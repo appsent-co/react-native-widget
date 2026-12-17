@@ -47,31 +47,27 @@ public enum ReactWidgetCenterEngine {
     queue.sync {
       let normalized = normalizeObjectJSON(stateJSON)
       RNWidgetStorage.save(normalized)
+      #if DEBUG
       log.info("setWidgetState(kind=\(kind ?? "*", privacy: .public)) -> \(normalized, privacy: .public)")
+      #else
+      log.info("setWidgetState(kind=\(kind ?? "*", privacy: .public)) bytes=\(normalized.utf8.count)")
+      #endif
     }
     reloadWidget(kind: kind)
   }
 
   /// Shallow-merge `patchJSON`'s top-level keys into the persisted state
-  /// (read-modify-write), then re-render. The app sends only the changed keys;
-  /// existing keys not in the patch are preserved. An explicit JSON `null` value
-  /// deletes that key.
+  /// atomically (file-coordinated across host app and widget extension), then
+  /// re-render. An explicit JSON `null` value deletes that key.
   public static func mergeWidgetState(_ patchJSON: String, kind: String? = nil) {
     queue.sync {
-      var current = parseObject(RNWidgetStorage.load())
-      let patch = parseObject(patchJSON)
-      // Patch keys overwrite; NSNull deletes.
-      for (key, value) in patch {
-        if value is NSNull {
-          current.removeValue(forKey: key)
-        } else {
-          current[key] = value
-        }
-      }
-      let merged = serializeObject(current)
-      RNWidgetStorage.save(merged)
+      let merged = RNWidgetStorage.merge(patchJSON)
+      #if DEBUG
       log.info(
         "mergeWidgetState(kind=\(kind ?? "*", privacy: .public)) patch=\(patchJSON, privacy: .public) -> \(merged, privacy: .public)")
+      #else
+      log.info("mergeWidgetState(kind=\(kind ?? "*", privacy: .public)) bytes=\(merged.utf8.count)")
+      #endif
     }
     reloadWidget(kind: kind)
   }
@@ -177,7 +173,11 @@ public enum ReactWidgetCenterEngine {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else {
+      #if DEBUG
       log.error("bad object json, treating as empty: \(json, privacy: .public)")
+      #else
+      log.error("bad object json (bytes=\(json.utf8.count)), treating as empty")
+      #endif
       return [:]
     }
     return obj

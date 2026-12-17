@@ -45,8 +45,9 @@ class RuntimeCradle {
       std::shared_ptr<const jsi::Buffer> buffer, const char* sourceURL,
       const VmConfig& vm, Logger& logger,
       HttpClient* http = nullptr,        // nullptr => no __RNW_FETCH installed
-      LoadState* loadState = nullptr,    // nullptr unless this is the load path
-      const TransportTimeouts& transport = TransportTimeouts{});
+      LoadState* loadState = nullptr,    // nullptr unless async fetch enabled
+      const TransportTimeouts& transport = TransportTimeouts{},
+      TextMeasurer* textMeasurer = nullptr);
 
   jsi::Runtime& rt() { return *runtime_; }
 

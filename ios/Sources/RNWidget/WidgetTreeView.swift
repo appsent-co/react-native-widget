@@ -43,11 +43,18 @@ public struct WidgetTreeView: View {
   private let nodes: [WidgetNode]
   private let cellSize: CGSize
   private let interaction: RNWInteraction
+  private let fontScale: CGFloat
 
-  public init(nodes: [WidgetNode], cellSize: CGSize, interaction: RNWInteraction = .inert) {
+  public init(
+    nodes: [WidgetNode],
+    cellSize: CGSize,
+    interaction: RNWInteraction = .inert,
+    fontScale: CGFloat = RNWidgetMetrics.currentFontScale()
+  ) {
     self.nodes = nodes
     self.cellSize = cellSize
     self.interaction = interaction
+    self.fontScale = fontScale > 0 ? fontScale : 1.0
   }
 
   public var body: some View {
@@ -90,10 +97,11 @@ public struct WidgetTreeView: View {
     switch node {
     case .text(let t):
       // A bare text node carries no style of its own (the parent <Text> does).
-      return AnyView(textLeaf(t.text, style: nil))
+      return AnyView(textLeaf(t.text, style: nil, props: [:], layout: t.layout))
     case .element(let e):
       if e.type == "Text" {
-        return AnyView(textLeaf(collectText(e), style: Style(props: e.props)))
+        return AnyView(
+          textLeaf(collectText(e), style: Style(props: e.props), props: e.props, layout: e.layout))
       }
       if e.type == "Timer" {
         return AnyView(timerLeaf(e))
@@ -111,7 +119,10 @@ public struct WidgetTreeView: View {
   /// (epoch ms); `from` is a count-up origin (epoch ms).
   @ViewBuilder private func timerLeaf(_ e: ElementNode) -> some View {
     let style = Style(props: e.props)
-    let font = Font.system(size: style.num("fontSize") ?? 14)
+    let font = Font.system(
+      size: (style.num("fontSize") ?? 14) * fontScale,
+      weight: style.fontWeight
+    )
     let color = style.color("color") ?? .primary
 
     if let toMs = e.props["to"]?.doubleValue {
@@ -253,13 +264,96 @@ public struct WidgetTreeView: View {
     return AnyView(content)
   }
 
-  /// A measured text leaf: applies only color + fontSize and sizes to its
-  /// content so a rough JS width estimate never clips it.
-  private func textLeaf(_ s: String, style: Style?) -> some View {
-    Text(s)
-      .font(.system(size: style?.num("fontSize") ?? 14))
-      .foregroundColor(style?.color("color") ?? .primary)
-      .fixedSize()
+  /// A measured text leaf: applies fontSize (scaled for Dynamic Type parity
+  /// with CoreText measurement), fontWeight, color, textAlign, numberOfLines,
+  /// ellipsizeMode, lineHeight, and stamps the Yoga width/height frame so
+  /// wrapping, alignment, and truncation match layout exactly.
+  @ViewBuilder private func textLeaf(
+    _ s: String,
+    style: Style?,
+    props: [String: JSONValue],
+    layout: Frame?
+  ) -> some View {
+    let baseSize = style?.num("fontSize") ?? 14
+    let scaledSize = baseSize * fontScale
+    let weight = style?.fontWeight ?? .regular
+    let color = style?.color("color") ?? .primary
+    let textAlign = style?.textAlignment ?? .leading
+    let frameAlign = style?.textFrameAlignment ?? .topLeading
+    let rawLines = props["numberOfLines"]?.doubleValue.flatMap { $0.isFinite ? Int($0) : nil }
+    let lineLimit: Int? = (rawLines != nil && rawLines! > 0) ? rawLines : nil
+    let rawEllipsize = props["ellipsizeMode"]?.stringValue?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+    let isClip = rawEllipsize == "clip"
+    let truncation = Self.truncationMode(rawEllipsize)
+    let lineSpacing: CGFloat = Self.computeLineSpacing(
+      scaledSize: scaledSize,
+      weight: weight,
+      requestedLineHeight: style?.num("lineHeight").map { $0 * fontScale }
+    )
+
+    let base = Text(s)
+      .font(.system(size: scaledSize, weight: weight))
+      .foregroundColor(color)
+      .multilineTextAlignment(textAlign)
+      .lineSpacing(lineSpacing)
+
+    if let f = layout, f.width > 0 || f.height > 0 {
+      if isClip && lineLimit == 1 {
+        // Hard-clip single-line text to the Yoga frame without appending "…".
+        base
+          .fixedSize(horizontal: true, vertical: false)
+          .frame(width: f.width, height: f.height, alignment: frameAlign)
+          .clipped()
+      } else {
+        base
+          .lineLimit(lineLimit)
+          .truncationMode(truncation)
+          .frame(width: f.width, height: f.height, alignment: frameAlign)
+          .clipped()
+      }
+    } else {
+      // Un-laid-out tree (e.g. a native error card): allow wrapping inside cell.
+      base
+        .lineLimit(lineLimit)
+        .truncationMode(truncation)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private static func truncationMode(_ raw: String?) -> Text.TruncationMode {
+    switch raw?.lowercased() {
+    case "head": return .head
+    case "middle": return .middle
+    default: return .tail
+    }
+  }
+
+  private static func computeLineSpacing(
+    scaledSize: CGFloat,
+    weight: Font.Weight,
+    requestedLineHeight: CGFloat?
+  ) -> CGFloat {
+    guard let lh = requestedLineHeight, lh > 0 else { return 0 }
+    #if canImport(UIKit)
+      let uiWeight: UIFont.Weight
+      switch weight {
+      case .ultraLight: uiWeight = .ultraLight
+      case .thin: uiWeight = .thin
+      case .light: uiWeight = .light
+      case .medium: uiWeight = .medium
+      case .semibold: uiWeight = .semibold
+      case .bold: uiWeight = .bold
+      case .heavy: uiWeight = .heavy
+      case .black: uiWeight = .black
+      default: uiWeight = .regular
+      }
+      let natural = UIFont.systemFont(ofSize: scaledSize, weight: uiWeight).lineHeight
+      return max(0, lh - natural)
+    #else
+      return max(0, lh - scaledSize * 1.2)
+    #endif
   }
 
   private func collectText(_ e: ElementNode) -> String {

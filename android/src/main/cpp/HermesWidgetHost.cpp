@@ -1,8 +1,6 @@
-// JNI host for the headless widget runtime. One-shot: every render boots a
-// fresh Hermes runtime, evaluates the JS bundle, calls the registered render
-// entry, and discards the runtime. A widget has no live JS at display time, so
-// the JS tree is serialized to JSON and returned directly (string in, string
-// out) — no TurboModules / UIManager / event bridge.
+// JNI host for the headless widget runtime. One-shot: every render/action
+// boots a fresh Hermes runtime, evaluates the JS/HBC bundle, calls the
+// registered entry, and discards the runtime.
 //
 // All payloads cross JNI as byte[] (UTF-8), not jstring, so emoji and other
 // supplementary-plane characters survive (JNI's GetStringUTFChars yields
@@ -13,19 +11,12 @@
 
 #include <jsi/jsi.h>
 
-// This file is a thin JNI marshaling shim over the shared C++ core (rnwcore):
-// byte[]<->std::string marshaling, the 4 JNI bridges, and the Android-private
-// fetch transport (the OkHttpHttp HttpClient that JNI-up-calls RnwFetcher.kt,
-// plus the process-global token table routing nativeFetchComplete to the right
-// per-boot Mailbox). All runtime orchestration lives in rnwcore::Dispatcher.
-// Android has no jetsam wall, so the PlatformHost's ConcurrencyGate stays nullptr
-// (no concurrency cap).
-#include "rnwcore/AsyncPump.h"      // Mailbox / LoadState / pumpLoad / settlePass
+#include "rnwcore/AsyncPump.h"     // Mailbox / LoadState / pumpLoad / settlePass
 #include "rnwcore/BundleBuffer.h"
-#include "rnwcore/Dispatcher.h"     // Dispatcher / RenderOpts / kDefaultDeadlineMs
+#include "rnwcore/Dispatcher.h"    // Dispatcher / RenderOpts / RenderResult
 #include "rnwcore/Errors.h"
 #include "rnwcore/HostGlobals.h"
-#include "rnwcore/PlatformHost.h"   // HttpClient / FetchEnvelope / TransportTimeouts
+#include "rnwcore/PlatformHost.h"  // HttpClient / FetchEnvelope / TextMeasurer
 #include "rnwcore/Runtime.h"
 #include "rnwcore/Yoga.h"
 
@@ -40,9 +31,13 @@
 namespace jsi = facebook::jsi;
 
 #define LOG_TAG "RNWidgetHermes"
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
+
+// Gates JS console.* forwarding to Android logcat in release builds so
+// sensitive user/WidgetStorage logs never leak into production system logs.
+// Seeded from HermesWidgetHost via ReactWidgetCenterEngine.isDebuggable().
+std::atomic<bool> g_debuggable{false};
 
 std::string toStdString(JNIEnv *env, jbyteArray arr) {
   if (arr == nullptr) {
@@ -66,12 +61,82 @@ jbyteArray toByteArray(JNIEnv *env, const std::string &s) {
   return arr;
 }
 
-// The platform sink rnwcore::installConsole routes through. Messages reach
-// `adb logcat -s RNWidgetHermes`: Warn -> ANDROID_LOG_WARN, Error ->
-// ANDROID_LOG_ERROR, everything else (Log/Info) -> ANDROID_LOG_INFO. mark() is
-// a no-op (Android has no jetsam memory probe).
+// Package a rnwcore::RenderResult as a 3-element byte[][] for JNI:
+//   [0] = treeJson bytes
+//   [1] = policyJson bytes
+//   [2] = error bytes (null when res.ok == true)
+// Avoids double-escaping treeJson through a second JSON layer.
+jobjectArray toRenderResultArray(JNIEnv *env,
+                                 const rnwcore::RenderResult &res) {
+  jclass byteArrayClass = env->FindClass("[B");
+  if (byteArrayClass == nullptr) {
+    return nullptr;
+  }
+  jobjectArray out = env->NewObjectArray(3, byteArrayClass, nullptr);
+  env->DeleteLocalRef(byteArrayClass);
+  if (out == nullptr) {
+    return nullptr;
+  }
+  jbyteArray treeArr = toByteArray(env, res.treeJson);
+  jbyteArray policyArr = toByteArray(env, res.policyJson);
+  env->SetObjectArrayElement(out, 0, treeArr);
+  env->SetObjectArrayElement(out, 1, policyArr);
+  if (treeArr != nullptr) env->DeleteLocalRef(treeArr);
+  if (policyArr != nullptr) env->DeleteLocalRef(policyArr);
+  if (!res.ok) {
+    jbyteArray errArr = toByteArray(
+        env, res.error.empty() ? std::string("widget render failed") : res.error);
+    env->SetObjectArrayElement(out, 2, errArr);
+    if (errArr != nullptr) env->DeleteLocalRef(errArr);
+  }
+  return out;
+}
+
+// Convert UTF-8 std::string to jstring safely via String(byte[], "UTF-8") so
+// emoji / supplementary-plane characters survive JNI string construction.
+jstring toJStringUtf8(JNIEnv *env, const std::string &s) {
+  static std::once_flag s_strOnce;
+  static jclass s_strClass = nullptr;
+  static jmethodID s_strCtor = nullptr;
+  static jstring s_utf8 = nullptr;
+  std::call_once(s_strOnce, [env]() {
+    jclass local = env->FindClass("java/lang/String");
+    if (local == nullptr) {
+      env->ExceptionClear();
+      return;
+    }
+    s_strClass = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    s_strCtor = env->GetMethodID(s_strClass, "<init>", "([BLjava/lang/String;)V");
+    jstring localUtf8 = env->NewStringUTF("UTF-8");
+    if (localUtf8 != nullptr) {
+      s_utf8 = static_cast<jstring>(env->NewGlobalRef(localUtf8));
+      env->DeleteLocalRef(localUtf8);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+  });
+  if (s_strClass == nullptr || s_strCtor == nullptr || s_utf8 == nullptr) {
+    return env->NewStringUTF(s.c_str());
+  }
+  jbyteArray bytes = toByteArray(env, s);
+  jstring result = static_cast<jstring>(
+      env->NewObject(s_strClass, s_strCtor, bytes, s_utf8));
+  if (bytes != nullptr) env->DeleteLocalRef(bytes);
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    return env->NewStringUTF("");
+  }
+  return result;
+}
+
+// Platform log sink. In debuggable builds forwards console.* to logcat; in
+// release builds suppresses JS console.* output to prevent leaking user or
+// WidgetStorage payloads to system logs.
 struct AndroidLogger : rnwcore::Logger {
   void log(Level level, const std::string &message) override {
+    if (!g_debuggable.load(std::memory_order_relaxed)) {
+      return;
+    }
     int prio = ANDROID_LOG_INFO;
     if (level == Level::Warn) {
       prio = ANDROID_LOG_WARN;
@@ -82,53 +147,92 @@ struct AndroidLogger : rnwcore::Logger {
   }
 };
 
-// OkHttpHttp implements the rnwcore::HttpClient transport (OkHttp via RnwFetcher).
-// start()/cancelAll() are OWNER-THREAD-ONLY per the HttpClient contract (start
-// runs inside the __RNW_FETCH host fn; cancelAll runs in ~RuntimeCradle, both on
-// the owner thread) — so caching the owner JNIEnv* is SAFE (a JNIEnv* is
-// thread-local and UB to touch off its thread; we never call start/cancelAll off
-// the owner thread). The completion comes back asynchronously on an OkHttp
-// dispatcher thread via the static nativeFetchComplete down-call (below), which
-// routes the envelope bytes to the right Mailbox by token — POD-only, never JSI.
-//
-// The token is needed because a static JNI method has no captured state, so it
-// keys into the process-global g_table. The core hands us a shared_ptr<Mailbox>;
-// we register token -> weak(mbx) so the off-thread completion can find it.
-struct OkHttpHttp;  // fwd (g_table maps tokens to mailboxes, defined below)
+// --- Native StaticLayout text measurer JNI up-call --------------------------
+std::once_flag g_measurerOnce;
+bool g_measurerReady = false;
+jclass g_measurerClass = nullptr;
+jmethodID g_measurerMethod = nullptr;
 
-// Process-global routing: the token table routes nativeFetchComplete(token,...)
-// to the right per-boot Mailbox; a weak_ptr so a completion after teardown is a
-// harmless no-op. The RnwFetcher up-call handles are resolved exactly once
-// (std::call_once below), on whichever owner thread gets there first (every owner
-// thread has Java frames, so FindClass uses the app classloader and resolves
-// com.appsent.widget.RnwFetcher).
+bool ensureTextMeasurer(JNIEnv *env) {
+  std::call_once(g_measurerOnce, [env]() {
+    jclass local = env->FindClass("com/appsent/widget/RnwTextMeasurer");
+    if (local == nullptr) {
+      env->ExceptionClear();
+      return;
+    }
+    jclass global = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    jmethodID method = env->GetStaticMethodID(
+        global, "measure", "(Ljava/lang/String;FLjava/lang/String;FIFFIFI)[F");
+    if (method == nullptr) {
+      env->ExceptionClear();
+      env->DeleteGlobalRef(global);
+      return;
+    }
+    g_measurerMethod = method;
+    g_measurerClass = global;
+    g_measurerReady = true;
+  });
+  return g_measurerReady;
+}
+
+// Owner-thread-only: YGNodeCalculateLayout invokes measure() synchronously
+// during __RNW_WIDGET_RENDER on the exact thread that entered JNI.
+struct AndroidTextMeasurer : rnwcore::TextMeasurer {
+  JNIEnv *ownerEnv = nullptr;
+
+  rnwcore::MeasuredSize measure(const rnwcore::TextMeasureRequest &req,
+                                float width, rnwcore::MeasureMode widthMode,
+                                float height,
+                                rnwcore::MeasureMode heightMode) override {
+    if (ownerEnv == nullptr || !ensureTextMeasurer(ownerEnv)) {
+      return rnwcore::MeasuredSize{0.0f, 0.0f};
+    }
+    jstring jText = toJStringUtf8(ownerEnv, req.text);
+    jstring jWeight =
+        req.fontWeight.empty() ? nullptr : toJStringUtf8(ownerEnv, req.fontWeight);
+    jfloatArray out = static_cast<jfloatArray>(ownerEnv->CallStaticObjectMethod(
+        g_measurerClass, g_measurerMethod, jText, static_cast<jfloat>(req.fontSize),
+        jWeight, static_cast<jfloat>(req.lineHeight),
+        static_cast<jint>(req.numberOfLines), static_cast<jfloat>(req.fontScale),
+        static_cast<jfloat>(width), static_cast<jint>(widthMode),
+        static_cast<jfloat>(height), static_cast<jint>(heightMode)));
+    if (jText != nullptr) ownerEnv->DeleteLocalRef(jText);
+    if (jWeight != nullptr) ownerEnv->DeleteLocalRef(jWeight);
+    if (ownerEnv->ExceptionCheck()) {
+      ownerEnv->ExceptionClear();
+      if (out != nullptr) ownerEnv->DeleteLocalRef(out);
+      return rnwcore::MeasuredSize{0.0f, 0.0f};
+    }
+    rnwcore::MeasuredSize result{0.0f, 0.0f};
+    if (out != nullptr && ownerEnv->GetArrayLength(out) >= 2) {
+      jfloat dims[2] = {0.0f, 0.0f};
+      ownerEnv->GetFloatArrayRegion(out, 0, 2, dims);
+      result.width = dims[0];
+      result.height = dims[1];
+    }
+    if (out != nullptr) ownerEnv->DeleteLocalRef(out);
+    return result;
+  }
+};
+
+// --- OkHttp fetch transport JNI up-call -------------------------------------
 std::atomic<uint64_t> g_nextToken{1};
 std::mutex g_tableMtx;
 std::unordered_map<uint64_t, std::weak_ptr<rnwcore::Mailbox>> g_table;
 
-// RnwFetcher up-call handles, published exactly once via std::call_once so
-// concurrent boots can't race the lazy init (a torn read of the non-atomic
-// handles, or NewGlobalRef'ing the class twice -> a leaked jclass GlobalRef).
-// jclass is a global ref (stable across threads); jmethodIDs are valid
-// process-wide once resolved. g_fetcherReady gates every read so a caller never
-// observes a half-published class/method.
 std::once_flag g_fetcherOnce;
 bool g_fetcherReady = false;
 jclass g_fetcherClass = nullptr;
 jmethodID g_fetcherStart = nullptr;
 jmethodID g_fetcherCancel = nullptr;
 
-// Resolve & cache the RnwFetcher up-call handles on the owner thread, exactly
-// once process-wide. The owner thread entered native through a Java method, so
-// FindClass uses the app classloader and resolves com.appsent.widget.RnwFetcher.
-// std::call_once both serializes concurrent first-callers AND establishes the
-// happens-before so a later reader sees the fully-published handles.
 bool ensureFetcher(JNIEnv *env) {
   std::call_once(g_fetcherOnce, [env]() {
     jclass local = env->FindClass("com/appsent/widget/RnwFetcher");
     if (local == nullptr) {
       env->ExceptionClear();
-      return;  // g_fetcherReady stays false; the flag is consumed, no retry
+      return;
     }
     jclass global = static_cast<jclass>(env->NewGlobalRef(local));
     env->DeleteLocalRef(local);
@@ -137,11 +241,9 @@ bool ensureFetcher(JNIEnv *env) {
     jmethodID cancel = env->GetStaticMethodID(global, "cancelAll", "(J)V");
     if (start == nullptr || cancel == nullptr) {
       env->ExceptionClear();
-      env->DeleteGlobalRef(global);  // don't leak the GlobalRef on a partial init
+      env->DeleteGlobalRef(global);
       return;
     }
-    // Publish method handles before the class + the ready gate, so any reader
-    // that observes g_fetcherReady also observes valid start/cancel handles.
     g_fetcherStart = start;
     g_fetcherCancel = cancel;
     g_fetcherClass = global;
@@ -151,40 +253,31 @@ bool ensureFetcher(JNIEnv *env) {
 }
 
 struct OkHttpHttp : rnwcore::HttpClient {
-  uint64_t token = 0;       // routes the static nativeFetchComplete
-  JNIEnv *ownerEnv = nullptr;  // owner-thread env (cached — see contract above)
+  uint64_t token = 0;
+  JNIEnv *ownerEnv = nullptr;
 
-  // Owner thread. Register token -> weak(mailbox) so the off-thread completion
-  // can route back, then JNI-up-call RnwFetcher.start(token, reqId, url, opts).
-  // If the bridge is unavailable, deliver a failure envelope so the pending
-  // still resolves (the JS fetch polyfill maps ok:false to a thrown Error).
   void start(uint64_t reqId, const std::string &url, const std::string &optsJson,
              std::shared_ptr<rnwcore::Mailbox> mailbox) override {
     {
       std::lock_guard<std::mutex> lk(g_tableMtx);
-      g_table[token] = mailbox;  // weak_ptr; routes nativeFetchComplete
+      g_table[token] = mailbox;
     }
     if (ownerEnv == nullptr || !ensureFetcher(ownerEnv)) {
       mailbox->deliver(
           reqId, rnwcore::FetchEnvelope::errorJson("fetch bridge unavailable"));
       return;
     }
-    jstring jurl = ownerEnv->NewStringUTF(url.c_str());
-    jstring jopts = ownerEnv->NewStringUTF(optsJson.c_str());
+    jstring jurl = toJStringUtf8(ownerEnv, url);
+    jstring jopts = toJStringUtf8(ownerEnv, optsJson);
     ownerEnv->CallStaticVoidMethod(g_fetcherClass, g_fetcherStart,
                                    static_cast<jlong>(token),
                                    static_cast<jlong>(reqId), jurl, jopts);
     if (ownerEnv->ExceptionCheck()) ownerEnv->ExceptionClear();
-    ownerEnv->DeleteLocalRef(jurl);
-    ownerEnv->DeleteLocalRef(jopts);
+    if (jurl != nullptr) ownerEnv->DeleteLocalRef(jurl);
+    if (jopts != nullptr) ownerEnv->DeleteLocalRef(jopts);
   }
 
-  // Owner thread (RAII teardown via ~RuntimeCradle). Late completions after this
-  // are harmless no-ops (the mailbox is already !alive; the token may also be
-  // erased by the caller after the cradle is destroyed).
   void cancelAll() override {
-    // Only reach the handles once they're fully published (g_fetcherReady set
-    // under call_once). If start() never resolved them, there's nothing to cancel.
     if (ownerEnv == nullptr || !g_fetcherReady || g_fetcherClass == nullptr ||
         g_fetcherCancel == nullptr) {
       return;
@@ -195,54 +288,51 @@ struct OkHttpHttp : rnwcore::HttpClient {
   }
 };
 
-// Boot ONCE, run the async data loader (pumping fetch completions on this
-// thread), then run the SYNCHRONOUS render with the loaded data injected as the
-// 4th `data` arg. One Hermes boot for load + render. Never throws past here.
-//
-// Wires the Android-private bits (the OkHttpHttp transport with its cached owner
-// JNIEnv* + token, and the g_table routing) and delegates to
-// rnwcore::Dispatcher::loadAndRender. The Dispatcher owns the cradle (and runs
-// the ordered teardown) for the duration of the call; the token is erased AFTER
-// it returns — teardown has already marked the mailbox dead, so a late completion
-// is dropped whether or not the token is still in the table.
-std::string loadAndRenderCore(std::string bundle, const std::string &props,
-                              const std::string &name, double width,
-                              double height, const std::string &storage,
-                              const std::string &ctxJson, int deadlineMs,
-                              JNIEnv *ownerEnv) {
-  // The OkHttp transport. The owner JNIEnv* is cached — SAFE because
-  // start()/cancelAll() are owner-thread-only.
-  OkHttpHttp http;
-  http.token = g_nextToken.fetch_add(1);
-  http.ownerEnv = ownerEnv;
+// RAII cleanup for a boot's token in g_table.
+struct TokenEraser {
+  uint64_t token;
+  ~TokenEraser() {
+    std::lock_guard<std::mutex> lk(g_tableMtx);
+    g_table.erase(token);
+  }
+};
 
-  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_appsent_widget_HermesWidgetHost_nativeSetDebuggable(
+    JNIEnv * /*env*/, jobject /*thiz*/, jboolean debuggable) {
+  g_debuggable.store(debuggable == JNI_TRUE, std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_appsent_widget_HermesWidgetHost_nativeRenderWithPolicy(
+    JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
+    jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
+    jint heightDp, jbyteArray storageBytes, jbyteArray colorSchemeBytes,
+    jfloat fontScale) {
+  std::string bundle = toStdString(env, bundleBytes);
+  const std::string props = toStdString(env, propsBytes);
+  const std::string widgetName = toStdString(env, widgetNameBytes);
+  const std::string storage = toStdString(env, storageBytes);
+  const std::string colorScheme = toStdString(env, colorSchemeBytes);
+
+  static AndroidLogger logger;
+  AndroidTextMeasurer measurer;
+  measurer.ownerEnv = env;
 
   rnwcore::PlatformHost host;
   host.logger = &logger;
-  host.http = &http;
-  host.gate = nullptr;  // Android has no 30MB wall — no concurrency cap
-  // VmConfig{} (0/0) leaves Hermes' GC defaults untouched (no GCConfig).
+  host.gate = nullptr;
+  host.textMeasurer = &measurer;
   host.vm = rnwcore::VmConfig{};
-  // Bounded transport timeouts derived from the pump deadline (resource < dl).
-  // The OkHttpHttp transport honors them through RnwFetcher.kt.
-  host.transport = rnwcore::TransportTimeouts::boundedBy(deadlineMs);
 
   rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result =
-      d.loadAndRender(props, rnwcore::RenderOpts{width, height, name}, storage,
-                      ctxJson, deadlineMs);
-
-  // Erase this boot's token from the routing table (the Dispatcher has already
-  // run the cradle's ordered teardown, so any in-flight completion is dropped).
-  {
-    std::lock_guard<std::mutex> lk(g_tableMtx);
-    g_table.erase(http.token);
-  }
-  return result;
+  rnwcore::RenderOpts opts{static_cast<double>(widthDp),
+                           static_cast<double>(heightDp), widgetName,
+                           colorScheme, static_cast<double>(fontScale)};
+  return toRenderResultArray(env, d.renderWithPolicy(props, opts, storage));
 }
-
-}  // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeRender(
@@ -254,51 +344,57 @@ Java_com_appsent_widget_HermesWidgetHost_nativeRender(
   const std::string widgetName = toStdString(env, widgetNameBytes);
   const std::string storage = toStdString(env, storageBytes);
 
-  // Build a PlatformHost (logcat logger, no http, no gate, Hermes GC defaults)
-  // and delegate to the shared rnwcore::Dispatcher, which owns the entry lookup,
-  // the render call, and error-card production.
-  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  static AndroidLogger logger;
+  AndroidTextMeasurer measurer;
+  measurer.ownerEnv = env;
+
   rnwcore::PlatformHost host;
   host.logger = &logger;
-  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
-  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
+  host.gate = nullptr;
+  host.textMeasurer = &measurer;
+  host.vm = rnwcore::VmConfig{};
 
   rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
   std::string result = d.render(
       props,
-      rnwcore::RenderOpts{(double)widthDp, (double)heightDp, widgetName},
+      rnwcore::RenderOpts{static_cast<double>(widthDp),
+                          static_cast<double>(heightDp), widgetName, {}, 0.0},
       storage);
   return toByteArray(env, result);
 }
 
+// Supports both sync and async actions (wiring OkHttpHttp so actions may
+// `await fetch()` through the native pump up to deadlineMs).
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeInvokeAction(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
-    jbyteArray nameBytes, jbyteArray paramsBytes, jbyteArray storageBytes) {
+    jbyteArray nameBytes, jbyteArray paramsBytes, jbyteArray storageBytes,
+    jint deadlineMs) {
   std::string bundle = toStdString(env, bundleBytes);
   const std::string name = toStdString(env, nameBytes);
   const std::string params = toStdString(env, paramsBytes);
   const std::string storage = toStdString(env, storageBytes);
+  const int dl =
+      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultActionDeadlineMs;
 
-  // Build a PlatformHost (logcat logger, no http, no gate, Hermes GC defaults)
-  // and delegate to the shared rnwcore::Dispatcher, which owns the
-  // __RNW_ACTIONS.invoke lookup, the {ok,...} envelope, and action-error output.
-  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  OkHttpHttp http;
+  http.token = g_nextToken.fetch_add(1);
+  http.ownerEnv = env;
+  TokenEraser erase{http.token};
+
+  static AndroidLogger logger;
   rnwcore::PlatformHost host;
   host.logger = &logger;
-  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
-  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
+  host.http = &http;
+  host.gate = nullptr;
+  host.vm = rnwcore::VmConfig{};
+  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
 
   rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result = d.invokeAction(name, params, storage);
+  std::string result = d.invokeAction(name, params, storage, dl);
   return toByteArray(env, result);
 }
 
-// Read a widget's declarative refresh policy. Boots a render-style Hermes (no
-// http / no load state — reading the policy registry is a pure sync call) and
-// calls rnwcore::Dispatcher::policy, which invokes __RNW_WIDGET_POLICY(widgetName)
-// and returns the RefreshPolicy JSON (or {"kind":"never"} on any failure).
-// RefreshScheduler.kt maps the result to a WorkManager request.
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeReadPolicy(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
@@ -306,20 +402,57 @@ Java_com_appsent_widget_HermesWidgetHost_nativeReadPolicy(
   std::string bundle = toStdString(env, bundleBytes);
   const std::string widgetName = toStdString(env, widgetNameBytes);
 
-  static AndroidLogger logger;  // stateless logcat sink; reused per boot
+  static AndroidLogger logger;
   rnwcore::PlatformHost host;
   host.logger = &logger;
-  host.gate = nullptr;          // Android has no 30MB wall — no concurrency cap
-  host.vm = rnwcore::VmConfig{};  // defaults: initHeap 0, maxHeap 0
+  host.gate = nullptr;
+  host.vm = rnwcore::VmConfig{};
 
   rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
   std::string result = d.policy(widgetName);
   return toByteArray(env, result);
 }
 
-// Load (async fetch pump) + render in one Hermes boot. The calling JVM thread
-// (a WorkManager Worker / background thread) OWNS the runtime and runs the whole
-// pipeline inline, blocking-with-deadline on the pump — fine off the main thread.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRenderWithPolicy(
+    JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
+    jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
+    jint heightDp, jbyteArray storageBytes, jbyteArray ctxBytes,
+    jbyteArray colorSchemeBytes, jfloat fontScale, jint deadlineMs) {
+  std::string bundle = toStdString(env, bundleBytes);
+  const std::string props = toStdString(env, propsBytes);
+  const std::string widgetName = toStdString(env, widgetNameBytes);
+  const std::string storage = toStdString(env, storageBytes);
+  const std::string ctx = toStdString(env, ctxBytes);
+  const std::string colorScheme = toStdString(env, colorSchemeBytes);
+  const int dl =
+      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultDeadlineMs;
+
+  OkHttpHttp http;
+  http.token = g_nextToken.fetch_add(1);
+  http.ownerEnv = env;
+  TokenEraser erase{http.token};
+
+  static AndroidLogger logger;
+  AndroidTextMeasurer measurer;
+  measurer.ownerEnv = env;
+
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.http = &http;
+  host.gate = nullptr;
+  host.textMeasurer = &measurer;
+  host.vm = rnwcore::VmConfig{};
+  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
+
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  rnwcore::RenderOpts opts{static_cast<double>(widthDp),
+                           static_cast<double>(heightDp), widgetName,
+                           colorScheme, static_cast<double>(fontScale)};
+  return toRenderResultArray(
+      env, d.loadAndRenderWithPolicy(props, opts, storage, ctx, dl));
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRender(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes, jbyteArray propsBytes,
@@ -330,17 +463,35 @@ Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRender(
   const std::string widgetName = toStdString(env, widgetNameBytes);
   const std::string storage = toStdString(env, storageBytes);
   const std::string ctx = toStdString(env, ctxBytes);
-  const std::string result =
-      loadAndRenderCore(std::move(bundle), props, widgetName, widthDp, heightDp,
-                        storage, ctx, deadlineMs, env);
+  const int dl =
+      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultDeadlineMs;
+
+  OkHttpHttp http;
+  http.token = g_nextToken.fetch_add(1);
+  http.ownerEnv = env;
+  TokenEraser erase{http.token};
+
+  static AndroidLogger logger;
+  AndroidTextMeasurer measurer;
+  measurer.ownerEnv = env;
+
+  rnwcore::PlatformHost host;
+  host.logger = &logger;
+  host.http = &http;
+  host.gate = nullptr;
+  host.textMeasurer = &measurer;
+  host.vm = rnwcore::VmConfig{};
+  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
+
+  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
+  std::string result = d.loadAndRender(
+      props,
+      rnwcore::RenderOpts{static_cast<double>(widthDp),
+                          static_cast<double>(heightDp), widgetName, {}, 0.0},
+      storage, ctx, dl);
   return toByteArray(env, result);
 }
 
-// Called from an OkHttp dispatcher thread (RnwFetcher.kt) when a request
-// completes. POD-only: route the envelope bytes to the per-boot Mailbox by token
-// and notify the owner thread's pump via the core's Mailbox::deliver helper.
-// NEVER touches JSI. Late completions (after teardown) are dropped: the mailbox
-// is already !alive, or its token has been erased from g_table.
 extern "C" JNIEXPORT void JNICALL
 Java_com_appsent_widget_RnwFetcher_nativeFetchComplete(
     JNIEnv *env, jclass /*clazz*/, jlong token, jlong id,
@@ -352,6 +503,6 @@ Java_com_appsent_widget_RnwFetcher_nativeFetchComplete(
     auto it = g_table.find(static_cast<uint64_t>(token));
     if (it != g_table.end()) mbx = it->second.lock();
   }
-  if (!mbx) return;  // the boot is gone; drop the late completion
+  if (!mbx) return;
   mbx->deliver(static_cast<uint64_t>(id), std::move(payload));
 }

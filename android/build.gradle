@@ -1,11 +1,8 @@
-// Library module: the reusable widget renderer (SerializedNode JSON -> RemoteViews).
-// Pure Kotlin for now — the Hermes/JNI layer (src/main/cpp) is Phase 1b and is
-// intentionally NOT wired into externalNativeBuild yet, so this builds without a
-// prebuilt Hermes.
+// Library module: the reusable widget renderer (Hermes + Yoga + RemoteViews).
 apply plugin: 'com.android.library'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
-// Phase 3d packaging: produce a consumable AAR via Gradle's maven-publish.
+// Packaging: produce a consumable AAR via Gradle's maven-publish.
 //   ./gradlew :widget:publishToMavenLocal
 // -> ~/.m2/repository/com/appsent/react-native-widget/<version>/*.aar
 apply plugin: 'maven-publish'
@@ -18,20 +15,18 @@ def rnwVersion = findProperty('rnwVersion') ?: '0.0.0'
 
 android {
     namespace 'com.appsent.widget'
-    compileSdk 35
-    ndkVersion '27.0.12077973'
+    compileSdk rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+    ndkVersion rootProject.ext.has('ndkVersion') ? rootProject.ext.ndkVersion : '27.0.12077973'
 
     defaultConfig {
         // API 31+ floor: required for RemoteViews.setViewLayoutWidth/Height/Margin
-        // (runtime sizing for the Yoga-driven layout) and setOnCheckedChangeResponse
-        // (Toggle -> Switch in Phase 2).
+        // (runtime sizing for the Yoga-driven layout) and setOnCheckedChangeResponse.
         minSdk 31
 
-        // Dev floor: arm64 covers Apple-Silicon emulators + real devices. Add
-        // 'x86_64' (Intel emulators) / 'armeabi-v7a' / 'x86' for release.
-        ndk {
-            abiFilters 'arm64-v8a'
-        }
+        // Keep rules for JNI entry points, WorkManager workers, kotlinx.serialization
+        // models, and reflectively instantiated BaseWidgetProvider subclasses when
+        // consuming apps enable R8 / ProGuard minification.
+        consumerProguardFiles 'consumer-rules.pro'
 
         externalNativeBuild {
             cmake {
@@ -51,8 +46,8 @@ android {
         jvmTarget = '17'
     }
 
-    // Phase 1b: embed Hermes via JNI (librnwidget.so) to run the JS bundle
-    // headlessly. Prefab exposes the Hermes/JSI headers + .so from the AAR deps.
+    // Embed Hermes via JNI (librnwidget.so) to run the JS bundle headlessly.
+    // Prefab exposes the Hermes/JSI headers + .so from the AAR deps.
     buildFeatures {
         prefab true
     }
@@ -63,13 +58,10 @@ android {
         }
     }
 
-    // Phase 3d: expose a `release` software component for maven-publish so the
-    // AAR (with its POM-declared dependencies) is publishable.
+    // Expose a `release` software component for maven-publish so the AAR (with
+    // its POM-declared dependencies) is publishable.
     publishing {
         singleVariant('release') {
-            // Carry the lib's runtime deps (kotlinx-serialization, okhttp,
-            // datastore, hermes-android, react-android) into the generated POM
-            // so a consumer resolves them transitively.
             withSourcesJar()
         }
     }
@@ -78,35 +70,31 @@ android {
 dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3'
 
-    // HTTP for the data-loader fetch pump (axis B). The native __RNW_FETCH host
-    // fn up-calls RnwFetcher, which runs requests on OkHttp's dispatcher threads
-    // and posts the response back to the native pump (RnwFetcher.kt).
+    // HTTP for the data-loader / async-action fetch pump.
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
-    // WidgetStorage persistence. datastore-preferences pulls kotlinx-coroutines
-    // (runBlocking / Flow.first) transitively; we read/write blocking on the
-    // provider's background thread.
+    // WidgetStorage persistence (transactional Preferences DataStore).
     implementation 'androidx.datastore:datastore-preferences:1.1.1'
 
-    // Phase 4a: WorkManager backs the declarative refresh policy (axis A).
-    // RefreshScheduler maps a RefreshPolicy to a Periodic/OneTime WorkRequest whose
-    // Worker re-triggers ACTION_APPWIDGET_UPDATE. Periodic work has a hard 15-min
-    // OS floor (enforced in RefreshScheduler), so updatePeriodMillis stays 0.
+    // WorkManager backs declarative refresh policies and off-broadcast data loads.
     implementation 'androidx.work:work-runtime-ktx:2.9.1'
 
     // Hermes VM (libhermesvm.so + <hermes/*>) and JSI (libjsi.so + <jsi/*>),
-    // consumed via CMake prefab. These are the same native libs an RN app
-    // already ships; the widget runtime runs in the app process and reuses them.
-    // Versions are a matched pair (RN 0.83.6 bundles Hermes 0.14.1).
-    implementation 'com.facebook.hermes:hermes-android:0.14.1'
-    implementation 'com.facebook.react:react-android:0.83.6'
+    // consumed via CMake prefab. Versions are intentionally unpinned so the
+    // consuming React Native app's Gradle plugin resolves its matched pair
+    // (overridable via -PrnwReactVersion / -PrnwHermesVersion for standalone builds).
+    def rnwReactDep = findProperty('rnwReactVersion')
+        ? "com.facebook.react:react-android:${findProperty('rnwReactVersion')}"
+        : 'com.facebook.react:react-android'
+    def rnwHermesDep = findProperty('rnwHermesVersion')
+        ? "com.facebook.hermes:hermes-android:${findProperty('rnwHermesVersion')}"
+        : 'com.facebook.react:hermes-android'
+    implementation rnwReactDep
+    implementation rnwHermesDep
 
     testImplementation 'junit:junit:4.13.2'
 }
 
-// Phase 3d packaging: the maven-publish publication. The `release` component
-// only exists after AGP wires up the variants, so register it in afterEvaluate.
-//   ./gradlew :widget:publishToMavenLocal
 publishing {
     publications {
         release(MavenPublication) {
@@ -137,7 +125,6 @@ publishing {
             }
         }
     }
-    // Default to mavenLocal (~/.m2). A real release adds a remote repo here.
     repositories {
         mavenLocal()
     }

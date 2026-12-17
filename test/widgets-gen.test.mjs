@@ -11,7 +11,14 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 // Named exports off the COMPILED plugin (tsc → plugin/build/, CommonJS).
-const { normalizeOpts, resolveIosWidgets, renderIosWidgetBundle, kotlinString, xmlEscape } = require('../plugin/build/withWidget.js');
+const {
+  normalizeOpts,
+  resolveIosWidgets,
+  renderIosWidgetBundle,
+  renderAndroidWidgetProvider,
+  kotlinString,
+  xmlEscape,
+} = require('../plugin/build/withWidget.js');
 
 const config = {
   ios: { bundleIdentifier: 'com.appsent.widgetexample' },
@@ -62,6 +69,47 @@ check('Android: propsJSON resolved from spec.props (mirrors iOS)', () => {
   assert.equal(opts.androidWidgets[0].propsJSON, '{"greeting":"Hi"}');
   assert.equal(opts.androidWidgets[1].propsJSON, '{}', 'no props → "{}"');
   assert.equal(opts.androidWidgets[2].propsJSON, '{}', 'data-driven still resolves "{}"');
+});
+
+// ── 1a. Generated Android provider Kotlin (.kt) ─────────────────────────────
+check('Android provider: static widget with props emits widgetName() and rootProps()', () => {
+  const kt = renderAndroidWidgetProvider(opts.androidWidgets[0]);
+  assert.ok(kt.includes('class RnwSampleWidgetProvider : BaseWidgetProvider()'));
+  assert.ok(kt.includes('HermesWidgetHost(context, "widget.bundle.js", "sample")'));
+  assert.ok(kt.includes('override fun rootProps(context: Context): String = "{\\"greeting\\":\\"Hi\\"}"'));
+  assert.ok(kt.includes('override fun widgetName(): String = "sample"'));
+  assert.ok(!kt.includes('override fun isDataDriven()'));
+});
+check('Android provider: static widget without props emits widgetName() without rootProps()', () => {
+  const kt = renderAndroidWidgetProvider(opts.androidWidgets[1]);
+  assert.ok(kt.includes('class RnwLogoWidgetProvider : BaseWidgetProvider()'));
+  assert.ok(kt.includes('HermesWidgetHost(context, "widget.bundle.js", "logo")'));
+  assert.ok(kt.includes('override fun widgetName(): String = "logo"'));
+  assert.ok(!kt.includes('override fun rootProps('));
+  assert.ok(!kt.includes('override fun isDataDriven()'));
+});
+check('Android provider: data-driven widget emits isDataDriven() and widgetName() without rootProps()', () => {
+  const kt = renderAndroidWidgetProvider(opts.androidWidgets[2]);
+  assert.ok(kt.includes('class RnwWeatherWidgetProvider : BaseWidgetProvider()'));
+  assert.ok(kt.includes('HermesWidgetHost(context, "widget.bundle.js", "weather")'));
+  assert.ok(kt.includes('override fun isDataDriven(): Boolean = true'));
+  assert.ok(kt.includes('override fun widgetName(): String = "weather"'));
+  assert.ok(!kt.includes('override fun rootProps('));
+});
+check('Android provider: escapes Kotlin `$` in widgetName() when androidClassName is overridden', () => {
+  const custom = normalizeOpts(
+    { widgets: [{ name: 'usd$rate', androidClassName: 'RnwUsdRateWidgetProvider', iosKind: 'RNWUsdRateWidget' }] },
+    config
+  );
+  const kt = renderAndroidWidgetProvider(custom.androidWidgets[0]);
+  assert.ok(kt.includes('HermesWidgetHost(context, "widget.bundle.js", "usd\\$rate")'));
+  assert.ok(kt.includes('override fun widgetName(): String = "usd\\$rate"'));
+});
+check('idempotent: renderAndroidWidgetProvider is deterministic', () => {
+  assert.equal(
+    renderAndroidWidgetProvider(opts.androidWidgets[0]),
+    renderAndroidWidgetProvider(opts.androidWidgets[0])
+  );
 });
 
 // ── 1b. Kotlin string-literal escaping for embedded JSON (Android rootProps) ──

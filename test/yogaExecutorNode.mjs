@@ -73,11 +73,23 @@ function applyStyle(node, s) {
   }
 }
 
-/** Returns a `YogaLayoutFn`: input IR -> Frame[] (one per node, same order). */
-export function createYogaLayoutFn() {
+/** Returns a `YogaLayoutFn`: input IR -> Frame[] (one per node, same order).
+ *  Optional `options.textMeasurer(textMeasure, width, widthMode, height, heightMode)`
+ *  enables `setMeasureFunc` for nodes carrying `textMeasure` (mirroring C++
+ *  YogaLayout.cpp with a native CoreText/StaticLayout TextMeasurer). */
+export function createYogaLayoutFn(options = {}) {
+  const { textMeasurer } = options;
   return function layout(input) {
     const yogaNodes = input.nodes.map(() => Yoga.Node.create());
-    input.nodes.forEach((n, i) => applyStyle(yogaNodes[i], n.style));
+    input.nodes.forEach((n, i) => {
+      applyStyle(yogaNodes[i], n.style);
+      if (textMeasurer && n.textMeasure && (!n.children || n.children.length === 0)) {
+        const tm = n.textMeasure;
+        yogaNodes[i].setMeasureFunc((width, widthMode, height, heightMode) =>
+          textMeasurer(tm, width, widthMode, height, heightMode)
+        );
+      }
+    });
     input.nodes.forEach((n, i) => {
       n.children.forEach((childIndex, slot) => {
         yogaNodes[i].insertChild(yogaNodes[childIndex], slot);

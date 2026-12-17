@@ -64,6 +64,8 @@ function commitSync(root: unknown, element: ReactNode | null): void {
  */
 export function renderWidgetOnce(element: ReactNode): SerializedNode[] {
   const container: Container = { children: [], nextTag: 1 };
+  let uncaughtError: unknown = null;
+  let hasUncaught = false;
   const root = Reconciler.createContainer(
     container,
     1, // ConcurrentRoot
@@ -71,13 +73,27 @@ export function renderWidgetOnce(element: ReactNode): SerializedNode[] {
     false, // isStrictMode
     null, // concurrentUpdatesByDefault
     '', // identifierPrefix
-    (e: unknown) => reportError('uncaught', e),
+    (e: unknown) => {
+      if (!hasUncaught) {
+        hasUncaught = true;
+        uncaughtError = e;
+      }
+      reportError('uncaught', e);
+    },
     (e: unknown) => reportError('caught', e),
     (e: unknown) => reportError('recoverable', e),
     null // transitionCallbacks
   );
 
   commitSync(root, element);
+  if (hasUncaught) {
+    try {
+      commitSync(root, null);
+    } catch {
+      // ignore teardown errors after an uncaught render throw
+    }
+    throw uncaughtError;
+  }
   const tree = serializeTree(container);
   commitSync(root, null); // unmount so effects/cleanup run, root is collectable
   return tree;

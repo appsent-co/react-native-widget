@@ -25,3 +25,11 @@ export type { ActionDescriptor, ActionHandler } from '../../authoring/registry/a
 export { defineLoader } from '../../authoring/registry/loader';
 export type { LoaderContext, LoaderFn } from '../../authoring/registry/loader';
 export { getWidgetStorage, setWidgetStorage } from '../../authoring/registry/storage';
+export {
+  useColorScheme,
+  useWidgetContext,
+} from '../../authoring/registry/renderContext';
+export type {
+  ColorScheme,
+  WidgetRenderContext,
+} from '../../authoring/registry/renderContext';

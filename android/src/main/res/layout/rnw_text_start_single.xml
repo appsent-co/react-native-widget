@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-line Text leaf variant: ellipsize="start" (RN numberOfLines=1 + ellipsizeMode="head").
+     Uses XML singleLine="true" instead of non-remotable RemoteViews setSingleLine reflection. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rnw_text"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif"
+    android:singleLine="true"
+    android:ellipsize="start" />

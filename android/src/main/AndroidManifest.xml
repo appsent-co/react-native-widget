@@ -1,5 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The data-loader fetch pump (axis B) makes network requests from the app
-         process via OkHttp (RnwFetcher). Merged into the consuming app. -->
+    <!-- The data-loader / async-action fetch pump makes network requests from
+         the app process via OkHttp (RnwFetcher). Merged into the consuming app. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- Non-exported action broadcast receiver. Widget button PendingIntents
+             target this internal receiver instead of the exported AppWidgetProvider,
+             preventing third-party apps from forging com.appsent.widget.ACTION
+             broadcasts while still allowing launcher PendingIntents to fire. -->
+        <receiver
+            android:name="com.appsent.widget.WidgetActionReceiver"
+            android:exported="false" />
+    </application>
 </manifest>

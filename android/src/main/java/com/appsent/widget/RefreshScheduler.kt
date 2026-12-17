@@ -3,11 +3,12 @@ package com.appsent.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.util.Log
+import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -17,22 +18,15 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Maps a widget's `RefreshPolicy` (read natively via [HermesWidgetHost.readPolicy]
- * -> `__RNW_WIDGET_POLICY`) onto WorkManager requests whose [RefreshWorker]
- * re-triggers `ACTION_APPWIDGET_UPDATE` for the widget's provider.
+ * Maps a widget's `RefreshPolicy` (returned inline from the single-boot
+ * `renderWithPolicy` / `loadAndRenderWithPolicy`) onto WorkManager requests
+ * whose [RefreshWorker] executes the widget update directly inside `doWork()`
+ * — off the main thread AND off `BroadcastReceiver.goAsync()` (avoiding the
+ * ~10s broadcast ANR limit for 20s network loaders).
  *
- * RefreshPolicy shape:
- *   {kind:'never'}                         -> cancel any scheduled work (no refresh)
- *   {kind:'after',    inMs:Number}         -> one OneTimeWorkRequest, delayed inMs
- *   {kind:'periodic', everyMs:Number}      -> a PeriodicWorkRequest every max(everyMs, 15min)
- *   {kind:'atDates',  dates:[epochMs,...]} -> one OneTimeWorkRequest per future date
- *
- * The >=15-minute floor on `periodic` is the OS's hard minimum for
- * `PeriodicWorkRequest` (WorkManager silently clamps anything lower); we clamp
- * explicitly so the cadence is predictable. `updatePeriodMillis` in the widget's
- * `<appwidget-provider>` stays 0 — the platform's own periodic update is coarse
- * (30-min floor, can't be loosened) and would fight this scheduler, so the policy
- * is the single source of cadence.
+ * Network loaders (`requiresNetwork = true`) attach a
+ * [NetworkType.CONNECTED] constraint so WorkManager defers work when offline
+ * and wakes automatically once connectivity returns.
  */
 object RefreshScheduler {
 
@@ -49,11 +43,7 @@ object RefreshScheduler {
 
     private const val TAG = "rnwidget"
 
-    /**
-     * Decode the RefreshPolicy JSON the host returns. Unknown / malformed input
-     * (including the host's `{"kind":"never"}` failure default) decodes to
-     * [RefreshPolicy.Never], so a bad policy never schedules work and never throws.
-     */
+    /** Decode the RefreshPolicy JSON. Malformed input falls back to [RefreshPolicy.Never]. */
     fun decode(json: String): RefreshPolicy = try {
         val obj = JSONObject(json)
         when (obj.optString("kind")) {
@@ -72,33 +62,70 @@ object RefreshScheduler {
                 }
                 if (dates.isEmpty()) RefreshPolicy.Never else RefreshPolicy.AtDates(dates)
             }
-            else -> RefreshPolicy.Never // "never" or anything unrecognized
+            else -> RefreshPolicy.Never
         }
     } catch (e: Exception) {
-        Log.e(TAG, "bad RefreshPolicy json: $json", e)
+        Log.e(TAG, "bad RefreshPolicy json", e)
         RefreshPolicy.Never
     }
 
     /**
+     * Enqueue an immediate [RefreshWorker] execution for [appWidgetId] of
+     * [provider]. Used by [BaseWidgetProvider.onUpdate] /
+     * [BaseWidgetProvider.onAppWidgetOptionsChanged] for data-driven widgets so
+     * `loadAndRender` (20s deadline) runs in WorkManager rather than inside
+     * `goAsync()` (~10s ANR limit). Uses a distinct unique work name so it never
+     * clobbers scheduled periodic work.
+     */
+    fun enqueueImmediate(
+        context: Context,
+        provider: ComponentName,
+        appWidgetId: Int,
+        requiresNetwork: Boolean = false,
+    ): String {
+        val wm = WorkManager.getInstance(context)
+        val name = immediateName(provider, appWidgetId)
+        val builder = OneTimeWorkRequestBuilder<RefreshWorker>()
+            .setInputData(workData(provider, appWidgetId, isPeriodicTick = false))
+        if (requiresNetwork) {
+            builder.setConstraints(networkConstraints())
+        }
+        wm.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, builder.build())
+        Log.i(TAG, "RefreshScheduler: enqueued immediate '$name' requiresNetwork=$requiresNetwork")
+        return name
+    }
+
+    /**
      * Schedule (or cancel) background refresh for [appWidgetId] of [provider]
-     * according to [policy]. Idempotent per widget id: re-scheduling replaces the
-     * previous request (KEEP/REPLACE policy below), so a fresh onUpdate doesn't
-     * stack duplicate work.
+     * according to [policy].
      *
-     * Returns the WorkManager unique-work name(s) it enqueued (for logging),
-     * empty for [RefreshPolicy.Never].
+     * When [fromPeriodicTick] is true and [policy] is still [RefreshPolicy.Periodic],
+     * uses `ExistingPeriodicWorkPolicy.KEEP` without cancelling first so a
+     * running periodic tick does not cancel itself and reset its interval.
      */
     fun schedule(
         context: Context,
         provider: ComponentName,
         appWidgetId: Int,
         policy: RefreshPolicy,
+        requiresNetwork: Boolean = false,
+        fromPeriodicTick: Boolean = false,
     ): List<String> {
         val wm = WorkManager.getInstance(context)
         val base = uniqueName(provider, appWidgetId)
+        val constraints = if (requiresNetwork) networkConstraints() else Constraints.NONE
 
-        // Always clear prior work first so policy changes (e.g. periodic -> never)
-        // take effect and we never stack stale requests.
+        if (fromPeriodicTick && policy is RefreshPolicy.Periodic) {
+            val interval = policy.everyMs.coerceAtLeast(PERIODIC_FLOOR_MS)
+            val req = PeriodicWorkRequestBuilder<RefreshWorker>(interval, TimeUnit.MILLISECONDS)
+                .setConstraints(constraints)
+                .setInputData(workData(provider, appWidgetId, isPeriodicTick = true))
+                .build()
+            wm.enqueueUniquePeriodicWork(base, ExistingPeriodicWorkPolicy.KEEP, req)
+            return listOf(base)
+        }
+
+        // Clear prior scheduled work so policy changes take effect cleanly.
         wm.cancelUniqueWork(base)
         cancelDatedWork(wm, base)
 
@@ -112,25 +139,32 @@ object RefreshScheduler {
                 val delay = policy.inMs.coerceAtLeast(0)
                 val req = OneTimeWorkRequestBuilder<RefreshWorker>()
                     .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-                    .setInputData(workData(provider, appWidgetId))
+                    .setConstraints(constraints)
+                    .setInputData(workData(provider, appWidgetId, isPeriodicTick = false))
                     .build()
                 wm.enqueueUniqueWork(base, ExistingWorkPolicy.REPLACE, req)
-                Log.i(TAG, "RefreshScheduler: enqueued OneTime '$base' delay=${delay}ms (after)")
+                Log.i(
+                    TAG,
+                    "RefreshScheduler: enqueued OneTime '$base' delay=${delay}ms requiresNetwork=$requiresNetwork",
+                )
                 listOf(base)
             }
 
             is RefreshPolicy.Periodic -> {
-                // Clamp to the OS's 15-min floor — WorkManager would clamp anyway,
-                // but we do it explicitly so the cadence is predictable + loggable.
                 val interval = policy.everyMs.coerceAtLeast(PERIODIC_FLOOR_MS)
-                val req = PeriodicWorkRequestBuilder<RefreshWorker>(
-                    interval, TimeUnit.MILLISECONDS,
-                ).setInputData(workData(provider, appWidgetId)).build()
+                // Delay the first periodic tick by `interval` because this
+                // widget just finished rendering; without initialDelay,
+                // WorkManager fires a brand-new PeriodicWorkRequest at t=0,
+                // causing an immediate duplicate Hermes boot + network fetch.
+                val req = PeriodicWorkRequestBuilder<RefreshWorker>(interval, TimeUnit.MILLISECONDS)
+                    .setInitialDelay(interval, TimeUnit.MILLISECONDS)
+                    .setConstraints(constraints)
+                    .setInputData(workData(provider, appWidgetId, isPeriodicTick = true))
+                    .build()
                 wm.enqueueUniquePeriodicWork(base, ExistingPeriodicWorkPolicy.UPDATE, req)
                 Log.i(
                     TAG,
-                    "RefreshScheduler: enqueued Periodic '$base' every=${interval}ms " +
-                        "(requested=${policy.everyMs}ms, floor=${PERIODIC_FLOOR_MS}ms)",
+                    "RefreshScheduler: enqueued Periodic '$base' every=${interval}ms requiresNetwork=$requiresNetwork",
                 )
                 listOf(base)
             }
@@ -138,60 +172,77 @@ object RefreshScheduler {
             is RefreshPolicy.AtDates -> {
                 val now = System.currentTimeMillis()
                 val names = mutableListOf<String>()
-                policy.dates.filter { it > now }.forEachIndexed { i, epochMs ->
-                    val name = "$base#date$i"
-                    val req = OneTimeWorkRequestBuilder<RefreshWorker>()
-                        .setInitialDelay(epochMs - now, TimeUnit.MILLISECONDS)
-                        .setInputData(workData(provider, appWidgetId))
-                        .build()
-                    wm.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, req)
-                    names += name
-                }
+                policy.dates
+                    .filter { it > now }
+                    .distinct()
+                    .sorted()
+                    .take(MAX_DATED_WORK)
+                    .forEachIndexed { i, epochMs ->
+                        val name = "$base#date$i"
+                        val req = OneTimeWorkRequestBuilder<RefreshWorker>()
+                            .setInitialDelay(epochMs - now, TimeUnit.MILLISECONDS)
+                            .setConstraints(constraints)
+                            .setInputData(workData(provider, appWidgetId, isPeriodicTick = false))
+                            .build()
+                        wm.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, req)
+                        names += name
+                    }
                 Log.i(TAG, "RefreshScheduler: enqueued ${names.size} dated OneTime work for '$base'")
                 names
             }
         }
     }
 
-    /** Cancel all refresh work for a widget id (e.g. on widget removal). */
+    /** Cancel all scheduled and immediate refresh work for a widget id. */
     fun cancel(context: Context, provider: ComponentName, appWidgetId: Int) {
         val wm = WorkManager.getInstance(context)
         val base = uniqueName(provider, appWidgetId)
         wm.cancelUniqueWork(base)
+        wm.cancelUniqueWork(immediateName(provider, appWidgetId))
         cancelDatedWork(wm, base)
     }
 
     // --- internals -------------------------------------------------------------
 
+    private fun networkConstraints(): Constraints =
+        Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
     private fun uniqueName(provider: ComponentName, appWidgetId: Int): String =
         "rnw-refresh:${provider.className}:$appWidgetId"
 
-    // atDates enqueues "$base#date0..N"; cancel a generous range so a shrinking
-    // dates[] doesn't leave orphans (WorkManager cancel of an unknown name is a
-    // harmless no-op).
+    private fun immediateName(provider: ComponentName, appWidgetId: Int): String =
+        "rnw-refresh-now:${provider.className}:$appWidgetId"
+
     private fun cancelDatedWork(wm: WorkManager, base: String) {
         for (i in 0 until MAX_DATED_WORK) wm.cancelUniqueWork("$base#date$i")
     }
 
-    private fun workData(provider: ComponentName, appWidgetId: Int): Data =
+    private fun workData(
+        provider: ComponentName,
+        appWidgetId: Int,
+        isPeriodicTick: Boolean,
+    ): Data =
         Data.Builder()
             .putString(KEY_PROVIDER, provider.className)
             .putString(KEY_PACKAGE, provider.packageName)
             .putInt(KEY_WIDGET_ID, appWidgetId)
+            .putBoolean(KEY_PERIODIC_TICK, isPeriodicTick)
             .build()
 
     private const val MAX_DATED_WORK = 32
     const val KEY_PROVIDER = "rnw_provider"
     const val KEY_PACKAGE = "rnw_package"
     const val KEY_WIDGET_ID = "rnw_widget_id"
+    const val KEY_PERIODIC_TICK = "rnw_periodic_tick"
 }
 
 /**
- * The Worker the scheduled refresh triggers: send `ACTION_APPWIDGET_UPDATE` to the
- * widget's provider for the scheduled id, which routes back into
- * [BaseWidgetProvider.onUpdate] -> a fresh render. Runs on a WorkManager
- * background thread, so the Hermes boot the re-render performs is off the main
- * thread.
+ * WorkManager Worker that runs the widget's single-boot render (or network
+ * `loadAndRender`) DIRECTLY inside [doWork], completely off `goAsync()` so
+ * 20-second network loaders never hit Android's ~10-second BroadcastReceiver
+ * ANR wall.
  */
 class RefreshWorker(
     appContext: Context,
@@ -201,18 +252,47 @@ class RefreshWorker(
     override fun doWork(): Result {
         val providerClass = inputData.getString(RefreshScheduler.KEY_PROVIDER)
         val pkg = inputData.getString(RefreshScheduler.KEY_PACKAGE) ?: applicationContext.packageName
-        val widgetId = inputData.getInt(RefreshScheduler.KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val widgetId = inputData.getInt(
+            RefreshScheduler.KEY_WIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        val isPeriodicTick = inputData.getBoolean(RefreshScheduler.KEY_PERIODIC_TICK, false)
         if (providerClass == null || widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             Log.e(TAG, "RefreshWorker missing provider/widgetId input")
             return Result.failure()
         }
-        val component = ComponentName(pkg, providerClass)
-        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-            .setComponent(component)
-            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widgetId))
-        Log.i(TAG, "RefreshWorker: ACTION_APPWIDGET_UPDATE -> $component id=$widgetId")
-        applicationContext.sendBroadcast(intent)
-        return Result.success()
+        if (pkg != applicationContext.packageName) {
+            Log.e(TAG, "RefreshWorker rejected foreign package $pkg")
+            return Result.failure()
+        }
+        val provider = instantiateProvider(providerClass)
+        if (provider == null) {
+            Log.e(TAG, "RefreshWorker cannot instantiate $providerClass")
+            return Result.failure()
+        }
+        return try {
+            provider.performUpdateInWorker(
+                appContext = applicationContext,
+                appWidgetId = widgetId,
+                fromPeriodicTick = isPeriodicTick,
+            )
+            Result.success()
+        } catch (t: Throwable) {
+            Log.e(TAG, "RefreshWorker update failed for $providerClass id=$widgetId", t)
+            Result.retry()
+        }
+    }
+
+    private fun instantiateProvider(className: String): BaseWidgetProvider? = try {
+        val clazz = Class.forName(className)
+        if (BaseWidgetProvider::class.java.isAssignableFrom(clazz)) {
+            clazz.getDeclaredConstructor().newInstance() as BaseWidgetProvider
+        } else {
+            null
+        }
+    } catch (t: Throwable) {
+        Log.e(TAG, "RefreshWorker: failed to instantiate $className", t)
+        null
     }
 
     private companion object {

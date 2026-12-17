@@ -11,8 +11,9 @@ import com.appsent.widget.WidgetHost
  * contract is props-in, tree-out; WidgetRenderer / BaseWidgetProvider are untouched.
  *
  * Data-driven widgets (those whose registered widget has a `defineLoader`) override
- * isDataDriven()/widgetName() so BaseWidgetProvider runs the async loader (which may
- * `await fetch(...)`) before rendering — the static (default) widget renders directly.
+ * isDataDriven() so BaseWidgetProvider runs the async loader (which may
+ * `await fetch(...)`) before rendering — static widgets render directly.
+ * Named providers override widgetName() for loader ctx, LKG keys, and error hooks.
  *
  * Scaffolded by @appsent-co/react-native-widget (config plugin); written only when
  * missing, so your edits survive `expo prebuild`.
@@ -20,4 +21,4 @@ import com.appsent.widget.WidgetHost
 class <className> : BaseWidgetProvider() {
     override fun createHost(context: Context): WidgetHost =
         HermesWidgetHost(context, "widget.bundle.js"<widgetNameArg>)
-<rootPropsOverride><dataDrivenOverrides>}
+<rootPropsOverride><dataDrivenOverrides><widgetNameOverride>}

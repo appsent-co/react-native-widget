@@ -1,12 +1,11 @@
 // The interactive-widget action loop — the iOS sibling of the Android
-// PendingIntent broadcast → BaseWidgetProvider.onReceive → one-shot Hermes →
-// WidgetStorage → reload path.
+// PendingIntent broadcast -> WidgetActionReceiver -> one-shot Hermes ->
+// WidgetStorage -> reload path.
 //
 // On iOS 17+, a widget's `Button(intent:)` runs this AppIntent's `perform()` in
-// the widget extension process when tapped. We boot a one-shot Hermes to run the
-// action handler (which mutates WidgetStorage), persist the new state, and ask
-// WidgetKit to reload — the next render reads the updated value and the number
-// ticks up on screen. Same "snapshot in, data out" model as the renderer.
+// the widget extension process when tapped. Runs off the main actor via
+// `Task.detached` so both synchronous actions and async actions (`await fetch()`)
+// execute safely without blocking UI threads.
 
 import AppIntents
 import WidgetKit
@@ -32,9 +31,13 @@ public struct RNWidgetActionIntent: AppIntent {
   }
 
   public func perform() async throws -> some IntentResult {
-    // Runs in the extension process; Bundle.main is the .appex (which embeds
-    // widget.bundle.js). Invoke persists any mutated state internally.
-    _ = RNWidgetRuntime.invoke(name: name, paramsJSON: paramsJSON)
+    let actionName = name
+    let actionParams = paramsJSON
+    // Run off the main thread so async actions awaiting network requests never
+    // block @MainActor; invoke persists diff-merged state atomically.
+    await Task.detached(priority: .userInitiated) {
+      _ = RNWidgetRuntime.invoke(name: actionName, paramsJSON: actionParams)
+    }.value
     WidgetCenter.shared.reloadAllTimelines()
     return .result()
   }

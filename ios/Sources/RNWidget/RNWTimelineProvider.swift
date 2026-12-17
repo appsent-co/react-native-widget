@@ -1,21 +1,11 @@
 // Reusable WidgetKit glue: consumers declare a widget with its registered name
 // instead of re-inlining the Hermes boot, the entry, and the reload policy.
 //
-// A consumer's Widget body becomes:
-//
-//     StaticConfiguration(kind: kind,
-//       provider: RNWTimelineProvider(widgetName: "weather", mode: .load, reload: .after(minutes: 30))) {
-//       entry in RNWWidgetView(entry: entry)
-//     }
-//
-// The provider boots the one-shot Hermes host (via RNWidgetRuntime) to produce a
-// pre-rendered tree for the entry, and sets the reload policy. RNWWidgetView then
-// draws entry.nodes through the shared WidgetTreeView with Button(intent:)/Link
-// interaction. getTimeline reads the widget's declarative RefreshPolicy via
-// RNWidgetRuntime.readPolicy (-> __RNW_WIDGET_POLICY) and maps it to a
-// TimelineReloadPolicy. A consumer may instead pin an explicit reload via
-// `reloadOverride:`; when nil (the default) the JS-declared policy drives the
-// cadence, so it lives in the bundle's registerWidget call.
+// `getTimeline` performs a SINGLE Hermes boot returning both `(tree, policy)`
+// via `RNWidgetRuntime.renderWithPolicy` / `loadAndRenderWithPolicy`, avoiding
+// double-boot Jetsam pressure in the ~30 MB extension.
+// `getSnapshot` for `.load` widgets renders the widget's static placeholder
+// (without hitting the network) instead of a black "Loading…" screen.
 
 import CoreGraphics
 import SwiftUI
@@ -23,16 +13,29 @@ import WidgetKit
 
 /// The timeline entry every RNWidget carries: a pre-rendered tree (the Hermes
 /// boot + Yoga pass already ran in getTimeline, off the View body, which must
-/// stay synchronous) plus the cell size that tree was laid out for.
+/// stay synchronous), an optional dark-appearance tree produced inside the SAME
+/// single Hermes boot so WidgetKit can archive Light + Dark natively, the cell
+/// size that tree was laid out for, and the Dynamic Type `fontScale` used
+/// during CoreText measurement.
 public struct RNWEntry: TimelineEntry {
   public let date: Date
   public let nodes: [WidgetNode]
+  public let darkNodes: [WidgetNode]?
   public let cellSize: CGSize
+  public let fontScale: CGFloat
 
-  public init(date: Date = Date(), nodes: [WidgetNode] = [], cellSize: CGSize = .zero) {
+  public init(
+    date: Date = Date(),
+    nodes: [WidgetNode] = [],
+    cellSize: CGSize = .zero,
+    fontScale: CGFloat = RNWidgetMetrics.currentFontScale(),
+    darkNodes: [WidgetNode]? = nil
+  ) {
     self.date = date
     self.nodes = nodes
+    self.darkNodes = darkNodes
     self.cellSize = cellSize
+    self.fontScale = fontScale
   }
 }
 
@@ -50,15 +53,10 @@ public enum RNWRenderMode: Sendable {
 }
 
 /// An explicit reload override a consumer may pin instead of the JS-declared
-/// RefreshPolicy. An escape hatch; when a provider's `reloadOverride` is nil
-/// (the default) the widget's declarative RefreshPolicy (read via
-/// `__RNW_WIDGET_POLICY`) drives the cadence instead.
+/// RefreshPolicy.
 public enum RNWReload: Sendable {
-  /// Never auto-refresh; re-renders are driven by action reloads.
   case never
-  /// Best-effort refresh `minutes` from now.
   case after(minutes: Double)
-  /// Refresh when the last entry's date passes.
   case atEnd
 
   func timelinePolicy(now: Date) -> TimelineReloadPolicy {
@@ -70,17 +68,10 @@ public enum RNWReload: Sendable {
   }
 }
 
-/// A reusable TimelineProvider driven by a widget NAME (so one provider type
-/// serves every registered widget). It boots Hermes via RNWidgetRuntime to build
-/// the entry's [WidgetNode] tree and applies the chosen reload policy.
+/// A reusable TimelineProvider driven by a widget NAME.
 public struct RNWTimelineProvider: TimelineProvider {
-  /// The registered widget name (matches a `registerWidget` in the JS bundle).
-  /// `nil` renders the default/only registered widget.
   public let widgetName: String?
   public let mode: RNWRenderMode
-  /// An optional hardcoded reload. When nil (the default) the widget's declarative
-  /// RefreshPolicy (read via `__RNW_WIDGET_POLICY`) drives the cadence; set it to
-  /// pin a reload regardless of what the bundle declared.
   public let reloadOverride: RNWReload?
 
   public init(
@@ -94,106 +85,200 @@ public struct RNWTimelineProvider: TimelineProvider {
   }
 
   public func placeholder(in context: Context) -> RNWEntry {
-    // No Hermes boot in a placeholder: an empty tree → RNWWidgetView's
-    // placeholder branch (the gallery/loading card).
-    RNWEntry(date: Date(), nodes: [], cellSize: context.displaySize)
+    // Fast synchronous placeholder: if a size-scoped last-known-good tree is
+    // cached on disk we can display it immediately; otherwise empty -> fallback.
+    // Load light and dark slots independently so a dark-only LKG still renders
+    // in Dark Mode without polluting light mode.
+    let size = context.displaySize
+    let fontScale = RNWidgetMetrics.currentFontScale()
+    let lightNodes = RNWidgetStorage
+      .loadLKG(widget: widgetName, cellSize: size)
+      .map { WidgetTree.parse($0) } ?? []
+    let darkNodes = RNWidgetStorage
+      .loadLKG(widget: widgetName, cellSize: size, variant: "dark")
+      .map { WidgetTree.parse($0) }
+    let hasDark = (darkNodes?.isEmpty == false)
+    if !lightNodes.isEmpty || hasDark {
+      return RNWEntry(
+        date: Date(),
+        nodes: lightNodes,
+        cellSize: size,
+        fontScale: fontScale,
+        darkNodes: hasDark ? darkNodes : nil
+      )
+    }
+    return RNWEntry(date: Date(), nodes: [], cellSize: size, fontScale: fontScale)
   }
 
   public func getSnapshot(in context: Context, completion: @escaping (RNWEntry) -> Void) {
-    // The gallery preview. The static path can render synchronously; the load
-    // path must not hit the network for a snapshot, so it shows the placeholder.
+    // Gallery preview / snapshot. Both `.render` and `.load` render via the
+    // fast static path (no network): `.load` renders the widget's own static
+    // placeholder (component called with `data == undefined`) instead of a
+    // black "Loading…" card. Capture trait metrics BEFORE dispatching to GCD
+    // (UITraitCollection.current is thread-local and defaults to .unspecified
+    // on background worker threads). Never overwrite live LKG from a gallery
+    // preview or `.load` static placeholder.
     let size = context.displaySize
+    let widgetName = self.widgetName
+    let capturedScheme = RNWidgetMetrics.currentColorScheme()
+    let capturedFontScale = RNWidgetMetrics.currentFontScale()
+    let propsJSON: String
+    let allowSaveLKG: Bool
     switch mode {
-    case .render(let propsJSON):
-      let result = RNWidgetRuntime.render(propsJSON: propsJSON, widget: widgetName, cellSize: size)
-      completion(RNWEntry(date: Date(), nodes: result.nodes, cellSize: size))
+    case .render(let p):
+      propsJSON = p
+      allowSaveLKG = !context.isPreview
     case .load:
-      completion(RNWEntry(date: Date(), nodes: [], cellSize: size))
+      propsJSON = "{}"
+      allowSaveLKG = false
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let out = RNWidgetRuntime.renderWithPolicy(
+        propsJSON: propsJSON,
+        widget: widgetName,
+        cellSize: size,
+        colorScheme: capturedScheme,
+        fontScale: capturedFontScale,
+        renderBothColorSchemes: true,
+        saveLKG: allowSaveLKG
+      )
+      completion(
+        RNWEntry(
+          date: Date(),
+          nodes: out.nodes,
+          cellSize: size,
+          fontScale: out.fontScale,
+          darkNodes: out.darkNodes
+        )
+      )
     }
   }
 
   public func getTimeline(in context: Context, completion: @escaping (Timeline<RNWEntry>) -> Void) {
     let size = context.displaySize
-    switch mode {
-    case .render(let propsJSON):
-      // Synchronous registered-widget render. Reading the policy boots Hermes too,
-      // so still do this off the main thread to keep the (synchronous) View body
-      // free and to serialize the two boots behind the host semaphore.
-      DispatchQueue.global(qos: .userInitiated).async {
-        let result = RNWidgetRuntime.render(propsJSON: propsJSON, widget: widgetName, cellSize: size)
-        completion(buildTimeline(nodes: result.nodes, cellSize: size))
+    let widgetName = self.widgetName
+    let mode = self.mode
+    let reloadOverride = self.reloadOverride
+    // Capture system trait metrics on WidgetKit's entry thread before hopping
+    // to a background GCD queue.
+    let capturedScheme = RNWidgetMetrics.currentColorScheme()
+    let capturedFontScale = RNWidgetMetrics.currentFontScale()
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      // SINGLE Hermes boot returning light + dark trees AND declarative
+      // RefreshPolicy (so WidgetKit archives both Light and Dark variants
+      // natively without ever needing a second Hermes boot).
+      let out: RNWidgetRenderOutput
+      switch mode {
+      case .render(let propsJSON):
+        out = RNWidgetRuntime.renderWithPolicy(
+          propsJSON: propsJSON,
+          widget: widgetName,
+          cellSize: size,
+          colorScheme: capturedScheme,
+          fontScale: capturedFontScale,
+          renderBothColorSchemes: true
+        )
+      case .load:
+        out = RNWidgetRuntime.loadAndRenderWithPolicy(
+          widget: widgetName,
+          cellSize: size,
+          colorScheme: capturedScheme,
+          fontScale: capturedFontScale,
+          renderBothColorSchemes: true
+        )
       }
-    case .load:
-      // loadAndRender blocks on the network round-trip via the pump, so run it
-      // off the main thread; the host's process semaphore serializes the boot.
-      DispatchQueue.global(qos: .userInitiated).async {
-        let result = RNWidgetRuntime.loadAndRender(widget: widgetName, cellSize: size)
-        completion(buildTimeline(nodes: result.nodes, cellSize: size))
-      }
+      completion(
+        Self.buildTimeline(
+          output: out,
+          cellSize: size,
+          widgetName: widgetName,
+          reloadOverride: reloadOverride
+        )
+      )
     }
   }
 
-  /// Build the WidgetKit Timeline from a freshly produced render. When no explicit
-  /// `reloadOverride` is set, read the widget's declarative RefreshPolicy via
-  /// `__RNW_WIDGET_POLICY` and map it to the TimelineReloadPolicy and entry dates.
-  /// `atDates` lays one entry per declared date (all carrying the same
-  /// just-rendered tree); every other kind lays a single entry at `now`.
-  private func buildTimeline(nodes: [WidgetNode], cellSize: CGSize) -> Timeline<RNWEntry> {
+  private static func buildTimeline(
+    output: RNWidgetRenderOutput,
+    cellSize: CGSize,
+    widgetName: String?,
+    reloadOverride: RNWReload?
+  ) -> Timeline<RNWEntry> {
     let now = Date()
     if let override = reloadOverride {
-      // Pinned reload: single entry.
-      let entry = RNWEntry(date: now, nodes: nodes, cellSize: cellSize)
+      let entry = RNWEntry(
+        date: now,
+        nodes: output.nodes,
+        cellSize: cellSize,
+        fontScale: output.fontScale,
+        darkNodes: output.darkNodes
+      )
       return Timeline(entries: [entry], policy: override.timelinePolicy(now: now))
     }
-    let policy = RNWidgetRuntime.readPolicy(widget: widgetName)
+    let policy = output.policy
+    #if DEBUG
     RNWidgetRuntime.log.info(
-      "policy '\(widgetName ?? "default", privacy: .public)' -> \(String(describing: policy), privacy: .public)")
+      "policy '\(widgetName ?? "default", privacy: .public)' -> \(String(describing: policy), privacy: .public)"
+    )
+    #endif
     let dates = policy.entryDates(now: now)
-    let entries = dates.map { RNWEntry(date: $0, nodes: nodes, cellSize: cellSize) }
+    let entries = dates.map {
+      RNWEntry(
+        date: $0,
+        nodes: output.nodes,
+        cellSize: cellSize,
+        fontScale: output.fontScale,
+        darkNodes: output.darkNodes
+      )
+    }
     let reloadPolicy = policy.timelineReloadPolicy(now: now)
-    RNWidgetRuntime.log.info(
-      "mapped TimelineReloadPolicy=\(String(describing: reloadPolicy), privacy: .public) entries=\(entries.count)")
     return Timeline(entries: entries, policy: reloadPolicy)
   }
 }
 
 /// The reusable widget View: draws the entry's pre-rendered tree through the
-/// shared WidgetTreeView with the standard Button(intent:)/Link transport, and
-/// matches the system widget background to the tree's own root color. Consumers
-/// pass this straight into their `StaticConfiguration` content closure.
+/// shared WidgetTreeView with the standard Button(intent:)/Link transport,
+/// selects the dark-appearance tree automatically via `@Environment(\.colorScheme)`
+/// when WidgetKit archives Light + Dark snapshots, and matches the system widget
+/// background to the active tree's root color.
 public struct RNWWidgetView: View {
+  @Environment(\.colorScheme) private var colorScheme
   let entry: RNWEntry
 
   public init(entry: RNWEntry) {
     self.entry = entry
   }
 
+  private var activeNodes: [WidgetNode] {
+    if colorScheme == .dark, let dark = entry.darkNodes, !dark.isEmpty {
+      return dark
+    }
+    return entry.nodes
+  }
+
   public var body: some View {
+    let nodes = activeNodes
     Group {
-      if entry.nodes.isEmpty {
-        // Pre-fetch / gallery preview (the .load path's placeholder).
+      if nodes.isEmpty {
         Text("Loading…")
           .font(.caption)
-          .foregroundStyle(.white)
+          .foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         WidgetTreeView(
-          nodes: entry.nodes,
+          nodes: nodes,
           cellSize: cellSize,
-          interaction: RNWInteraction.widgetIntent
+          interaction: RNWInteraction.widgetIntent,
+          fontScale: entry.fontScale
         )
       }
     }
-    // iOS 17+ insets widget content (~16pt), showing the container background as
-    // a white margin. Match it to the tree's own root color so the (disabled)
-    // content-margin area never flashes white.
     .containerBackground(for: .widget) {
-      WidgetTreeView.rootBackground(entry.nodes) ?? .black
+      WidgetTreeView.rootBackground(nodes) ?? Color(.systemBackground)
     }
   }
 
-  /// The cell the tree was laid out for. Fall back to a typical medium cell if
-  /// the entry never recorded one (e.g. a default-constructed placeholder).
   private var cellSize: CGSize {
     entry.cellSize.width > 1 ? entry.cellSize : CGSize(width: 329, height: 155)
   }
@@ -201,9 +286,6 @@ public struct RNWWidgetView: View {
 
 @available(iOS 17.0, *)
 public extension RNWInteraction {
-  /// The standard WidgetKit interaction: a tap runs in THIS extension process
-  /// via AppIntents (Button(intent:) → RNWidgetActionIntent), the analogue of
-  /// the Android broadcast PendingIntent. Links open their destination URL.
   static var widgetIntent: RNWInteraction {
     RNWInteraction(
       button: { action, label in

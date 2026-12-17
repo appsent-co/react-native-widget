@@ -10,12 +10,25 @@ import { renderWidgetOnce } from '../../reconciler/render';
 import { resolveStyle } from '../../reconciler/resolveStyle';
 import { parseObject, parseValue } from '../../runtime/jsonSafe';
 import type { SerializedNode } from '../../reconciler/types';
+import { loadRenderContext } from './renderContext';
 import { loadStorageSnapshot } from './storage';
 import {
   DEFAULT_WIDGET,
   getWidget,
   registeredWidgetNames,
 } from './registerWidget';
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __RNW_LAST_ERROR: string | null | undefined;
+}
+
+/** Record (or clear) the last render error so native hosts can reliably detect
+ *  a failure for last-known-good (LKG) fallback + error hooks without changing
+ *  `__RNW_WIDGET_RENDER`'s bare `SerializedNode[]` return contract. */
+function setLastError(message: string | null): void {
+  globalThis.__RNW_LAST_ERROR = message;
+}
 
 /** Build a tiny on-widget error card so failures are visible rather than a
  *  blank/zero-size widget. Shape matches what `WidgetRenderer` (Android)
@@ -44,18 +57,22 @@ function errorTree(message: string): SerializedNode[] {
 }
 
 /** Render options the native host passes alongside props: the widget cell size
- *  (dp) for the Yoga layout pass, and which registered widget to render. */
+ *  (dp) for the Yoga layout pass, which registered widget to render, and host
+ *  appearance/accessibility context (`colorScheme`, `fontScale`). */
 interface RenderOpts {
   width?: number;
   height?: number;
   widget?: string;
+  colorScheme?: 'light' | 'dark';
+  fontScale?: number;
 }
 
 /**
  * Render a registered widget to its serialized tree JSON, with Yoga frames
  * attached when a cell size is provided. Never throws: a parse or render
  * failure becomes an on-widget error card so the launcher always has something
- * to draw. This is the function `__RNW_WIDGET_RENDER` delegates to.
+ * to draw (and sets `globalThis.__RNW_LAST_ERROR` so production native hosts
+ * can substitute a last-known-good snapshot and invoke their error hook).
  */
 export function renderRegisteredWidget(
   propsJson: string,
@@ -63,6 +80,7 @@ export function renderRegisteredWidget(
   storageJson?: string,
   dataJson?: string
 ): string {
+  setLastError(null);
   // Load WidgetStorage so components can read it synchronously during render.
   loadStorageSnapshot(storageJson);
   const props = parseObject(propsJson, 'props');
@@ -70,27 +88,44 @@ export function renderRegisteredWidget(
   // The loader's result, injected as the `data` prop when present.
   const data = parseValue(dataJson, 'data');
   const widgetName = typeof opts.widget === 'string' ? opts.widget : DEFAULT_WIDGET;
+  const ctx = loadRenderContext({
+    colorScheme: opts.colorScheme,
+    fontScale: opts.fontScale,
+    width: opts.width,
+    height: opts.height,
+    widget: widgetName,
+  });
 
   const Component = getWidget(widgetName);
   if (!Component) {
     const known = registeredWidgetNames().join(', ') || '(none)';
-    return JSON.stringify(
-      errorTree(
-        `No widget registered for "${widgetName}". Registered: ${known}. ` +
-          `Call registerWidget(Component) in your bundle entry.`
-      )
-    );
+    const msg =
+      `No widget registered for "${widgetName}". Registered: ${known}. ` +
+      `Call registerWidget(Component) in your bundle entry.`;
+    setLastError(msg);
+    return JSON.stringify(errorTree(msg));
   }
 
   try {
-    const componentProps = data !== undefined ? { ...props, data } : props;
+    let componentProps: Record<string, unknown> =
+      data !== undefined ? { ...props, data } : props;
+    // Also thread `colorScheme` as a prop when explicitly supplied by native
+    // opts (and not already overridden in props), so widgets can read either
+    // `useColorScheme()` or `props.colorScheme`.
+    if (
+      (opts.colorScheme === 'light' || opts.colorScheme === 'dark') &&
+      !Object.prototype.hasOwnProperty.call(componentProps, 'colorScheme')
+    ) {
+      componentProps = { ...componentProps, colorScheme: ctx.colorScheme };
+    }
     const tree = renderWidgetOnce(createElement(Component, componentProps));
     if (typeof opts.width === 'number' && typeof opts.height === 'number') {
-      computeLayout(tree, opts.width, opts.height);
+      computeLayout(tree, opts.width, opts.height, { fontScale: ctx.fontScale });
     }
     return JSON.stringify(tree);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    setLastError(msg);
     // eslint-disable-next-line no-console
     console.error(`[react-native-widget] render failed: ${msg}`);
     return JSON.stringify(errorTree(`Render error: ${msg}`));

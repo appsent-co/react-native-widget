@@ -25,6 +25,12 @@ export {
 } from '../../authoring/registry/loader';
 
 export { getWidgetStorage, setWidgetStorage } from '../../authoring/registry/storage';
+export {
+  useColorScheme,
+  useWidgetContext,
+  type ColorScheme,
+  type WidgetRenderContext,
+} from '../../authoring/registry/renderContext';
 
 export { renderWidgetOnce } from '../../reconciler/render';
 export { createWidgetComponent } from '../../reconciler/createWidgetComponent';

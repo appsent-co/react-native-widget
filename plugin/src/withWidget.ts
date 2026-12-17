@@ -1027,20 +1027,23 @@ export function reconcilePreviewImage(
 
 /**
  * Build the per-widget provider .kt template substitutions:
- *   • `<widgetNameArg>`     — `` (default) or `, "weather"` (3rd HermesWidgetHost arg).
- *   • `<rootPropsOverride>` — `` (default) or a `rootProps()` override carrying the
+ *   • `<widgetNameArg>`       — `` (default) or `, "weather"` (3rd HermesWidgetHost arg).
+ *   • `<rootPropsOverride>`   — `` (default) or a `rootProps()` override carrying the
  *     spec's static props as escaped JSON, so the Android render receives the same
  *     props the iOS provider gets (4-space indented, trailing newline).
- *   • `<dataDrivenOverrides>` — `` (default) or the isDataDriven()/widgetName()
- *     overrides (4-space indented, trailing newline so the `}` lands on its own line)
- *     that BaseWidgetProvider's hooks read to run the loader/fetch path.
+ *   • `<dataDrivenOverrides>` — `` (default) or `override fun isDataDriven(): Boolean = true`
+ *     so BaseWidgetProvider routes updates through the loader/RefreshWorker path.
+ *   • `<widgetNameOverride>`  — `` (unnamed) or `override fun widgetName(): String = ...`
+ *     so loader ctx, LKG keys, and `WidgetErrorHandler.onRenderError` always receive
+ *     the registered widget name for both static and data-driven providers.
  */
-function providerTemplateValues(widget: ResolvedAndroidWidget): {
+export function providerTemplateValues(widget: ResolvedAndroidWidget): {
   widgetNameArg: string;
   rootPropsOverride: string;
   dataDrivenOverrides: string;
+  widgetNameOverride: string;
 } {
-  const widgetNameArg = widget.name ? `, ${JSON.stringify(widget.name)}` : '';
+  const widgetNameArg = widget.name ? `, ${kotlinString(widget.name)}` : '';
   // Static props → a rootProps() override (escaped JSON in a Kotlin literal).
   // Skipped for data-driven widgets (the loader supplies data; static props are
   // ignored, mirroring iOS where `.load` wins over `.render(propsJSON:)`) and
@@ -1049,12 +1052,37 @@ function providerTemplateValues(widget: ResolvedAndroidWidget): {
     !widget.dataDriven && widget.propsJSON && widget.propsJSON !== '{}'
       ? `    override fun rootProps(context: Context): String = ${kotlinString(widget.propsJSON)}\n`
       : '';
-  const dataDrivenOverrides =
-    widget.dataDriven && widget.name
-      ? `    override fun isDataDriven(): Boolean = true\n` +
-        `    override fun widgetName(): String = ${JSON.stringify(widget.name)}\n`
-      : '';
-  return { widgetNameArg, rootPropsOverride, dataDrivenOverrides };
+  const dataDrivenOverrides = widget.dataDriven
+    ? `    override fun isDataDriven(): Boolean = true\n`
+    : '';
+  const widgetNameOverride = widget.name
+    ? `    override fun widgetName(): String = ${kotlinString(widget.name)}\n`
+    : '';
+  return { widgetNameArg, rootPropsOverride, dataDrivenOverrides, widgetNameOverride };
+}
+
+/**
+ * Render one Android provider `.kt` file from a resolved Android widget.
+ * Pure + deterministic so unit tests can assert generated Kotlin directly.
+ */
+export function renderAndroidWidgetProvider(
+  widget: ResolvedAndroidWidget
+): string {
+  const lastDot = widget.fqcn.lastIndexOf('.');
+  const pkg = lastDot === -1 ? '' : widget.fqcn.slice(0, lastDot);
+  const { widgetNameArg, rootPropsOverride, dataDrivenOverrides, widgetNameOverride } =
+    providerTemplateValues(widget);
+  return renderTemplate(
+    templatesDir('android-widget', 'RnwWidgetProvider.kt.tmpl'),
+    {
+      package: pkg,
+      className: widget.className,
+      widgetNameArg,
+      rootPropsOverride,
+      dataDrivenOverrides,
+      widgetNameOverride,
+    }
+  );
 }
 
 function withWidgetGeneratedAndroid(
@@ -1075,22 +1103,11 @@ function withWidgetGeneratedAndroid(
         const lastDot = widget.fqcn.lastIndexOf('.');
         const pkg = lastDot === -1 ? '' : widget.fqcn.slice(0, lastDot);
         const pkgPath = pkg.split('.').join(path.sep);
-        const { widgetNameArg, rootPropsOverride, dataDrivenOverrides } =
-          providerTemplateValues(widget);
 
         // java/<pkgPath>/<className>.kt
         writeIfMissing(
           path.join(mainRoot, 'java', pkgPath, `${widget.className}.kt`),
-          renderTemplate(
-            templatesDir('android-widget', 'RnwWidgetProvider.kt.tmpl'),
-            {
-              package: pkg,
-              className: widget.className,
-              widgetNameArg,
-              rootPropsOverride,
-              dataDrivenOverrides,
-            }
-          )
+          renderAndroidWidgetProvider(widget)
         );
 
         // res/xml/<infoResource>.xml — points at this widget's description string.

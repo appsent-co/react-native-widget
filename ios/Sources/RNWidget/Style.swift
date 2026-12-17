@@ -1,6 +1,7 @@
 // Reader over the `style` object inside a node's props. Reads the subset of RN
-// styles the renderer uses (backgroundColor, color, fontSize). Values are RN
-// units (points for sizes), passed straight to SwiftUI.
+// styles the renderer uses (backgroundColor, color, fontSize, fontWeight,
+// textAlign, lineHeight, borderRadius). Values are RN units (points for sizes),
+// passed straight to SwiftUI.
 
 import SwiftUI
 
@@ -17,6 +18,50 @@ public struct Style {
 
   public func str(_ key: String) -> String? {
     style[key]?.stringValue
+  }
+
+  /// RN `fontWeight` ("100".."900", "normal", "bold", etc.) mapped to SwiftUI
+  /// `Font.Weight`. Accepts both string and numeric JSON values.
+  public var fontWeight: Font.Weight {
+    let raw: String?
+    if let s = style["fontWeight"]?.stringValue {
+      raw = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    } else if let n = style["fontWeight"]?.doubleValue, n.isFinite {
+      raw = String(Int(n))
+    } else {
+      raw = nil
+    }
+    switch raw {
+    case "100", "ultralight": return .ultraLight
+    case "200", "thin": return .thin
+    case "300", "light": return .light
+    case "500", "medium": return .medium
+    case "600", "semibold": return .semibold
+    case "700", "bold": return .bold
+    case "800", "heavy": return .heavy
+    case "900", "black": return .black
+    default: return .regular
+    }
+  }
+
+  /// RN `textAlign` ("left" | "center" | "right" | "justify" | "auto") mapped
+  /// to SwiftUI `TextAlignment` (for multi-line alignment inside `Text`).
+  public var textAlignment: TextAlignment {
+    switch str("textAlign")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "center": return .center
+    case "right": return .trailing
+    default: return .leading
+    }
+  }
+
+  /// Companion horizontal `Alignment` for `.frame(width:height:alignment:)` so
+  /// single-line text also honors `textAlign` inside its Yoga box.
+  public var textFrameAlignment: Alignment {
+    switch str("textAlign")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "center": return .top
+    case "right": return .topTrailing
+    default: return .topLeading
+    }
   }
 
   /// Read a color style key. Colors are resolved in JS: every input (hex, named,

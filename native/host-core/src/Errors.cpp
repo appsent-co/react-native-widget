@@ -5,15 +5,22 @@
 namespace rnwcore {
 
 std::string jsonEscape(const std::string& in) {
+  static const char kHex[] = "0123456789abcdef";
   std::string out;
   out.reserve(in.size() + 16);
-  for (char c : in) {
+  for (unsigned char c : in) {
     switch (c) {
       case '"':
         out += "\\\"";
         break;
       case '\\':
         out += "\\\\";
+        break;
+      case '\b':
+        out += "\\b";
+        break;
+      case '\f':
+        out += "\\f";
         break;
       case '\n':
         out += "\\n";
@@ -25,20 +32,28 @@ std::string jsonEscape(const std::string& in) {
         out += "\\t";
         break;
       default:
-        out += c;
+        if (c < 0x20) {
+          out += "\\u00";
+          out += kHex[(c >> 4) & 0x0f];
+          out += kHex[c & 0x0f];
+        } else {
+          out += static_cast<char>(c);
+        }
+        break;
     }
   }
   return out;
 }
 
 // Minimal error card matching the SerializedNode[] shape the renderers consume,
-// so a native-side failure still draws something.
+// using canonical rgba(...) colors (the only format native Style parsers accept)
+// so a native-side failure draws cleanly in DEBUG builds.
 std::string errorCardJson(const std::string& message) {
   const std::string escaped = jsonEscape(message);
   return "[{\"tag\":1,\"kind\":\"element\",\"type\":\"View\",\"props\":{\"style\""
-         ":{\"padding\":12,\"backgroundColor\":\"#7F1D1D\"}},\"children\":[{"
+         ":{\"padding\":12,\"backgroundColor\":\"rgba(127,29,29,1)\"}},\"children\":[{"
          "\"tag\":2,\"kind\":\"element\",\"type\":\"Text\",\"props\":{\"style\":"
-         "{\"color\":\"#FECACA\",\"fontSize\":12}},\"children\":[{\"tag\":3,"
+         "{\"color\":\"rgba(254,202,202,1)\",\"fontSize\":12}},\"children\":[{\"tag\":3,"
          "\"kind\":\"text\",\"text\":\"" +
          escaped + "\"}]}]}]";
 }

@@ -56,8 +56,15 @@ object WidgetPreviewRenderer {
         val host = HermesWidgetHost(appCtx, "widget.bundle.js", widgetName)
         // Static render with the spec defaults (no ActionContext → inert preview,
         // which is correct: a picker preview is non-interactive).
-        val treeJson = host.render(propsJson, cellWidthDp, cellHeightDp, WidgetStorage(appCtx).load())
-        val remoteViews = WidgetRenderer(appCtx).render(WidgetTree.parse(treeJson), action = null)
+        val result = host.renderWithPolicy(
+            props = propsJson,
+            widthDp = cellWidthDp,
+            heightDp = cellHeightDp,
+            storageJson = WidgetStorage(appCtx).load(),
+            colorScheme = BaseWidgetProvider.currentColorScheme(appCtx),
+            fontScale = BaseWidgetProvider.currentFontScale(appCtx),
+        )
+        val remoteViews = WidgetRenderer(appCtx).render(WidgetTree.parse(result.treeJson), action = null)
 
         val widthPx = dpToPx(appCtx, cellWidthDp)
         val heightPx = dpToPx(appCtx, cellHeightDp)

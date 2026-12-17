@@ -6,18 +6,14 @@ import kotlinx.serialization.json.floatOrNull
 
 /**
  * Reader over the `style` object inside a node's props, exposing the supported RN
- * style subset. Values are RN units (dp for sizes, sp for font size) — the renderer
- * passes them to RemoteViews with the matching TypedValue.COMPLEX_UNIT_*.
+ * style subset (colors, typography, borderRadius, layout).
  */
 class Style(private val style: JsonObject?) {
 
     fun num(key: String): Float? =
         (style?.get(key) as? JsonPrimitive)?.floatOrNull
 
-    /**
-     * RN `borderRadius` in dp, or null when absent / non-positive. A 0 or missing
-     * radius leaves the box square, matching iOS which only clips when radius > 0.
-     */
+    /** RN `borderRadius` in dp, or null when absent / non-positive. */
     fun borderRadius(): Float? = num("borderRadius")?.takeIf { it > 0f }
 
     fun str(key: String): String? {
@@ -26,11 +22,22 @@ class Style(private val style: JsonObject?) {
         return null
     }
 
+    /** RN `fontWeight` as normalized string ("100".."900", "bold", "semibold",
+     *  etc.), accepting both string and numeric JSON values. */
+    fun fontWeight(): String? {
+        val prim = style?.get("fontWeight") as? JsonPrimitive ?: return null
+        return prim.content.trim().lowercase().takeIf { it.isNotEmpty() }
+    }
+
+    /** RN `textAlign` ("left" | "center" | "right" | "justify" | "auto"). */
+    fun textAlign(): String? = str("textAlign")?.trim()?.lowercase()
+
+    /** RN `lineHeight` in sp/dp, or null when absent / non-positive. */
+    fun lineHeight(): Float? = num("lineHeight")?.takeIf { it > 0f }
+
     /**
-     * Read a color style key. Colors are resolved in JS: every input — hex, named,
-     * shorthand — is normalised to the canonical `rgba(r,g,b,a)` form (r/g/b ints
-     * 0-255, a float 0-1) before it crosses to native, so this side reads only that
-     * form. Returns an Android ARGB Int, or null if absent or not the canonical form.
+     * Read a color style key. Colors are resolved in JS to canonical
+     * `rgba(r,g,b,a)` before crossing to native.
      */
     fun color(key: String): Int? {
         val raw = str(key) ?: return null
@@ -43,9 +50,8 @@ class Style(private val style: JsonObject?) {
     companion object {
         fun of(props: JsonObject): Style = Style(props["style"] as? JsonObject)
 
-        // Matches the canonical "rgba(r,g,b,a)" color form.
         private val RGBA = Regex(
-            """^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$"""
+            """^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$""",
         )
 
         /** Parse the canonical `rgba(r,g,b,a)` form to an Android ARGB Int. */

@@ -52,37 +52,32 @@ object ReactWidgetCenterEngine {
      * reads this exact store, so the next render reflects it.
      */
     fun setWidgetState(context: Context, widgetId: String?, stateJson: String) {
-        val normalized = normalizeObjectJson(stateJson)
-        WidgetStorage(context.applicationContext).save(normalized)
-        Log.i(TAG, "ReactWidgetCenter.setWidgetState(id=${widgetId ?: "*"}) -> $normalized")
-        reloadWidget(context, widgetId)
+        val appContext = context.applicationContext
+        val debuggable = isDebuggable(appContext)
+        val normalized = normalizeObjectJson(stateJson, debuggable)
+        WidgetStorage(appContext).save(normalized)
+        if (debuggable) {
+            Log.i(TAG, "ReactWidgetCenter.setWidgetState(id=${widgetId ?: "*"}) -> $normalized")
+        } else {
+            Log.i(TAG, "ReactWidgetCenter.setWidgetState(id=${widgetId ?: "*"}) bytes=${normalized.length}")
+        }
+        reloadWidget(appContext, widgetId)
     }
 
     /**
      * Shallow-merge [patchJson]'s top-level keys into the persisted state
-     * (read-modify-write), then re-render. Only the changed keys are sent;
-     * existing keys not in the patch are preserved. A `null` patch value deletes
-     * that key, so callers can clear a field.
+     * atomically inside a single DataStore transaction, then re-render.
      */
     fun mergeWidgetState(context: Context, widgetId: String?, patchJson: String) {
         val appContext = context.applicationContext
-        val storage = WidgetStorage(appContext)
-        val current = parseObject(storage.load())
-        val patch = parseObject(patchJson)
-        // Top-level shallow merge: patch keys overwrite; explicit JSON null deletes.
-        val keys = patch.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            if (patch.isNull(key)) {
-                current.remove(key)
-            } else {
-                current.put(key, patch.get(key))
-            }
+        val debuggable = isDebuggable(appContext)
+        val merged = WidgetStorage(appContext).merge(patchJson)
+        if (debuggable) {
+            Log.i(TAG, "ReactWidgetCenter.mergeWidgetState(id=${widgetId ?: "*"}) patch=$patchJson -> $merged")
+        } else {
+            Log.i(TAG, "ReactWidgetCenter.mergeWidgetState(id=${widgetId ?: "*"}) bytes=${merged.length}")
         }
-        val merged = current.toString()
-        storage.save(merged)
-        Log.i(TAG, "ReactWidgetCenter.mergeWidgetState(id=${widgetId ?: "*"}) patch=$patchJson -> $merged")
-        reloadWidget(context, widgetId)
+        reloadWidget(appContext, widgetId)
     }
 
     /**
@@ -227,18 +222,19 @@ object ReactWidgetCenterEngine {
     private fun matchesId(flattened: String, className: String, id: String): Boolean =
         flattened == id || className == id || className.endsWith(".$id") || className.endsWith(id)
 
-    /** Parse a JSON object string defensively; a malformed/empty/non-object blob
-     *  becomes an empty object so the merge/read paths never throw. */
-    private fun parseObject(json: String): JSONObject = try {
+    private fun parseObject(json: String, debuggable: Boolean): JSONObject = try {
         JSONObject(json)
     } catch (e: Exception) {
-        Log.e(TAG, "ReactWidgetCenter: bad object json, treating as empty: $json", e)
+        if (debuggable) {
+            Log.e(TAG, "ReactWidgetCenter: bad object json, treating as empty: $json", e)
+        } else {
+            Log.e(TAG, "ReactWidgetCenter: bad object json (bytes=${json.length}), treating as empty", e)
+        }
         JSONObject()
     }
 
-    /** Re-serialize through JSONObject so we persist a canonical object blob even
-     *  if the caller sent whitespace/extra text; non-objects collapse to "{}". */
-    private fun normalizeObjectJson(json: String): String = parseObject(json).toString()
+    private fun normalizeObjectJson(json: String, debuggable: Boolean): String =
+        parseObject(json, debuggable).toString()
 
     /** The single shared dev-bundle path the staged source is written to and the
      *  render path reads from: `<filesDir>/rnw-dev/widget.bundle.js`. Mirrors the

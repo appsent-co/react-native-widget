@@ -84,15 +84,17 @@ export default function App() {
   // on-device, and re-render from the new persisted state.
   const onAction = useCallback<NonNullable<WidgetInteraction['onAction']>>(
     (action: ActionDescriptor) => {
-      const env = JSON.parse(
+      Promise.resolve(
         invokeAction(
           action.name,
           JSON.stringify(action.params),
           JSON.stringify({ count }),
         ),
-      ) as { ok: boolean; state?: { count?: number } };
-      const next = env.state?.count;
-      if (typeof next === 'number') setCount(next);
+      ).then((raw) => {
+        const env = JSON.parse(raw) as { ok: boolean; state?: { count?: number } };
+        const next = env.state?.count;
+        if (typeof next === 'number') setCount(next);
+      });
     },
     [count],
   );
