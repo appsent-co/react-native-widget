@@ -1,17 +1,5 @@
-// The single color resolver shared by both platforms. Every color input is
-// resolved here to one canonical form so each native side reads the identical
-// value with no parser of its own:
-//
-//   CANONICAL FORM:  "rgba(r,g,b,a)"   r,g,b ints 0-255   a float 0-1
-//   (e.g. "rgba(255,0,0,0.502)")
-//
-// Resolution runs before serialization (see serialize.ts), so the node tree that
-// crosses to native already carries canonical rgba strings. The native style
-// readers recognise only `rgba(r,g,b,a)` and need no hex/named/alpha-order logic,
-// which keeps the two platforms byte-for-byte in agreement.
-//
-// Unknown / invalid colors resolve to `undefined`; the caller drops the key, so a
-// bad color sets no color on either platform.
+// Native adapters consume canonical rgba(r,g,b,a). Keep the accepted names
+// and alpha precision in sync with protocol/fixtures/colors.json.
 
 /** Style keys whose values are colors and must be resolved to canonical rgba.
  *  Layout keys are handled elsewhere and left untouched. */
@@ -31,7 +19,7 @@ const COLOR_KEYS = new Set([
 // byte-for-byte (rather than using platform-adaptive system colors that differ
 // between light/dark or across OSes). 'transparent' and 'clear' both map to
 // fully-transparent black.
-const NAMED: Record<string, [number, number, number, number]> = {
+const NAMED_COLORS: Record<string, [number, number, number, number]> = {
   transparent: [0, 0, 0, 0],
   clear: [0, 0, 0, 0],
   black: [0, 0, 0, 1],
@@ -115,14 +103,14 @@ function parseHex(hex: string): string | undefined {
  *  Accepts integer or float channels and an optional alpha; channels outside
  *  0-255 / alpha outside 0-1 are clamped. Returns undefined if malformed. */
 function parseFunctional(input: string): string | undefined {
-  const m = input.match(
+  const match = input.match(
     /^rgba?\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*(?:,\s*([-\d.]+)\s*)?\)$/i
   );
-  if (!m) return undefined;
-  const r = Number(m[1]);
-  const g = Number(m[2]);
-  const b = Number(m[3]);
-  const a = m[4] === undefined ? 1 : Number(m[4]);
+  if (!match) return undefined;
+  const r = Number(match[1]);
+  const g = Number(match[2]);
+  const b = Number(match[3]);
+  const a = match[4] === undefined ? 1 : Number(match[4]);
   if ([r, g, b, a].some((n) => Number.isNaN(n))) return undefined;
   return rgba(r, g, b, a);
 }
@@ -142,10 +130,10 @@ export function resolveColor(input: unknown): string | undefined {
   if (/^rgba?\(/i.test(raw)) {
     return parseFunctional(raw);
   }
-  const named = NAMED[raw.toLowerCase()];
-  if (named) return rgba(named[0], named[1], named[2], named[3]);
-
-  return undefined;
+  const name = raw.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(NAMED_COLORS, name)
+    ? rgba(...NAMED_COLORS[name])
+    : undefined;
 }
 
 /**

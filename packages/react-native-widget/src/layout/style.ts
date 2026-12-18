@@ -50,61 +50,44 @@ const WRAP: Record<string, number> = {
 
 /** Accept a length the way RN does: number (dp), "<n>%", or "auto". Anything
  *  else is ignored (returns undefined). */
-function len(value: unknown): number | string | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
+function readLength(value: unknown): number | string | undefined {
   if (typeof value === 'string' && (value === 'auto' || value.endsWith('%'))) {
     return value;
   }
-  return undefined;
+  return finiteNumber(value);
 }
 
-function num(value: unknown): number | undefined {
+export function finiteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 function enumOf(map: Record<string, number>, value: unknown): number | undefined {
-  return typeof value === 'string' && value in map ? map[value] : undefined;
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(map, value)
+    ? map[value]
+    : undefined;
 }
 
-/** Build an Edges object for a property family (e.g. "margin"). Reads
- *  `<base>`, `<base>Horizontal/Vertical`, and `<base>Left/Top/Right/Bottom`
- *  plus `<base>Start/End`. */
-function edges(s: StyleRecord, base: string): Edges | undefined {
-  const e: Edges = {};
-  const set = (k: keyof Edges, raw: unknown) => {
-    const v = len(raw);
-    if (v !== undefined) e[k] = v;
+// Position insets use unprefixed keys. Margin and padding also support a
+// shorthand for all edges or a single axis.
+function edges(style: StyleRecord, prefix: 'margin' | 'padding' | ''): Edges | undefined {
+  const result: Edges = {};
+  const add = (edge: keyof Edges, key: string) => {
+    const length = readLength(style[key]);
+    if (length !== undefined) result[edge] = length;
   };
-  set('all', s[base]);
-  set('horizontal', s[`${base}Horizontal`]);
-  set('vertical', s[`${base}Vertical`]);
-  set('left', s[`${base}Left`]);
-  set('top', s[`${base}Top`]);
-  set('right', s[`${base}Right`]);
-  set('bottom', s[`${base}Bottom`]);
-  set('start', s[`${base}Start`]);
-  set('end', s[`${base}End`]);
-  return Object.keys(e).length > 0 ? e : undefined;
-}
-
-/** Position insets live as top-level style keys (left/top/right/bottom/...). */
-function positionEdges(s: StyleRecord): Edges | undefined {
-  const e: Edges = {};
-  const set = (k: keyof Edges, raw: unknown) => {
-    const v = len(raw);
-    if (v !== undefined) e[k] = v;
-  };
-  set('left', s.left);
-  set('top', s.top);
-  set('right', s.right);
-  set('bottom', s.bottom);
-  set('start', s.start);
-  set('end', s.end);
-  return Object.keys(e).length > 0 ? e : undefined;
+  if (prefix) {
+    add('all', prefix);
+    add('horizontal', prefix + 'Horizontal');
+    add('vertical', prefix + 'Vertical');
+  }
+  for (const edge of ['left', 'top', 'right', 'bottom', 'start', 'end'] as const) {
+    add(edge, prefix ? prefix + edge[0].toUpperCase() + edge.slice(1) : edge);
+  }
+  return Object.keys(result).length ? result : undefined;
 }
 
 export function styleToYoga(style: StyleRecord | undefined): YogaStyleIR {
-  const s = style ?? {};
+  const input = style ?? {};
   const out: YogaStyleIR = {};
 
   const assign = <K extends keyof YogaStyleIR>(
@@ -114,43 +97,43 @@ export function styleToYoga(style: StyleRecord | undefined): YogaStyleIR {
     if (value !== undefined) out[key] = value;
   };
 
-  assign('flexDirection', enumOf(FLEX_DIRECTION, s.flexDirection));
-  assign('justifyContent', enumOf(JUSTIFY, s.justifyContent));
-  assign('alignItems', enumOf(ALIGN, s.alignItems));
-  assign('alignSelf', enumOf(ALIGN, s.alignSelf));
-  assign('alignContent', enumOf(ALIGN, s.alignContent));
-  assign('flexWrap', enumOf(WRAP, s.flexWrap));
-  if (s.position === 'absolute') out.positionType = PositionType.Absolute;
-  else if (s.position === 'relative') out.positionType = PositionType.Relative;
-  if (s.display === 'none') out.display = Display.None;
+  assign('flexDirection', enumOf(FLEX_DIRECTION, input.flexDirection));
+  assign('justifyContent', enumOf(JUSTIFY, input.justifyContent));
+  assign('alignItems', enumOf(ALIGN, input.alignItems));
+  assign('alignSelf', enumOf(ALIGN, input.alignSelf));
+  assign('alignContent', enumOf(ALIGN, input.alignContent));
+  assign('flexWrap', enumOf(WRAP, input.flexWrap));
+  if (input.position === 'absolute') out.positionType = PositionType.Absolute;
+  else if (input.position === 'relative') out.positionType = PositionType.Relative;
+  if (input.display === 'none') out.display = Display.None;
 
   // `flex` shorthand (RN semantics): flex:n>0 -> grow n, shrink 1, basis 0.
-  const flex = num(s.flex);
+  const flex = finiteNumber(input.flex);
   if (flex !== undefined && flex > 0) {
     out.flexGrow = flex;
     out.flexShrink = 1;
     out.flexBasis = 0;
   }
   // Explicit longhands win over the shorthand.
-  assign('flexGrow', num(s.flexGrow));
-  assign('flexShrink', num(s.flexShrink));
-  assign('flexBasis', len(s.flexBasis));
+  assign('flexGrow', finiteNumber(input.flexGrow));
+  assign('flexShrink', finiteNumber(input.flexShrink));
+  assign('flexBasis', readLength(input.flexBasis));
 
-  assign('width', len(s.width));
-  assign('height', len(s.height));
-  assign('minWidth', len(s.minWidth));
-  assign('minHeight', len(s.minHeight));
-  assign('maxWidth', len(s.maxWidth));
-  assign('maxHeight', len(s.maxHeight));
-  assign('aspectRatio', num(s.aspectRatio));
+  assign('width', readLength(input.width));
+  assign('height', readLength(input.height));
+  assign('minWidth', readLength(input.minWidth));
+  assign('minHeight', readLength(input.minHeight));
+  assign('maxWidth', readLength(input.maxWidth));
+  assign('maxHeight', readLength(input.maxHeight));
+  assign('aspectRatio', finiteNumber(input.aspectRatio));
 
-  assign('margin', edges(s, 'margin'));
-  assign('padding', edges(s, 'padding'));
-  assign('position', positionEdges(s));
+  assign('margin', edges(input, 'margin'));
+  assign('padding', edges(input, 'padding'));
+  assign('position', edges(input, ''));
 
-  const gapAll = num(s.gap);
-  const rowGap = num(s.rowGap);
-  const columnGap = num(s.columnGap);
+  const gapAll = finiteNumber(input.gap);
+  const rowGap = finiteNumber(input.rowGap);
+  const columnGap = finiteNumber(input.columnGap);
   if (gapAll !== undefined || rowGap !== undefined || columnGap !== undefined) {
     out.gap = {};
     if (gapAll !== undefined) out.gap.all = gapAll;

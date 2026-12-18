@@ -1,6 +1,8 @@
 // Smoke test: the reconciler core produces a correct, plain-JSON serialized
 // widget tree in bare Node — no native code, no Hermes. Run: pnpm test
 import { Component, createElement } from 'react';
+import { resolveColor } from '../packages/react-native-widget/src/reconciler/resolveStyle';
+import { styleToYoga } from '../packages/react-native-widget/src/layout/style';
 import { renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
 import type { SerializedElement, SerializedNode } from '../packages/react-native-widget/src/reconciler/types';
 
@@ -64,6 +66,9 @@ check(
   'row children texts are A and B',
   textOf(row.children[0]) === 'A' && textOf(row.children[1]) === 'B'
 );
+
+check('inherited names are invalid colors', resolveColor('constructor') === undefined);
+check('inherited names are invalid Yoga enums', styleToYoga({ alignItems: 'constructor' }).alignItems === undefined);
 
 // Function props dropped, action descriptors kept
 const noop = () => {};

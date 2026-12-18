@@ -37,30 +37,10 @@ export const Wrap = {
   WrapReverse: 2,
 } as const;
 
-/** Edge indices for margin/padding/border/position setters. */
-export const Edge = {
-  Left: 0,
-  Top: 1,
-  Right: 2,
-  Bottom: 3,
-  Start: 4,
-  End: 5,
-  Horizontal: 6,
-  Vertical: 7,
-  All: 8,
-} as const;
-
 export const PositionType = {
   Static: 0,
   Relative: 1,
   Absolute: 2,
-} as const;
-
-/** Gutter axis for `gap`. */
-export const Gutter = {
-  Column: 0,
-  Row: 1,
-  All: 2,
 } as const;
 
 export const Display = {
