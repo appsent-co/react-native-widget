@@ -23,7 +23,7 @@ the current call. Treat module variables as temporary.
 
 `globalThis.__RNWidget` is the single widget-specific bridge. C++ installs
 `__RNWidget.host` before bundle evaluation. JS adds `__RNWidget.runtime` to
-the same object.
+the same object. Importing the library outside this host creates no widget global.
 [Bridge types](../packages/react-native-widget/src/runtime/bridge.ts) and
 [registration](../packages/react-native-widget/src/runtime/abi.ts) define the
 contract. Widget authors use the package exports directly.
@@ -96,7 +96,7 @@ loader passes an empty string when its result contains no usable data.
 | Entry point | Result |
 | --- | --- |
 | `renderWidgetOnce(element)` | In-memory `SerializedNode[]` before layout |
-| `renderRegisteredWidget(propsJson, optsJson?, storageJson?, dataJson?, host?)` | String encoding the array. The optional fifth argument supplies layout services. |
+| `renderRegisteredWidget(propsJson, optsJson?, storageJson?, dataJson?, layout?)` | String encoding the array. Standalone callers can pass `{ engine, supportsTextMeasurement }` as the fifth argument. Font scale comes from `optsJson`. |
 | `runtime.render(...)` | Object containing the same `treeJson` string and `error`, which is `null` on success |
 
 An unknown widget or a rendering, layout or serialization exception produces a

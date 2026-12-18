@@ -36,10 +36,16 @@ function Counter({ count }: { count: number }) {
 // A standalone caller can supply layout without installing a Hermes host.
 registerWidget(() => <View />, 'standalone');
 const standalone = renderRegisteredWidget(
-  '{}', '{"widget":"standalone","width":90,"height":60}', undefined, undefined,
-  { engine: ({ nodes, width, height }) => nodes.map(() => ({ left: 0, top: 0, width: Number(width), height: Number(height) })) }
+  '{}',
+  '{"widget":"standalone","width":90,"height":60}',
+  undefined,
+  undefined,
+  {
+    engine: ({ nodes, width, height }) =>
+      nodes.map(() => ({ left: 0, top: 0, width: Number(width), height: Number(height) })),
+  }
 );
-check('standalone layout uses the caller’s engine', JSON.parse(standalone)[0].layout.width === 90);
+check('standalone layout uses the supplied engine', JSON.parse(standalone)[0].layout.width === 90);
 check('standalone render creates no widget global', !('__RNWidget' in globalThis));
 
 const tree = renderWidgetOnce(<Counter count={3} />);

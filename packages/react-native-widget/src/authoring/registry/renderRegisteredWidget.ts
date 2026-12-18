@@ -96,10 +96,7 @@ export function renderWithResult(
 
     const tree = renderWidgetOnce(createElement(Component, props));
     if (context.width !== undefined && context.height !== undefined) {
-      computeLayout(tree, context.width, context.height, {
-        ...layout,
-        fontScale: context.fontScale ?? layout?.fontScale,
-      });
+      computeLayout(tree, context.width, context.height, layout, context.fontScale);
     }
     return { treeJson: JSON.stringify(tree), error: null };
   } catch (e) {

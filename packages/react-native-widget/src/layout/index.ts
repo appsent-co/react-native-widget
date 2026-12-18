@@ -65,9 +65,6 @@ let warnedNoEngine = false;
 export interface ComputeLayoutOptions {
   engine?: YogaLayoutFn;
   supportsTextMeasurement?: boolean;
-  /** System text scale factor (Dynamic Type on iOS / configuration.fontScale on
-   *  Android). Defaults to 1. */
-  fontScale?: number;
 }
 
 /**
@@ -78,7 +75,8 @@ export function computeLayout(
   nodes: SerializedNode[],
   cellWidth: number,
   cellHeight: number,
-  options?: ComputeLayoutOptions
+  options?: ComputeLayoutOptions,
+  fontScale = 1
 ): void {
   const engine = options?.engine;
   if (typeof engine !== 'function') {
@@ -94,8 +92,6 @@ export function computeLayout(
   }
 
   const nativeTextMeasure = options?.supportsTextMeasurement === true;
-  const scale = finiteNumber(options?.fontScale);
-  const fontScale = scale !== undefined && scale > 0 ? scale : 1;
 
   const irNodes: YogaNodeIR[] = [];
   const refs: (SerializedNode | null)[] = [];
