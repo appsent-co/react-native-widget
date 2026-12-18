@@ -1,8 +1,4 @@
-// Swift facade over the ObjC++ Hermes host (RNWidgetHermesHost). Loads the JS
-// or precompiled `.hbc` bundle from a target's resources, runs the one-shot
-// host (single-boot returning both tree and RefreshPolicy), handles
-// last-known-good (LKG) snapshot fallback + error hooks in production, and
-// persists diff-merged WidgetStorage updates for actions.
+// Widget rendering and action dispatch share a single native Hermes host.
 
 import CoreGraphics
 import Foundation
@@ -87,11 +83,7 @@ public enum RNWidgetRuntime {
     return bundle.url(forResource: "widget.bundle", withExtension: "js")
   }
 
-  /// Single-boot static render + RefreshPolicy read. Eliminates the second
-  /// Hermes boot previously needed to read `__RNW_WIDGET_POLICY`.
-  /// When `renderBothColorSchemes` is `true`, renders both `"light"` (`nodes`)
-  /// and `"dark"` (`darkNodes`) inside the SAME Hermes boot so WidgetKit can
-  /// archive both appearances natively.
+  /// Render and read refresh policy in one boot, optionally rendering both appearances.
   public static func renderWithPolicy(
     propsJSON: String = "{}",
     widget: String? = nil,
@@ -104,49 +96,18 @@ public enum RNWidgetRuntime {
     saveLKG: Bool = true,
     in bundle: Bundle = .main
   ) -> RNWidgetRenderOutput {
-    let scheme = colorScheme ?? RNWidgetMetrics.currentColorScheme()
-    let scale = fontScale ?? RNWidgetMetrics.currentFontScale()
-    let canonicalConfig = Self.canonicalConfigJSON(configJSON)
-    let lkgScope = Self.lkgVariantPrefix(configJSON: canonicalConfig)
-
-    guard let url = bundleURL(in: bundle) else {
-      let err = "widget bundle (.hbc/.js) not found in this target's resources"
-      log.error("widget bundle missing from \(bundle.bundlePath, privacy: .public)")
-      return handleRenderFailure(
-        widget: widget,
-        cellSize: cellSize,
-        colorScheme: scheme,
-        renderBothColorSchemes: renderBothColorSchemes,
-        lkgScope: lkgScope,
-        errorMessage: err,
-        debugTreeJSON: Self.errorTreeJSON(err),
-        policy: .never,
-        fontScale: scale
-      )
-    }
-
-    let res = RNWidgetHermesHost.renderWithPolicy(
-      atBundlePath: url.path,
-      props: propsJSON,
-      widgetName: widget,
-      width: Double(cellSize.width),
-      height: Double(cellSize.height),
-      storage: RNWidgetStorage.load(),
-      colorScheme: scheme,
-      fontScale: Double(scale),
-      renderBothColorSchemes: renderBothColorSchemes,
-      family: family,
-      config: canonicalConfig
-    )
-    return finalizeRender(
-      res,
+    performRender(
+      propsJSON: propsJSON,
       widget: widget,
       cellSize: cellSize,
-      colorScheme: scheme,
+      colorScheme: colorScheme ?? RNWidgetMetrics.currentColorScheme(),
+      fontScale: fontScale ?? RNWidgetMetrics.currentFontScale(),
       renderBothColorSchemes: renderBothColorSchemes,
-      lkgScope: lkgScope,
-      fontScale: scale,
-      saveLKG: saveLKG
+      family: family,
+      configJSON: configJSON,
+      saveLKG: saveLKG,
+      loaderDeadlineMs: nil,
+      bundle: bundle
     )
   }
 
@@ -160,7 +121,7 @@ public enum RNWidgetRuntime {
     fontScale: CGFloat? = nil,
     in bundle: Bundle = .main
   ) -> (nodes: [WidgetNode], json: String) {
-    let out = renderWithPolicy(
+    let output = renderWithPolicy(
       propsJSON: propsJSON,
       widget: widget,
       cellSize: cellSize,
@@ -168,13 +129,10 @@ public enum RNWidgetRuntime {
       fontScale: fontScale,
       in: bundle
     )
-    return (out.nodes, out.json)
+    return (output.nodes, output.json)
   }
 
-  /// Single-boot data-driven render + RefreshPolicy read: runs the widget's
-  /// async `defineLoader` (`await fetch(...)`), renders with the loaded data,
-  /// and reads `__RNW_WIDGET_POLICY` in ONE Hermes boot. Call OFF the main
-  /// thread.
+  /// Run the loader, render and read refresh policy in one boot. Call off the main thread.
   public static func loadAndRenderWithPolicy(
     propsJSON: String = "{}",
     widget: String? = nil,
@@ -188,62 +146,18 @@ public enum RNWidgetRuntime {
     deadlineMs: Int32 = 8000,
     in bundle: Bundle = .main
   ) -> RNWidgetRenderOutput {
-    let scheme = colorScheme ?? RNWidgetMetrics.currentColorScheme()
-    let scale = fontScale ?? RNWidgetMetrics.currentFontScale()
-    let canonicalConfig = Self.canonicalConfigJSON(configJSON)
-    let lkgScope = Self.lkgVariantPrefix(configJSON: canonicalConfig)
-
-    guard let url = bundleURL(in: bundle) else {
-      let err = "widget bundle (.hbc/.js) not found in this target's resources"
-      log.error("widget bundle missing from \(bundle.bundlePath, privacy: .public)")
-      return handleRenderFailure(
-        widget: widget,
-        cellSize: cellSize,
-        colorScheme: scheme,
-        renderBothColorSchemes: renderBothColorSchemes,
-        lkgScope: lkgScope,
-        errorMessage: err,
-        debugTreeJSON: Self.errorTreeJSON(err),
-        policy: .never,
-        fontScale: scale
-      )
-    }
-
-    let storage = RNWidgetStorage.load()
-    let ctx = Self.buildLoaderContextJSON(
-      storageJSON: storage,
-      cellSize: cellSize,
-      widget: widget,
-      colorScheme: scheme,
-      fontScale: scale,
-      family: family,
-      configJSON: canonicalConfig
-    )
-
-    let res = RNWidgetHermesHost.loadAndRenderWithPolicy(
-      atBundlePath: url.path,
-      props: propsJSON,
-      widgetName: widget,
-      width: Double(cellSize.width),
-      height: Double(cellSize.height),
-      storage: storage,
-      context: ctx,
-      colorScheme: scheme,
-      fontScale: Double(scale),
-      renderBothColorSchemes: renderBothColorSchemes,
-      family: family,
-      config: canonicalConfig,
-      deadlineMs: deadlineMs
-    )
-    return finalizeRender(
-      res,
+    performRender(
+      propsJSON: propsJSON,
       widget: widget,
       cellSize: cellSize,
-      colorScheme: scheme,
+      colorScheme: colorScheme ?? RNWidgetMetrics.currentColorScheme(),
+      fontScale: fontScale ?? RNWidgetMetrics.currentFontScale(),
       renderBothColorSchemes: renderBothColorSchemes,
-      lkgScope: lkgScope,
-      fontScale: scale,
-      saveLKG: saveLKG
+      family: family,
+      configJSON: configJSON,
+      saveLKG: saveLKG,
+      loaderDeadlineMs: deadlineMs,
+      bundle: bundle
     )
   }
 
@@ -257,7 +171,7 @@ public enum RNWidgetRuntime {
     deadlineMs: Int32 = 8000,
     in bundle: Bundle = .main
   ) -> (nodes: [WidgetNode], json: String) {
-    let out = loadAndRenderWithPolicy(
+    let output = loadAndRenderWithPolicy(
       propsJSON: propsJSON,
       widget: widget,
       cellSize: cellSize,
@@ -266,7 +180,7 @@ public enum RNWidgetRuntime {
       deadlineMs: deadlineMs,
       in: bundle
     )
-    return (out.nodes, out.json)
+    return (output.nodes, output.json)
   }
 
   /// Read a widget's declarative refresh policy. Prefer `renderWithPolicy` /
@@ -298,98 +212,172 @@ public enum RNWidgetRuntime {
       return "{\"ok\":false,\"error\":\"bundle resource missing\"}"
     }
     let beforeStorage = RNWidgetStorage.load()
-    let env = RNWidgetHermesHost.invokeAction(
+    let envelopeJSON = RNWidgetHermesHost.invokeAction(
       withBundlePath: url.path,
       name: name,
       params: paramsJSON,
       storage: beforeStorage,
       deadlineMs: deadlineMs
     )
-    let parsed = RNWidgetStorage.parseObject(env)
-    if parsed["ok"] as? Bool == false {
-      let errStr = (parsed["error"] as? String) ?? "unknown error"
+    let envelope = RNWidgetStorage.parseObject(envelopeJSON)
+    if envelope["ok"] as? Bool == false {
+      let message = (envelope["error"] as? String) ?? "unknown error"
       #if DEBUG
-      log.error("action '\(name, privacy: .public)' failed: \(errStr, privacy: .public)")
+      log.error("action '\(name, privacy: .public)' failed: \(message, privacy: .public)")
       #else
-      log.error("action '\(name, privacy: .public)' failed: \(errStr, privacy: .private)")
+      log.error("action '\(name, privacy: .public)' failed: \(message, privacy: .private)")
       #endif
     }
-    if let state = parsed["state"] as? [String: Any] {
+    if let state = envelope["state"] as? [String: Any] {
       RNWidgetStorage.applyActionState(before: beforeStorage, after: state)
     }
-    return env
+    return envelopeJSON
   }
 
-  /// Properly JSON-serialized loader context (never raw string concatenation).
-  static func buildLoaderContextJSON(
-    storageJSON: String,
-    cellSize: CGSize,
+  // MARK: - Rendering
+
+  private static func performRender(
+    propsJSON: String,
     widget: String?,
+    cellSize: CGSize,
     colorScheme: String,
     fontScale: CGFloat,
-    family: String? = nil,
-    configJSON: String? = nil
-  ) -> String {
-    var dict: [String: Any] = [
-      "storage": RNWidgetStorage.parseObject(storageJSON),
-      "width": Int(cellSize.width),
-      "height": Int(cellSize.height),
-      "colorScheme": colorScheme,
-      "fontScale": Double(fontScale),
-    ]
-    if let widget, !widget.isEmpty {
-      dict["widget"] = widget
+    renderBothColorSchemes: Bool,
+    family: String?,
+    configJSON: String?,
+    saveLKG: Bool,
+    loaderDeadlineMs: Int32?,
+    bundle: Bundle
+  ) -> RNWidgetRenderOutput {
+    let config = configJSON.map(RNWidgetStorage.parseObject) ?? [:]
+    let canonicalConfig = config.isEmpty ? nil : RNWidgetStorage.serializeObject(config)
+    let cache = WidgetSnapshotCache(
+      widget: widget,
+      cellSize: cellSize,
+      canonicalConfig: canonicalConfig,
+      colorScheme: colorScheme,
+      renderBothColorSchemes: renderBothColorSchemes
+    )
+    guard let url = bundleURL(in: bundle) else {
+      let message = "widget bundle (.hbc/.js) not found in this target's resources"
+      log.error("widget bundle missing from \(bundle.bundlePath, privacy: .public)")
+      return handleRenderFailure(
+        cache: cache,
+        errorMessage: message,
+        debugTreeJSON: errorTreeJSON(message),
+        policy: .never,
+        fontScale: fontScale
+      )
     }
-    if let family, !family.isEmpty {
-      dict["family"] = family
+
+    let storage = RNWidgetStorage.load()
+    let result: RNWRenderResult
+    if let loaderDeadlineMs {
+      var context: [String: Any] = [
+        "storage": RNWidgetStorage.parseObject(storage),
+        "width": Int(cellSize.width),
+        "height": Int(cellSize.height),
+        "colorScheme": colorScheme,
+        "fontScale": Double(fontScale),
+      ]
+      if let widget, !widget.isEmpty { context["widget"] = widget }
+      if let family, !family.isEmpty { context["family"] = family }
+      if !config.isEmpty { context["config"] = config }
+      result = RNWidgetHermesHost.loadAndRenderWithPolicy(
+        atBundlePath: url.path,
+        props: propsJSON,
+        widgetName: widget,
+        width: Double(cellSize.width),
+        height: Double(cellSize.height),
+        storage: storage,
+        context: RNWidgetStorage.serializeObject(context),
+        colorScheme: colorScheme,
+        fontScale: Double(fontScale),
+        renderBothColorSchemes: renderBothColorSchemes,
+        family: family,
+        config: canonicalConfig,
+        deadlineMs: loaderDeadlineMs
+      )
+    } else {
+      result = RNWidgetHermesHost.renderWithPolicy(
+        atBundlePath: url.path,
+        props: propsJSON,
+        widgetName: widget,
+        width: Double(cellSize.width),
+        height: Double(cellSize.height),
+        storage: storage,
+        colorScheme: colorScheme,
+        fontScale: Double(fontScale),
+        renderBothColorSchemes: renderBothColorSchemes,
+        family: family,
+        config: canonicalConfig
+      )
     }
-    if let configJSON, !configJSON.isEmpty {
-      let parsedConfig = RNWidgetStorage.parseObject(configJSON)
-      if !parsedConfig.isEmpty {
-        dict["config"] = parsedConfig
-      }
+
+    let policy = RefreshPolicy.decode(result.policyJson)
+    guard result.ok else {
+      // A failure on the second pass leaves a valid light tree in treeJson.
+      let darkError = renderBothColorSchemes ? result.darkTreeJson : nil
+      return handleRenderFailure(
+        cache: cache,
+        errorMessage: result.errorMessage ?? "widget render failed",
+        debugTreeJSON: darkError.flatMap { $0.isEmpty ? nil : $0 } ?? result.treeJson,
+        policy: policy,
+        fontScale: fontScale
+      )
     }
-    guard let data = try? JSONSerialization.data(withJSONObject: dict),
-          let str = String(data: data, encoding: .utf8)
-    else { return "{}" }
-    return str
+
+    let tree = WidgetSnapshot(json: result.treeJson)
+    let darkTree = result.darkTreeJson.map(WidgetSnapshot.init)
+    if saveLKG { cache.save(tree, dark: darkTree) }
+    return RNWidgetRenderOutput(
+      nodes: tree.nodes,
+      darkNodes: darkTree?.nodes,
+      json: tree.json,
+      darkJSON: darkTree?.json,
+      policy: policy,
+      fontScale: fontScale,
+      ok: true,
+      error: nil
+    )
   }
 
-  /// Canonicalize a raw `configJSON` string with sorted keys so semantically
-  /// identical JSON objects produce identical LKG cache keys and malformed
-  /// inputs are dropped safely before crossing to C++.
-  static func canonicalConfigJSON(_ raw: String?) -> String? {
-    guard let raw, !raw.isEmpty else { return nil }
-    let parsed = RNWidgetStorage.parseObject(raw)
-    guard !parsed.isEmpty else { return nil }
-    return RNWidgetStorage.serializeObject(parsed)
-  }
+  private static func handleRenderFailure(
+    cache: WidgetSnapshotCache,
+    errorMessage: String,
+    debugTreeJSON: String,
+    policy: RefreshPolicy,
+    fontScale: CGFloat
+  ) -> RNWidgetRenderOutput {
+    let widget = cache.widget
+    #if DEBUG
+    log.error("render '\(widget ?? "default", privacy: .public)' failed: \(errorMessage, privacy: .public)")
+    #else
+    log.error("render '\(widget ?? "default", privacy: .public)' failed: \(errorMessage, privacy: .private)")
+    #endif
+    onRenderError?(widget, errorMessage)
 
-  /// Deterministic FNV-1a 64-bit hex prefix for config-scoped LKG slots so
-  /// configured widget instances with different parameters never clobber each
-  /// other's cached snapshot. Returns nil when unconfigured / empty.
-  static func lkgVariantPrefix(configJSON: String?) -> String? {
-    guard let canonical = canonicalConfigJSON(configJSON) else { return nil }
-    var hash: UInt64 = 14695981039346656037
-    for byte in canonical.utf8 {
-      hash ^= UInt64(byte)
-      hash &*= 1099511628211
-    }
-    return String(format: "cfg_%016llx", hash)
-  }
-
-  static func scopedVariant(_ scope: String?, appearance: String? = nil) -> String? {
-    switch (scope, appearance) {
-    case (nil, nil): return nil
-    case (let s?, nil): return s
-    case (nil, let a?): return a
-    case (let s?, let a?): return "\(s)_\(a)"
-    }
+    #if DEBUG
+    let tree: WidgetSnapshot? = WidgetSnapshot(json: debugTreeJSON)
+    let darkTree: WidgetSnapshot? = nil
+    #else
+    let (tree, darkTree) = cache.load()
+    #endif
+    return RNWidgetRenderOutput(
+      nodes: tree?.nodes ?? [],
+      darkNodes: darkTree?.nodes,
+      json: tree?.json ?? "[]",
+      darkJSON: darkTree?.json,
+      policy: policy,
+      fontScale: fontScale,
+      ok: false,
+      error: errorMessage
+    )
   }
 
   /// A one-Text error card matching the SerializedNode[] shape, serialized via
   /// JSONSerialization so arbitrary error text is always valid JSON.
-  static func errorTreeJSON(_ message: String) -> String {
+  private static func errorTreeJSON(_ message: String) -> String {
     let tree: [[String: Any]] = [
       [
         "tag": 1,
@@ -427,241 +415,5 @@ public enum RNWidgetRuntime {
           let str = String(data: data, encoding: .utf8)
     else { return "[]" }
     return str
-  }
-
-  // MARK: - Internals
-
-  private static func finalizeRender(
-    _ res: RNWRenderResult,
-    widget: String?,
-    cellSize: CGSize,
-    colorScheme: String,
-    renderBothColorSchemes: Bool,
-    lkgScope: String?,
-    fontScale: CGFloat,
-    saveLKG: Bool
-  ) -> RNWidgetRenderOutput {
-    let policy = RefreshPolicy.decode(res.policyJson)
-    if res.ok {
-      let nodes = WidgetTree.parse(res.treeJson)
-      let darkJSON = res.darkTreeJson
-      let darkNodes: [WidgetNode]? = darkJSON.map { WidgetTree.parse($0) }
-      if saveLKG && !nodes.isEmpty {
-        if !renderBothColorSchemes && colorScheme == "dark" {
-          // Single-scheme dark render: res.treeJson holds the dark tree; never
-          // overwrite the default/light LKG slot.
-          RNWidgetStorage.saveLKG(
-            widget: widget,
-            cellSize: cellSize,
-            variant: scopedVariant(lkgScope, appearance: "dark"),
-            treeJSON: res.treeJson
-          )
-          if lkgScope != nil {
-            // Seed the unconfigured dark slot so AppIntentTimelineProvider's
-            // intent-less `placeholder(in:)` renders a real snapshot instead of "Loading…".
-            RNWidgetStorage.saveLKG(
-              widget: widget,
-              cellSize: cellSize,
-              variant: "dark",
-              treeJSON: res.treeJson
-            )
-          }
-        } else {
-          RNWidgetStorage.saveLKG(
-            widget: widget,
-            cellSize: cellSize,
-            variant: scopedVariant(lkgScope),
-            treeJSON: res.treeJson
-          )
-          if lkgScope != nil {
-            RNWidgetStorage.saveLKG(
-              widget: widget,
-              cellSize: cellSize,
-              variant: nil,
-              treeJSON: res.treeJson
-            )
-          }
-          if let darkJSON, let darkNodes, !darkNodes.isEmpty {
-            RNWidgetStorage.saveLKG(
-              widget: widget,
-              cellSize: cellSize,
-              variant: scopedVariant(lkgScope, appearance: "dark"),
-              treeJSON: darkJSON
-            )
-            if lkgScope != nil {
-              RNWidgetStorage.saveLKG(
-                widget: widget,
-                cellSize: cellSize,
-                variant: "dark",
-                treeJSON: darkJSON
-              )
-            }
-          }
-        }
-      }
-      return RNWidgetRenderOutput(
-        nodes: nodes,
-        darkNodes: darkNodes,
-        json: res.treeJson,
-        darkJSON: darkJSON,
-        policy: policy,
-        fontScale: fontScale,
-        ok: true,
-        error: nil
-      )
-    }
-    // In dual-scheme mode, if the light pass succeeded and the dark pass failed,
-    // `res.treeJson` still holds the valid light tree while `res.darkTreeJson`
-    // holds the dark error card. Prefer `res.darkTreeJson` for the DEBUG error
-    // card so dark-only crashes are not silently swallowed.
-    let debugTreeJSON: String
-    if renderBothColorSchemes, let darkErr = res.darkTreeJson, !darkErr.isEmpty {
-      debugTreeJSON = darkErr
-    } else {
-      debugTreeJSON = res.treeJson
-    }
-    return handleRenderFailure(
-      widget: widget,
-      cellSize: cellSize,
-      colorScheme: colorScheme,
-      renderBothColorSchemes: renderBothColorSchemes,
-      lkgScope: lkgScope,
-      errorMessage: res.errorMessage ?? "widget render failed",
-      debugTreeJSON: debugTreeJSON,
-      policy: policy,
-      fontScale: fontScale
-    )
-  }
-
-  private static func handleRenderFailure(
-    widget: String?,
-    cellSize: CGSize,
-    colorScheme: String,
-    renderBothColorSchemes: Bool,
-    lkgScope: String?,
-    errorMessage: String,
-    debugTreeJSON: String,
-    policy: RefreshPolicy,
-    fontScale: CGFloat
-  ) -> RNWidgetRenderOutput {
-    #if DEBUG
-    log.error("render '\(widget ?? "default", privacy: .public)' failed: \(errorMessage, privacy: .public)")
-    #else
-    log.error("render '\(widget ?? "default", privacy: .public)' failed: \(errorMessage, privacy: .private)")
-    #endif
-    onRenderError?(widget, errorMessage)
-
-    #if DEBUG
-    return RNWidgetRenderOutput(
-      nodes: WidgetTree.parse(debugTreeJSON),
-      darkNodes: nil,
-      json: debugTreeJSON,
-      darkJSON: nil,
-      policy: policy,
-      fontScale: fontScale,
-      ok: false,
-      error: errorMessage
-    )
-    #else
-    // Production: substitute size-scoped last-known-good snapshot rather than
-    // showing a red developer error card on the user's home screen.
-    if !renderBothColorSchemes && colorScheme == "dark" {
-      if let darkLkgJSON = RNWidgetStorage.loadLKG(
-        widget: widget,
-        cellSize: cellSize,
-        variant: scopedVariant(lkgScope, appearance: "dark")
-      ) {
-        let darkLkgNodes = WidgetTree.parse(darkLkgJSON)
-        if !darkLkgNodes.isEmpty {
-          return RNWidgetRenderOutput(
-            nodes: darkLkgNodes,
-            darkNodes: nil,
-            json: darkLkgJSON,
-            darkJSON: nil,
-            policy: policy,
-            fontScale: fontScale,
-            ok: false,
-            error: errorMessage
-          )
-        }
-      }
-      if let lightLkgJSON = RNWidgetStorage.loadLKG(
-        widget: widget,
-        cellSize: cellSize,
-        variant: scopedVariant(lkgScope)
-      ) {
-        let lightLkgNodes = WidgetTree.parse(lightLkgJSON)
-        if !lightLkgNodes.isEmpty {
-          return RNWidgetRenderOutput(
-            nodes: lightLkgNodes,
-            darkNodes: nil,
-            json: lightLkgJSON,
-            darkJSON: nil,
-            policy: policy,
-            fontScale: fontScale,
-            ok: false,
-            error: errorMessage
-          )
-        }
-      }
-    } else if renderBothColorSchemes {
-      let lightLkgJSON = RNWidgetStorage.loadLKG(
-        widget: widget,
-        cellSize: cellSize,
-        variant: scopedVariant(lkgScope)
-      )
-      let lightLkgNodes = lightLkgJSON.map { WidgetTree.parse($0) } ?? []
-      let hasLight = !lightLkgNodes.isEmpty
-
-      let darkLkgJSON = RNWidgetStorage.loadLKG(
-        widget: widget,
-        cellSize: cellSize,
-        variant: scopedVariant(lkgScope, appearance: "dark")
-      )
-      let darkLkgNodes = darkLkgJSON.map { WidgetTree.parse($0) }
-      let hasDark = (darkLkgNodes?.isEmpty == false)
-
-      if hasLight || hasDark {
-        return RNWidgetRenderOutput(
-          nodes: hasLight ? lightLkgNodes : [],
-          darkNodes: hasDark ? darkLkgNodes : nil,
-          json: hasLight ? lightLkgJSON! : "[]",
-          darkJSON: hasDark ? darkLkgJSON : nil,
-          policy: policy,
-          fontScale: fontScale,
-          ok: false,
-          error: errorMessage
-        )
-      }
-    } else if let lkgJSON = RNWidgetStorage.loadLKG(
-      widget: widget,
-      cellSize: cellSize,
-      variant: scopedVariant(lkgScope)
-    ) {
-      let lkgNodes = WidgetTree.parse(lkgJSON)
-      if !lkgNodes.isEmpty {
-        return RNWidgetRenderOutput(
-          nodes: lkgNodes,
-          darkNodes: nil,
-          json: lkgJSON,
-          darkJSON: nil,
-          policy: policy,
-          fontScale: fontScale,
-          ok: false,
-          error: errorMessage
-        )
-      }
-    }
-    return RNWidgetRenderOutput(
-      nodes: [],
-      darkNodes: nil,
-      json: "[]",
-      darkJSON: nil,
-      policy: policy,
-      fontScale: fontScale,
-      ok: false,
-      error: errorMessage
-    )
-    #endif
   }
 }

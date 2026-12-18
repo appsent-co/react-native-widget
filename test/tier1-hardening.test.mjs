@@ -492,17 +492,25 @@ for (const name of ['cycle', 'emptyLoader']) {
   check('RNWTimelineProvider disables saveLKG for .load gallery snapshots', timelineSwift.includes('allowSaveLKG = false'));
   check('RNWWidgetView switches light/dark via @Environment(\\.colorScheme)', timelineSwift.includes('@Environment(\\.colorScheme)'));
 
-  const iosRuntimeSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWidgetRuntime.swift'), 'utf8');
-  check(
-    'RNWidgetRuntime isolates single-scheme dark LKG save/load in variant "dark"',
-    (iosRuntimeSwift.match(/!renderBothColorSchemes && colorScheme == "dark"/g) || []).length >= 2
-  );
-  check(
-    'RNWidgetRuntime surfaces dark-pass DEBUG errors and preserves dark-only LKG in dual-scheme mode',
-    iosRuntimeSwift.includes('if renderBothColorSchemes, let darkErr = res.darkTreeJson') &&
-      iosRuntimeSwift.includes('else if renderBothColorSchemes') &&
-      iosRuntimeSwift.includes('if hasLight || hasDark')
-  );
+  if (process.platform === 'darwin') {
+    const {execFileSync} = await import('node:child_process');
+    const {mkdtempSync, rmSync} = await import('node:fs');
+    const {tmpdir} = await import('node:os');
+    const scratch = mkdtempSync(resolve(tmpdir(), 'rnw-swift-tests-'));
+    const executable = resolve(scratch, 'cache-tests');
+    try {
+      const sources = ['JSONValue', 'WidgetNode', 'WidgetSnapshotCache'].map(name =>
+        resolve(pkgRoot, 'ios/Sources/RNWidget', name + '.swift')
+      );
+      execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc', ...sources,
+        resolve(pkgRoot, 'ios/Tests/WidgetSnapshotCacheTests.swift'),
+        '-module-cache-path', resolve(scratch, 'cache'), '-o', executable]);
+      execFileSync(executable);
+      check('iOS snapshots preserve dark-only fallback, configuration isolation and placeholders', true);
+    } finally {
+      rmSync(scratch, {recursive: true, force: true});
+    }
+  }
 
   const iosStyleSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/Style.swift'), 'utf8');
   check(
