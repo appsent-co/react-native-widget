@@ -1,17 +1,5 @@
-// WidgetStorage — the widget's persistent state, the iOS sibling of
-// android/.../WidgetStorage.kt (DataStore).
-//
-// Backed by a file-coordinated JSON file in the App Group container
-// (`rnw-storage/widget_state.json`) using `NSFileCoordinator` + atomic writes
-// + an in-process `NSLock` so concurrent app pushes and widget extension taps
-// never race or clobber each other across processes. Falls back gracefully to
-// App-Group / `.standard` UserDefaults only if the container URL is unavailable
-// (e.g. unsigned builds without the App Group entitlement), and seamlessly
-// migrates any legacy `UserDefaults` blob on first read.
-//
-// Also manages per-widget last-known-good (LKG) rendered tree snapshots
-// (`rnw-lkg/<widget>.json`) so production widgets fall back cleanly on render
-// errors instead of showing a red developer error card.
+// The app and extension coordinate access to the same JSON file in the App Group.
+// Keep UserDefaults as a fallback for missing entitlements and legacy installations.
 
 import CoreGraphics
 import Foundation
@@ -124,8 +112,12 @@ public enum RNWidgetStorage {
   /// an async action was running are preserved rather than clobbered.
   @discardableResult
   public static func applyActionState(before beforeJSON: String, after afterJSON: String) -> String {
+    applyActionState(before: beforeJSON, after: parseObject(afterJSON))
+  }
+
+  @discardableResult
+  static func applyActionState(before beforeJSON: String, after: [String: Any]) -> String {
     let before = parseObject(beforeJSON)
-    let after = parseObject(afterJSON)
     return update { latestJSON in
       var latest = parseObject(latestJSON)
       // Keys added or modified by the action overwrite latest.
@@ -295,17 +287,21 @@ public enum RNWidgetStorage {
   }
 
   static func parseObject(_ json: String) -> [String: Any] {
-    guard let data = json.data(using: .utf8),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return [:] }
+    guard let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+      #if DEBUG
+      log.error("bad object json, treating as empty: \(json, privacy: .public)")
+      #else
+      log.error("bad object json (bytes=\(json.utf8.count)), treating as empty")
+      #endif
+      return [:]
+    }
     return obj
   }
 
   static func serializeObject(_ obj: [String: Any]) -> String {
-    guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
-          let str = String(data: data, encoding: .utf8)
+    guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
     else { return "{}" }
-    return str
+    return String(decoding: data, as: UTF8.self)
   }
 
   private static func valuesEqual(_ a: Any?, _ b: Any?) -> Bool {

@@ -305,7 +305,8 @@ public enum RNWidgetRuntime {
       storage: beforeStorage,
       deadlineMs: deadlineMs
     )
-    if let parsed = Self.parseEnvelope(env), (parsed["ok"] as? Bool) == false {
+    let parsed = RNWidgetStorage.parseObject(env)
+    if parsed["ok"] as? Bool == false {
       let errStr = (parsed["error"] as? String) ?? "unknown error"
       #if DEBUG
       log.error("action '\(name, privacy: .public)' failed: \(errStr, privacy: .public)")
@@ -313,7 +314,9 @@ public enum RNWidgetRuntime {
       log.error("action '\(name, privacy: .public)' failed: \(errStr, privacy: .private)")
       #endif
     }
-    persistState(from: env, before: beforeStorage)
+    if let state = parsed["state"] as? [String: Any] {
+      RNWidgetStorage.applyActionState(before: beforeStorage, after: state)
+    }
     return env
   }
 
@@ -660,21 +663,5 @@ public enum RNWidgetRuntime {
       error: errorMessage
     )
     #endif
-  }
-
-  private static func parseEnvelope(_ json: String) -> [String: Any]? {
-    guard let data = json.data(using: .utf8) else { return nil }
-    return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-  }
-
-  /// Pull the `state` object out of an action envelope and apply its diff
-  /// atomically via `RNWidgetStorage.applyActionState`.
-  private static func persistState(from envelopeJSON: String, before beforeJSON: String) {
-    guard let obj = parseEnvelope(envelopeJSON),
-          let state = obj["state"], !(state is NSNull),
-          let stateData = try? JSONSerialization.data(withJSONObject: state),
-          let stateJSON = String(data: stateData, encoding: .utf8)
-    else { return }
-    RNWidgetStorage.applyActionState(before: beforeJSON, after: stateJSON)
   }
 }
