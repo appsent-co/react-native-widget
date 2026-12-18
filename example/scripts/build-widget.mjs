@@ -8,7 +8,7 @@
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 
 import {
   bundleOptions,
@@ -39,19 +39,8 @@ async function main({ emitHbc = false } = {}) {
   writeFileSync(OUTFILE, patched);
   const jsKb = (statSync(OUTFILE).size / 1024).toFixed(1);
 
-  // The DEFAULT ships .js SOURCE: the host's full Hermes compiles it at load, so
-  // there is no hermesc↔runtime bytecode-version coupling — that is why the
-  // shared bundler ships source (see scripts/build-widget-bundle.mjs).
-  //
-  // `--hbc` is OPT-IN bytecode precompile. It is version-fragile: Hermes runs an
-  // .hbc only if its bytecode version EXACTLY matches the linked runtime. The
-  // react-native-bundled hermesc emitted bytecode v96 here, but the runtime this
-  // example links expects a different version (e.g. v99), so the embedded .hbc was
-  // REJECTED and widgets rendered empty ("Loading…"). Do NOT enable --hbc until
-  // you have compiled with the hermesc that matches your app's Hermes (the one in
-  // the installed hermes-engine iOS pod / hermes-android) and verified the widget
-  // renders on-device. The native resolvers prefer widget.hbc when present and
-  // fall back to widget.bundle.js when absent.
+  // Native hosts prefer bytecode. Never pair new source with old bytecode.
+  rmSync(HBC_OUTFILE, { force: true });
   if (emitHbc) {
     compileWidgetHbc(OUTFILE, HBC_OUTFILE);
     const hbcKb = (statSync(HBC_OUTFILE).size / 1024).toFixed(1);
@@ -66,11 +55,5 @@ async function main({ emitHbc = false } = {}) {
   }
 }
 
-// This is a ONE-SHOT build of the embedded bundle (run by `prebuild`). The live
-// edit→home-screen hot-reload loop is owned by Metro now: `expo start` watches
-// `widget/index.tsx` and serves the freshest bundle on Metro's own port via
-// example/metro.config.js → scripts/metroWidgetDevServer.mjs (no separate
-// `watch:widget` process / port). `--hbc` opts into the version-fragile embedded
-// bytecode precompile (see main()).
 const argv = process.argv.slice(2);
 await main({ emitHbc: argv.includes('--hbc') });
