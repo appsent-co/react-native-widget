@@ -1,6 +1,6 @@
 import {
   type ConfigPlugin, withAppBuildGradle, withMainApplication, withProjectBuildGradle, withSettingsGradle,
-} from '@expo/config-plugins';
+} from 'expo/config-plugins';
 import type { ResolvedOpts } from './options';
 
 const ANDROID_GRADLE_PROJECT = ':react-native-widget';
@@ -9,23 +9,17 @@ const ANDROID_PACKAGE_FQN = 'com.appsent.widget.RNWidgetReactPackage';
 // Match the root Kotlin version and syntax, including versionless classpaths.
 export function patchRootGradleKotlinSerialization(
   contents: string,
-  isKts: boolean
+  _isKts: boolean
 ): string {
   if (contents.includes('kotlin-serialization')) return contents;
-  const re =
-    /([ \t]*)classpath(\s*\(\s*|\s+)(['"])org\.jetbrains\.kotlin:kotlin-gradle-plugin(:[^'"]*)?\3(\s*\))?/;
-  return contents.replace(
-    re,
-    (full, indent: string, open: string, quote: string, versionSuffix?: string, close?: string) => {
-      const suffix = versionSuffix ?? '';
-      const q = isKts ? '"' : quote;
-      const hasParens = open.includes('(') && Boolean(close);
-      const cp = hasParens || isKts
-        ? `${indent}classpath(${q}org.jetbrains.kotlin:kotlin-serialization${suffix}${q})`
-        : `${indent}classpath ${q}org.jetbrains.kotlin:kotlin-serialization${suffix}${q}`;
-      return `${full}\n${cp}`;
-    }
-  );
+  // SDK 58 uses a ternary for optional kotlinVersion. Clone the entire
+  // classpath expression so both branches select the same Kotlin version.
+  const line = /^[ \t]*classpath\b[^\r\n]*org\.jetbrains\.kotlin:kotlin-gradle-plugin\b[^\r\n]*/m;
+  return contents.replace(line, original => {
+    const serialization = original.replaceAll('org.jetbrains.kotlin:kotlin-gradle-plugin',
+      'org.jetbrains.kotlin:kotlin-serialization');
+    return original + '\n' + serialization;
+  });
 }
 
 export const withWidgetLinking: ConfigPlugin<ResolvedOpts> = (config, opts) => {
@@ -34,6 +28,9 @@ export const withWidgetLinking: ConfigPlugin<ResolvedOpts> = (config, opts) => {
     file.contents = patchRootGradleKotlinSerialization(file.contents, file.language === 'kt');
     return cfg;
   });
+
+  // React Native already registers the package and Gradle project by default.
+  if (!opts.androidNativeProjectPath) return config;
 
   config = withSettingsGradle(config, cfg => {
     const file = cfg.modResults;

@@ -1,6 +1,6 @@
 import {
   AndroidConfig, type ConfigPlugin, withAndroidManifest, withDangerousMod, withStringsXml, XML,
-} from '@expo/config-plugins';
+} from 'expo/config-plugins';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withWidgetLinking } from './androidLinking';
@@ -27,7 +27,7 @@ export const withWidgetAndroid: ConfigPlugin<ResolvedOpts> = (config, opts) => {
     return cfg;
   }]);
 
-  return opts.androidNativeProjectPath ? withWidgetLinking(config, opts) : config;
+  return withWidgetLinking(config, opts);
 };
 
 const withWidgetReceivers: ConfigPlugin<ResolvedOpts> = (config, opts) =>

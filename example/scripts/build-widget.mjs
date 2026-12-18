@@ -1,10 +1,4 @@
-// Build the Expo example's widget JS into the single file the native Hermes
-// host evaluates. This reuses the root build's shared `bundleOptions()` (so the
-// esbuild config — island guard, async-await lowering, react alias, banners —
-// is byte-for-byte identical to what the headless tests validate) and only
-// overrides the entry/outfile to point at THIS example. `patchHermesInterop`
-// applies the same Hermes 0.14 for-of/let interop fix. The plugin copies the
-// output into the iOS synchronized target dir and the Android assets at prebuild.
+// Use only the published bundler API so this script also works outside the workspace.
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -14,7 +8,7 @@ import {
   bundleOptions,
   patchHermesInterop,
   compileWidgetHbc,
-} from '../../scripts/build-widget-bundle.mjs';
+} from '@appsent-co/react-native-widget/bundler';
 
 // <repo>/example/scripts/build-widget.mjs → exampleRoot = <repo>/example.
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +22,8 @@ const HBC_OUTFILE = r('widget/dist/widget.hbc');
 async function main({ emitHbc = false } = {}) {
   const result = await build(
     bundleOptions({
-      entryPoints: [ENTRY],
+      entry: ENTRY,
+      projectRoot: exampleRoot,
       outfile: OUTFILE,
       write: false,
       logLevel: 'info',
@@ -42,7 +37,7 @@ async function main({ emitHbc = false } = {}) {
   // Native hosts prefer bytecode. Never pair new source with old bytecode.
   rmSync(HBC_OUTFILE, { force: true });
   if (emitHbc) {
-    compileWidgetHbc(OUTFILE, HBC_OUTFILE);
+    compileWidgetHbc(OUTFILE, HBC_OUTFILE, exampleRoot);
     const hbcKb = (statSync(HBC_OUTFILE).size / 1024).toFixed(1);
     // eslint-disable-next-line no-console
     console.log(

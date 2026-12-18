@@ -12,21 +12,19 @@
   },
   "dependencies": {
     "@appsent-co/react-native-widget": "workspace:*",
-    "@bacons/apple-targets": "^4.0.7",
-    "expo": "^55.0.0",
-    "expo-build-properties": "~55.0.14",
-    "react": "19.1.0",
-    "react-native": "0.83.6"
+    "expo": "~58.1.4",
+    "expo-build-properties": "~58.0.12",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "expo-system-ui": "~58.0.7",
+    "@expo/dom-webview": "~58.0.2"
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",
-    "@types/react": "^19.1.0",
-    "typescript": "^5.9.2"
-  },
-  "expo": {
-    "autolinking": {
-      "comment": "@expo/dom-webview resolves to 56.0.5 (an SDK-56 module) in this SDK-55 app and its Android code references expo-modules-core's 56-only AnyTypeCache → ClassNotFoundException crash at launch. The example uses no Expo DOM components, so exclude it from autolinking on both platforms.",
-      "exclude": ["@expo/dom-webview"]
-    }
+    "@types/react": "~19.3.4",
+    "typescript": "~6.0.3",
+    "esbuild": "^0.24.2",
+    "babel-preset-expo": "~58.0.31",
+    "@babel/runtime": "^7.25.0"
   }
 }

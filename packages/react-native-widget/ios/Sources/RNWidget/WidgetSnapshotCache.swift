@@ -52,12 +52,6 @@ struct WidgetSnapshotCache {
     RNWidgetStorage.saveLKG(
       widget: widget, cellSize: cellSize, variant: variant(appearance), treeJSON: tree.json
     )
-    // WidgetKit requests a placeholder without supplying the configuration intent.
-    if scope != nil {
-      RNWidgetStorage.saveLKG(
-        widget: widget, cellSize: cellSize, variant: appearance, treeJSON: tree.json
-      )
-    }
   }
 
   private func load(appearance: String?) -> WidgetSnapshot? {

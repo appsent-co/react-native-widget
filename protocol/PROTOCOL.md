@@ -182,7 +182,7 @@ direct function props. All remaining props must be serializable.
 | `View` | Container with an optional `style` object and ordered children |
 | `Text` | Concatenates descendant text for measurement. Supports `numberOfLines` and `ellipsizeMode`. |
 | `Button` | Tappable container carrying an `action` descriptor |
-| `Toggle` | Boolean `value` and an `action`. Android passes the new value in the action params. |
+| `Toggle` | Carries a boolean `value` and an `action`. Neither native renderer wires this to a switch yet. Use a `Button` with a stored boolean for interaction. |
 | `Link` | Opens `url` directly |
 | `Timer` | One epoch-millisecond endpoint, `to` for countdown or `from` for elapsed time. SwiftUI timer text and Android Chronometer update without another JS render. |
 | `Image` | Leaf with `source: { uri, width?, height?, scale? }`. A string source is normalized to `{ uri }`. |

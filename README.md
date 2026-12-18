@@ -1,35 +1,75 @@
-# @appsent-co/react-native-widget
+![@appsent-co/react-native-widget](./docs/static/header.png)
 
-Build home screen widgets in React for **iOS 17+** (WidgetKit) and **Android 12+**
-(API 31, RemoteViews). A native host starts Hermes, optionally loads data, then
-renders a React tree and asks Yoga to calculate its layout. The OS displays the
-result after JavaScript exits. A tap can run a named action in a fresh runtime,
-save state and request a new snapshot.
+📚 **[Read the docs →](https://appsent-co.github.io/react-native-widget/)** · [API reference](https://appsent-co.github.io/react-native-widget/api) · [Example app](./example/README.md)
 
-## Run the Expo example
+Build home screen widgets for **iOS and Android** with React. Write one
+component, lay it out with Yoga, and render it with WidgetKit on iOS and
+RemoteViews on Android. A button can update the widget while the app is closed.
 
-From the workspace root, install the dependencies and build the package and
-config plugin. Use Xcode for iOS or the Android SDK for Android.
+> **Experimental release · 0.1.0**
+> The example uses Expo SDK 58, React Native 0.88.2 and React 19.3.0. The API
+> may change. Use a native build with Hermes. Expo Go cannot load the widget
+> extension or Android provider.
+
+## How it works
+
+The system asks for a snapshot. A short-lived Hermes runtime loads the widget
+bundle, optionally fetches data, and renders the component. The system keeps
+the native result on screen after JavaScript exits.
+
+| To do this | Use |
+| --- | --- |
+| Show a balance after the app syncs | [`mergeWidgetState` from the app](https://appsent-co.github.io/react-native-widget/data/app) |
+| Count taps without opening the app | [`Button` and a named action](https://appsent-co.github.io/react-native-widget/data/actions) |
+| Fetch a forecast in the background | [`defineLoader` and a refresh policy](https://appsent-co.github.io/react-native-widget/data/loaders) |
+| Count down to a deadline | [`Timer` with an absolute timestamp](https://appsent-co.github.io/react-native-widget/renderer/controls) |
+| Show two cities on the same home screen | [Per-instance configuration](https://appsent-co.github.io/react-native-widget/data/configuration) |
+
+## Quick start with Expo
+
+Start with an existing Expo SDK 58 app. Use Xcode and CocoaPods for iOS 17+
+or the Android SDK for Android 12+ (API 31). The steps below add a working
+counter to the system widget picker.
+
+### 1. Install and configure
 
 ```sh
-pnpm install
-pnpm build:pkg
-cd example
-pnpm build:widget
-pnpm exec expo prebuild
-pnpm android  # or pnpm ios
+npm install @appsent-co/react-native-widget
+npx expo install expo-build-properties
+npm install --save-dev esbuild@0.24.2
+npx expo install --check
 ```
 
-Add a widget from the system widget picker. The [example entry](example/widget/index.tsx)
-registers a [counter](example/widget/SampleWidget.tsx), an
-[imported image](example/widget/LogoWidget.tsx) and a
-[weather widget](example/widget/WeatherWidget.tsx) with a loader.
+Merge these settings into `app.json`. Use your own app identifiers, keep any
+higher deployment targets, and add each plugin only once.
 
-## Write a widget
+```json
+{
+  "expo": {
+    "ios": { "bundleIdentifier": "com.example.counter" },
+    "android": { "package": "com.example.counter" },
+    "plugins": [
+      ["@appsent-co/react-native-widget", {
+        "widgets": [{ "name": "counter", "displayName": "Counter" }]
+      }],
+      ["expo-build-properties", {
+        "ios": { "deploymentTarget": "17.0" },
+        "android": { "minSdkVersion": 31 }
+      }]
+    ]
+  }
+}
+```
 
-In `widget/index.tsx`, import `registerWidget` from `/headless` to initialize the
-runtime. Keep `react-native` and `@appsent-co/react-native-widget/app` in the
-main app. The widget bundle runs independently.
+For signed iOS device builds, set `expo.ios.appleTeamId` and provision the
+same App Group for the app and extension. The plugin defaults to
+`group.<ios.bundleIdentifier>`. Android uses React Native autolinking.
+
+### 2. Create the widget
+
+Save this as `widget/index.tsx`. Import the registration function from
+`/headless` to initialize the widget runtime. Use the package's own components
+inside the widget and keep `react-native` imports in the app.
 
 ```tsx
 import { registerWidget } from '@appsent-co/react-native-widget/headless';
@@ -38,14 +78,18 @@ import {
 } from '@appsent-co/react-native-widget';
 
 const increment = defineAction('increment', () => {
-  setWidgetStorage('count', getWidgetStorage<number>('count', 0) + 1);
+  const count = getWidgetStorage<number>('count', 0);
+  setWidgetStorage('count', count + 1);
 });
 
 function Counter() {
+  const count = getWidgetStorage<number>('count', 0);
   return (
-    <View style={{ padding: 12, gap: 8 }}>
-      <Text>{String(getWidgetStorage('count', 0))}</Text>
-      <Button action={increment()}><Text>+1</Text></Button>
+    <View style={{ flex: 1, padding: 16, gap: 12, backgroundColor: '#0F172A' }}>
+      <Text style={{ fontSize: 24, color: '#FFFFFF' }}>Count: {count}</Text>
+      <Button action={increment()} style={{ padding: 10, backgroundColor: '#1D4ED8' }}>
+        <Text style={{ color: '#FFFFFF' }}>+1</Text>
+      </Button>
     </View>
   );
 }
@@ -53,55 +97,141 @@ function Counter() {
 registerWidget(Counter, 'counter');
 ```
 
-`increment()` creates a serializable action descriptor. The handler runs on tap.
-For data that can change independently of taps, use `defineLoader` and pass its
-name to `registerWidget` along with a `refresh` policy. Loaders and async actions
-can `await fetch(...)`. Components render synchronously from props, loaded
-`data` and widget storage.
+The string `counter` matches the name in `app.json`. Calling `increment()`
+creates a description of the action. On a tap, a fresh Hermes runtime runs the
+handler, saves the count, and requests another snapshot. Register actions at
+module scope so the new runtime can find them.
 
-## Configure Expo
+### 3. Build the widget bundle
 
-The package targets React 19+ and React Native 0.81+. For an Expo project, use
-Expo and `@expo/config-plugins` 54+ and a native build. Add the widget to
-`expo.plugins` in `app.json`, using the same unique name as `registerWidget`.
+Save this as `build-widget.mjs` at the app root. The widget has its own entry
+point and build step, separate from Metro's app bundle.
 
-```json
-[
-  "@appsent-co/react-native-widget",
-  { "widgets": [{ "name": "counter", "displayName": "Counter" }] }
-]
+```js
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { build } from 'esbuild';
+import {
+  bundleOptions, patchHermesInterop, compileWidgetHbc,
+} from '@appsent-co/react-native-widget/bundler';
+
+const js = 'widget/dist/widget.bundle.js';
+const hbc = 'widget/dist/widget.hbc';
+const result = await build(bundleOptions({
+  entry: 'widget/index.tsx', outfile: js, write: false,
+}));
+mkdirSync('widget/dist', { recursive: true });
+rmSync(hbc, { force: true });
+writeFileSync(js, patchHermesInterop(result.outputFiles[0].text));
+if (process.argv.includes('--hbc')) compileWidgetHbc(js, hbc);
 ```
 
-For widgets with a loader, set `dataDriven: true` on the matching entry.
-See the [example config](example/app.json) for platform minimums, iOS App
-Group entitlements and Android previews. The plugin defaults to the App Group
-`group.<ios.bundleIdentifier>`.
+### 4. Run the app and add Counter
 
-Build `widget/dist/widget.bundle.js` before prebuild. The
-[example build script](example/scripts/build-widget.mjs) uses esbuild with
-`bundleOptions` and `patchHermesInterop` from the [widget bundler](packages/react-native-widget/bundler.mjs),
-available to apps as `@appsent-co/react-native-widget/bundler`. Prebuild copies
-the output into the native targets. If shipping `widget.hbc`, use a matching
-Hermes compiler and regenerate bytecode whenever the source changes. The host
-prefers bytecode when both are present.
+Run the bundle and prebuild commands, then launch the platform you want.
 
-**Upgrading the bridge** requires rebuilding the embedded bundle and native
-targets together. Debug builds now read staged bundles from `rnw-dev-v2` and
-ignore earlier staged artifacts.
+```sh
+node build-widget.mjs --hbc
+npx expo prebuild
+npx expo run:ios
+# Or on Android
+npx expo run:android
+```
 
-## Update widgets from the app
+Open the app once. On the home screen, open the widget picker, find your app,
+and add **Counter**. Close the app and tap **+1**. The label should change
+from **Count: 0** to **Count: 1**.
 
-Import the app API from `@appsent-co/react-native-widget/app`. Use
-`setWidgetState` to replace state, `mergeWidgetState` to apply a shallow patch,
-or `getWidgetState` to read it.
-Writes request a refresh. Use `reloadWidget` to refresh without a write.
-`publishWidgetPreviews` updates the Android widget picker on API 35+.
+Repeat the bundle and prebuild steps before each native release and after
+upgrading the SDK. Both platforms prefer `widget.hbc` when present. Omit
+`--hbc` for source-only builds. The script removes old bytecode either way.
 
-For development, wrap Metro with [`withWidget`](example/metro.config.js) and
-call `enableWidgetHotReload()` in the app. Release builds use embedded code.
+## Update the counter from the app
 
-## Verify changes
+In your React Native app, use the `/app` entry point to write to the same store.
 
-Run `pnpm typecheck` and `pnpm test` from the workspace root. The
-[protocol](protocol/PROTOCOL.md) describes the JS and native boundary,
-serialized nodes, layout, storage and refresh scheduling.
+```ts
+import { mergeWidgetState } from '@appsent-co/react-native-widget/app';
+
+mergeWidgetState({ count: 5 });
+```
+
+The next snapshot reads five. `mergeWidgetState` changes top-level keys,
+`setWidgetState` replaces the entire object, and `reloadWidget` requests a
+refresh without changing data. All widget kinds share this store. Use
+distinct keys for unrelated data. The OS decides when a refresh appears.
+
+## Render data and handle taps
+
+- **Layout** uses `View`, `Text` and `Image` with a [subset of React Native styles](https://appsent-co.github.io/react-native-widget/renderer/layout).
+  Adapt to the available width, family and appearance with `useWidgetContext()`.
+- **Interaction** uses `Button` with `defineAction` for state changes or `Link`
+  to open a URL. Keep parameters JSON-serializable.
+- **Network data** comes from a `defineLoader` function. Register its name with
+  `registerWidget` and set `dataDriven: true` in the [Expo plugin](https://appsent-co.github.io/react-native-widget/expo-plugin).
+  Render an empty state when `data` is absent. Gallery previews can render before the first request.
+- **Refresh** defaults to taps and app updates. For background updates,
+  choose [a delay, an interval or specific dates](https://appsent-co.github.io/react-native-widget/data/refresh).
+  A native `Timer` updates its digits without rerunning the component.
+
+## Edit widgets with Metro
+
+Wrap the app's `metro.config.js` with `withWidget`.
+
+```js
+const { getDefaultConfig } = require('expo/metro-config');
+const { withWidget } = require('@appsent-co/react-native-widget/metro');
+
+module.exports = withWidget(getDefaultConfig(__dirname));
+```
+
+Call the following once at app startup, restart Metro, and open a development
+build. The app stages each new widget bundle and asks the system to refresh.
+
+```ts
+import { enableWidgetHotReload } from '@appsent-co/react-native-widget/app';
+
+if (__DEV__) enableWidgetHotReload();
+```
+
+Native configuration changes still require prebuild and a native rebuild.
+See [Metro and hot reload](https://appsent-co.github.io/react-native-widget/development/metro)
+and [Troubleshooting](https://appsent-co.github.io/react-native-widget/development/troubleshooting).
+
+## Before shipping
+
+Test a release build with Metro stopped. Check taps after the app exits,
+offline data, multiple configurations, text scaling and resizing. Measure
+extension memory with your images on a physical iPhone. See the
+[release checklist](https://appsent-co.github.io/react-native-widget/development/release).
+
+## Run the repository example
+
+The [example](./example/README.md) registers a [counter](./example/widget/SampleWidget.tsx),
+an [imported image](./example/widget/LogoWidget.tsx) and a [weather loader](./example/widget/WeatherWidget.tsx).
+Start in a fresh checkout. Clean prebuild replaces generated native projects,
+so save any manual iOS or Android edits first.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:pkg
+cd example
+pnpm build:widget --hbc
+pnpm exec expo prebuild --clean
+pnpm ios
+# Or pnpm android
+```
+
+## Contribute
+
+Run `pnpm test` and `pnpm typecheck` from the repository root. To verify a
+packed install in an isolated app, run `node test/packed-example.mjs "$(mktemp -d)/widget-example"`
+after `pnpm build:pkg`. The [native CI jobs](./.github/workflows/ci.yml) build
+the app on both platforms and compare its embedded bytecode with the original.
+
+Read the [widget host protocol](./protocol/PROTOCOL.md) for the runtime contract.
+Use `pnpm docs` to preview the [documentation site](./docs/README.md).
+
+## License
+
+[MIT](./packages/react-native-widget/LICENSE) © Appsent. Vendored Yoga sources
+include the [upstream license](./packages/react-native-widget/native/vendor/yoga/LICENSE).

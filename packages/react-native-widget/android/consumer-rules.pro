@@ -18,6 +18,12 @@
 }
 
 # ── WorkManager workers (instantiated reflectively by WorkManager) ───────────
+# Room 2.5 creates WorkManager's database via reflection. In full mode R8
+# retains the class name but can strip the no-argument constructor.
+-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }
+# WorkManager also constructs the input merger by its persisted class name.
+-keep class androidx.work.OverwritingInputMerger { public <init>(); }
+
 -keep public class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

@@ -37,6 +37,3 @@ expoAutolinking.useExpoVersionCatalog()
 
 include ':app'
 includeBuild(expoAutolinking.reactNativeGradlePlugin)
-
-include ':react-native-widget'
-project(':react-native-widget').projectDir = new File(rootProject.projectDir, '../node_modules/@appsent-co/react-native-widget/android')

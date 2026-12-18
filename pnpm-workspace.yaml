@@ -14,3 +14,4 @@ packages:
   # plugin). example.old/ (the bare native harness) is intentionally NOT a
   # workspace member — it has no package.json and builds its bundle directly.
   - example
+  - docs

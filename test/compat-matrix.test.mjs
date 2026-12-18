@@ -1,11 +1,5 @@
-// Compatibility matrix verification for Expo 55-58 & React Native 0.83-0.88.
-//
-// Validates package peerDependency ranges, config plugin Gradle/Podfile
-// transforms across RN 0.83-0.88 & Expo 55-58 templates, unpinned Android
-// dependencies, podspec Hermes reuse, and hermesc resolution.
-//
-// Run: node test/compat-matrix.test.mjs
-
+// Check the actual SDK versions in the example. Native CI separately installs
+// the packed library and builds that example on each platform.
 import { satisfies } from 'semver';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -35,51 +29,28 @@ function check(label, ok, detail = '') {
 
 const pkg = JSON.parse(readFileSync(resolve(pkgRoot, 'package.json'), 'utf8'));
 
-// Targets can be driven via env (CI matrix) or run all targets locally.
-const targets = process.env.RNW_COMPAT_RN
-  ? [
-      {
-        name: `Expo ${process.env.RNW_COMPAT_EXPO} / RN ${process.env.RNW_COMPAT_RN}`,
-        expo: process.env.RNW_COMPAT_EXPO || '58.0.0',
-        rn: process.env.RNW_COMPAT_RN,
-        react: process.env.RNW_COMPAT_REACT || '19.3.0',
-        configPlugins: process.env.RNW_COMPAT_CONFIG_PLUGINS || '58.0.0',
-      },
-    ]
-  : [
-      { name: 'Expo 55 / RN 0.83', expo: '55.0.26', rn: '0.83.6', react: '19.2.0', configPlugins: '55.0.0' },
-      { name: 'Expo 56 / RN 0.85', expo: '56.0.0', rn: '0.85.0', react: '19.2.0', configPlugins: '56.0.0' },
-      { name: 'Expo 58 / RN 0.88', expo: '58.0.0', rn: '0.88.0', react: '19.3.0', configPlugins: '58.0.0' },
-    ];
-
-check(
-  '@expo/config-plugins is a peerDependency (not version-pinned in direct dependencies)',
-  Boolean(pkg.peerDependencies?.['@expo/config-plugins']) && !pkg.dependencies?.['@expo/config-plugins']
-);
-check(
-  'expo and @expo/config-plugins are marked optional in peerDependenciesMeta',
-  pkg.peerDependenciesMeta?.expo?.optional === true &&
-    pkg.peerDependenciesMeta?.['@expo/config-plugins']?.optional === true
-);
-
-for (const t of targets) {
-  check(
-    `[${t.name}] satisfies react peerDep (${pkg.peerDependencies.react})`,
-    satisfies(t.react, pkg.peerDependencies.react)
-  );
-  check(
-    `[${t.name}] satisfies react-native peerDep (${pkg.peerDependencies['react-native']})`,
-    satisfies(t.rn, pkg.peerDependencies['react-native'])
-  );
-  check(
-    `[${t.name}] satisfies expo peerDep (${pkg.peerDependencies.expo})`,
-    satisfies(t.expo, pkg.peerDependencies.expo)
-  );
-  check(
-    `[${t.name}] satisfies @expo/config-plugins peerDep (${pkg.peerDependencies['@expo/config-plugins']})`,
-    satisfies(t.configPlugins, pkg.peerDependencies['@expo/config-plugins'])
-  );
+const example = createRequire(resolve(root, 'example/package.json'));
+const expo = example('expo/package.json');
+const bundled = JSON.parse(readFileSync(
+  resolve(dirname(example.resolve('expo/package.json')), 'bundledNativeModules.json'), 'utf8'
+));
+const rn = example('react-native/package.json');
+const react = example('react/package.json');
+const reconciler = createRequire(resolve(pkgRoot, 'package.json'))('react-reconciler/package.json');
+check('Example targets stable Expo 58', satisfies(expo.version, '58.x'));
+for (const dep of [expo, rn, react]) {
+  check(`${dep.name} ${dep.version} satisfies the published peer range`,
+    satisfies(dep.version, pkg.peerDependencies[dep.name]));
+  if (dep !== expo) {
+    check(`${dep.name} matches Expo ${expo.version}`, satisfies(dep.version, bundled[dep.name]));
+  }
 }
+for (const renderer of [rn, reconciler]) {
+  check(`${renderer.name} ${renderer.version} supports React ${react.version}`,
+    satisfies(react.version, renderer.peerDependencies.react));
+}
+check('Config plugin uses the host Expo config API', !pkg.dependencies['@expo/config-plugins'] &&
+  !pkg.peerDependencies['@expo/config-plugins']);
 
 // Config plugin Gradle patching across RN 0.83 / 0.85 / 0.88 templates
 {
@@ -129,7 +100,7 @@ for (const t of targets) {
   check('Podfile ignores comments', raisePodfilePlatform('# ' + higher, '18.0') === '# ' + higher);
   const expo58Podfile = `platform :ios, podfile_properties['ios.deploymentTarget'] || '18.0'\n`;
   check(
-    'Podfile platform never downgrades Expo 58 iOS 18.0 floor',
+    'Podfile platform never downgrades custom iOS 18.0 floor',
     raisePodfilePlatform(expo58Podfile, '17.0') === expo58Podfile
   );
 }
@@ -138,7 +109,7 @@ for (const t of targets) {
 {
   const gradle = readFileSync(resolve(pkgRoot, 'android/build.gradle'), 'utf8');
   check(
-    'android/build.gradle keeps unpinned react-android & hermes-android for RN 0.81-0.88+',
+    'android/build.gradle keeps unpinned react-android & hermes-android for the consuming app',
     gradle.includes("'com.facebook.react:react-android'") &&
       gradle.includes("'com.facebook.react:hermes-android'")
   );
@@ -158,8 +129,8 @@ for (const t of targets) {
     centerPodspec.includes('s.version          = package["version"]')
   );
   check(
-    'RNWidget.podspec strips large Hermes xcframework blobs from preserve_paths',
-    podspec.includes('"native/vendor/yoga/**/*"') && !podspec.includes('"native/vendor/**/*"')
+    'RNWidget.podspec uses the matching Yoga pod without compiling a second copy',
+    podspec.includes('s.dependency "Yoga"') && !podspec.includes('native/vendor/')
   );
   check(
     'RNWidget.podspec reuses RN hermes-engine + React-jsi pods',
@@ -172,5 +143,5 @@ if (failures > 0) {
   console.error(`\ncompat-matrix: ${failures} check(s) FAILED`);
   process.exit(1);
 } else {
-  console.log('\nAll Expo/RN compatibility matrix checks passed ✅');
+  console.log('\nExpo dependency and template checks passed ✅');
 }

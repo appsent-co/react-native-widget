@@ -1,4 +1,4 @@
-import type { ConfigPlugin } from '@expo/config-plugins';
+import type { ConfigPlugin } from 'expo/config-plugins';
 import { withWidgetAndroid } from './android';
 import { withWidgetIOS } from './ios';
 import { normalizeOpts, type WithWidgetProps } from './options';

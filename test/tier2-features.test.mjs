@@ -124,6 +124,10 @@ function walkFiles(dir, prefix = '') {
     const files = walkFiles(unpackedPkg);
 
     const requiredEntries = [
+      'README.md',
+      'LICENSE',
+      'native/vendor/yoga/LICENSE',
+      'android/src/main/java/com/appsent/widget/SnapshotKeys.kt',
       'dist/index.js',
       'dist/index.d.ts',
       'dist/headless.js',
@@ -521,18 +525,18 @@ function walkFiles(dir, prefix = '') {
     'configurable iOS widget emits WidgetConfigurationIntent struct with @Parameter properties',
     swift.includes('struct RNWWeatherWidgetConfigIntent: WidgetConfigurationIntent') &&
       swift.includes('@Parameter(title: "City", default: "San Francisco")') &&
-      swift.includes('var city: String') &&
+      swift.includes('var `city`: String') &&
       swift.includes('@Parameter(title: "Metric Units", default: true)') &&
-      swift.includes('var metric: Bool') &&
+      swift.includes('var `metric`: Bool') &&
       swift.includes('@Parameter(title: "Refresh Hours", default: 2)') &&
-      swift.includes('var refreshHours: Double')
+      swift.includes('var `refreshHours`: Double')
   );
   check(
     'configurable iOS widget uses AppIntentConfiguration + RNWAppIntentTimelineProvider',
     swift.includes('AppIntentConfiguration(') &&
       swift.includes('intent: RNWWeatherWidgetConfigIntent.self') &&
       swift.includes('provider: RNWAppIntentTimelineProvider(') &&
-      swift.includes('"city": intent.city')
+      swift.includes('"city": intent.`city`')
   );
   check(
     'non-configurable sibling widget still uses StaticConfiguration',

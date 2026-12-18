@@ -12,7 +12,7 @@ function swiftConfigParam(p: ResolvedConfigParam): string {
   const type = { boolean: 'Bool', number: 'Double', string: 'String' }[p.type];
   const value = typeof p.defaultValue === 'string' ? swiftString(p.defaultValue) : String(p.defaultValue);
   return `  @Parameter(title: ${swiftString(p.title)}, default: ${value})
-  var ${p.name}: ${type}`;
+  var \`${p.name}\`: ${type}`;
 }
 
 function renderIosWidgetStruct(w: ResolvedIosWidget): string {
@@ -32,7 +32,7 @@ function renderIosWidgetStruct(w: ResolvedIosWidget): string {
     configuration = 'AppIntentConfiguration';
     intentArg = `\n      intent: ${name}.self,`;
     provider = 'RNWAppIntentTimelineProvider';
-    const fields = params.map(p => `          ${swiftString(p.name)}: intent.${p.name}`);
+    const fields = params.map(p => `          ${swiftString(p.name)}: intent.\`${p.name}\``);
     args.push(`configEncoder: { intent in
         [
 ${fields.join(',\n')},

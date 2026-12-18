@@ -1,10 +1,11 @@
 <resources>
   <string name="app_name">RN Widget Example</string>
+  <string name="expo_system_ui_user_interface_style" translatable="false">automatic</string>
+  <string name="widget_loading">Loading…</string>
   <string name="rnw_sample_widget_provider_info_label">RN Widget</string>
   <string name="rnw_sample_widget_provider_info_description">A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).</string>
   <string name="rnw_logo_widget_provider_info_label">RN Logo</string>
   <string name="rnw_logo_widget_provider_info_description">Imported PNG (data-URI inlined at bundle time).</string>
   <string name="rnw_weather_widget_provider_info_label">RN Weather</string>
   <string name="rnw_weather_widget_provider_info_description">Live weather (React + fetch).</string>
-  <string name="widget_loading">Loading…</string>
 </resources>

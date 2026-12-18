@@ -8,8 +8,9 @@ buildscript {
   dependencies {
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
-    classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
-    classpath('org.jetbrains.kotlin:kotlin-serialization')
+    def kotlinVersion = findProperty('android.kotlinVersion')
+    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
+    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-serialization:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-serialization')
   }
 }
 

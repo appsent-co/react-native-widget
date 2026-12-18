@@ -1,7 +1,7 @@
 # CocoaPods spec for the iOS runtime of @appsent-co/react-native-widget.
 # Vendors the platform-neutral C++ host-core (native/host-core), the ObjC++ Hermes
-# shim + SwiftUI renderer (ios/Sources), and the vendored Yoga C++ source
-# (native/vendor/yoga). Hermes + JSI come from React Native's pods.
+# shim + SwiftUI renderer (ios/Sources). Use React Native's matching Yoga,
+# Hermes and JSI pods. Prebuilt React Core already exports the Yoga headers.
 require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
@@ -26,7 +26,6 @@ Pod::Spec.new do |s|
 
   s.preserve_paths   = [
     "native/host-core/**/*",
-    "native/vendor/yoga/**/*",
   ]
   s.requires_arc     = true
 
@@ -40,7 +39,6 @@ Pod::Spec.new do |s|
     "CLANG_ENABLE_OBJC_ARC"       => "YES",
     "DEFINES_MODULE"              => "YES",
     "HEADER_SEARCH_PATHS"         => [
-      '"$(PODS_TARGET_SRCROOT)/native/vendor/yoga"',
       '"$(PODS_TARGET_SRCROOT)/native/host-core/include"',
       '"$(PODS_TARGET_SRCROOT)/ios/Sources/RNWidgetHost/include"',
     ].join(" "),
@@ -71,10 +69,10 @@ Pod::Spec.new do |s|
     "ios/Sources/**/*.{h,m,mm,swift}",
     "native/host-core/src/**/*.{cpp,h}",
     "native/host-core/include/**/*.h",
-    "native/vendor/yoga/**/*.{cpp,h}",
   ]
   s.exclude_files = "ios/Sources/RNWidget/ReactWidgetCenterModule.{swift,mm}"
   s.public_header_files = "ios/Sources/RNWidgetHost/include/*.h"
   s.dependency "hermes-engine"
   s.dependency "React-jsi"
+  s.dependency "Yoga"
 end

@@ -1,0 +1,210 @@
+![@appsent-co/react-native-widget](https://appsent-co.github.io/react-native-widget/header.png)
+
+📚 **[Read the docs →](https://appsent-co.github.io/react-native-widget/)** · [API reference](https://appsent-co.github.io/react-native-widget/api) · [Example app](https://github.com/appsent-co/react-native-widget/tree/main/example)
+
+Build home screen widgets for **iOS and Android** with React. Write one
+component, lay it out with Yoga, and render it with WidgetKit on iOS and
+RemoteViews on Android. A button can update the widget while the app is closed.
+
+> **Experimental release · 0.1.0**
+> The example uses Expo SDK 58, React Native 0.88.2 and React 19.3.0. The API
+> may change. Use a native build with Hermes. Expo Go cannot load the widget
+> extension or Android provider.
+
+## How it works
+
+The system asks for a snapshot. A short-lived Hermes runtime loads the widget
+bundle, optionally fetches data, and renders the component. The system keeps
+the native result on screen after JavaScript exits.
+
+| To do this | Use |
+| --- | --- |
+| Show a balance after the app syncs | [`mergeWidgetState` from the app](https://appsent-co.github.io/react-native-widget/data/app) |
+| Count taps without opening the app | [`Button` and a named action](https://appsent-co.github.io/react-native-widget/data/actions) |
+| Fetch a forecast in the background | [`defineLoader` and a refresh policy](https://appsent-co.github.io/react-native-widget/data/loaders) |
+| Count down to a deadline | [`Timer` with an absolute timestamp](https://appsent-co.github.io/react-native-widget/renderer/controls) |
+| Show two cities on the same home screen | [Per-instance configuration](https://appsent-co.github.io/react-native-widget/data/configuration) |
+
+## Quick start with Expo
+
+Start with an existing Expo SDK 58 app. Use Xcode and CocoaPods for iOS 17+
+or the Android SDK for Android 12+ (API 31). The steps below add a working
+counter to the system widget picker.
+
+### 1. Install and configure
+
+```sh
+npm install @appsent-co/react-native-widget
+npx expo install expo-build-properties
+npm install --save-dev esbuild@0.24.2
+npx expo install --check
+```
+
+Merge these settings into `app.json`. Use your own app identifiers, keep any
+higher deployment targets, and add each plugin only once.
+
+```json
+{
+  "expo": {
+    "ios": { "bundleIdentifier": "com.example.counter" },
+    "android": { "package": "com.example.counter" },
+    "plugins": [
+      ["@appsent-co/react-native-widget", {
+        "widgets": [{ "name": "counter", "displayName": "Counter" }]
+      }],
+      ["expo-build-properties", {
+        "ios": { "deploymentTarget": "17.0" },
+        "android": { "minSdkVersion": 31 }
+      }]
+    ]
+  }
+}
+```
+
+For signed iOS device builds, set `expo.ios.appleTeamId` and provision the
+same App Group for the app and extension. The plugin defaults to
+`group.<ios.bundleIdentifier>`. Android uses React Native autolinking.
+
+### 2. Create the widget
+
+Save this as `widget/index.tsx`. Import the registration function from
+`/headless` to initialize the widget runtime. Use the package's own components
+inside the widget and keep `react-native` imports in the app.
+
+```tsx
+import { registerWidget } from '@appsent-co/react-native-widget/headless';
+import {
+  Button, Text, View, defineAction, getWidgetStorage, setWidgetStorage,
+} from '@appsent-co/react-native-widget';
+
+const increment = defineAction('increment', () => {
+  const count = getWidgetStorage<number>('count', 0);
+  setWidgetStorage('count', count + 1);
+});
+
+function Counter() {
+  const count = getWidgetStorage<number>('count', 0);
+  return (
+    <View style={{ flex: 1, padding: 16, gap: 12, backgroundColor: '#0F172A' }}>
+      <Text style={{ fontSize: 24, color: '#FFFFFF' }}>Count: {count}</Text>
+      <Button action={increment()} style={{ padding: 10, backgroundColor: '#1D4ED8' }}>
+        <Text style={{ color: '#FFFFFF' }}>+1</Text>
+      </Button>
+    </View>
+  );
+}
+
+registerWidget(Counter, 'counter');
+```
+
+The string `counter` matches the name in `app.json`. Calling `increment()`
+creates a description of the action. On a tap, a fresh Hermes runtime runs the
+handler, saves the count, and requests another snapshot. Register actions at
+module scope so the new runtime can find them.
+
+### 3. Build the widget bundle
+
+Save this as `build-widget.mjs` at the app root. The widget has its own entry
+point and build step, separate from Metro's app bundle.
+
+```js
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { build } from 'esbuild';
+import {
+  bundleOptions, patchHermesInterop, compileWidgetHbc,
+} from '@appsent-co/react-native-widget/bundler';
+
+const js = 'widget/dist/widget.bundle.js';
+const hbc = 'widget/dist/widget.hbc';
+const result = await build(bundleOptions({
+  entry: 'widget/index.tsx', outfile: js, write: false,
+}));
+mkdirSync('widget/dist', { recursive: true });
+rmSync(hbc, { force: true });
+writeFileSync(js, patchHermesInterop(result.outputFiles[0].text));
+if (process.argv.includes('--hbc')) compileWidgetHbc(js, hbc);
+```
+
+### 4. Run the app and add Counter
+
+Run the bundle and prebuild commands, then launch the platform you want.
+
+```sh
+node build-widget.mjs --hbc
+npx expo prebuild
+npx expo run:ios
+# Or on Android
+npx expo run:android
+```
+
+Open the app once. On the home screen, open the widget picker, find your app,
+and add **Counter**. Close the app and tap **+1**. The label should change
+from **Count: 0** to **Count: 1**.
+
+Repeat the bundle and prebuild steps before each native release and after
+upgrading the SDK. Both platforms prefer `widget.hbc` when present. Omit
+`--hbc` for source-only builds. The script removes old bytecode either way.
+
+## Update the counter from the app
+
+In your React Native app, use the `/app` entry point to write to the same store.
+
+```ts
+import { mergeWidgetState } from '@appsent-co/react-native-widget/app';
+
+mergeWidgetState({ count: 5 });
+```
+
+The next snapshot reads five. `mergeWidgetState` changes top-level keys,
+`setWidgetState` replaces the entire object, and `reloadWidget` requests a
+refresh without changing data. All widget kinds share this store. Use
+distinct keys for unrelated data. The OS decides when a refresh appears.
+
+## Render data and handle taps
+
+- **Layout** uses `View`, `Text` and `Image` with a [subset of React Native styles](https://appsent-co.github.io/react-native-widget/renderer/layout).
+  Adapt to the available width, family and appearance with `useWidgetContext()`.
+- **Interaction** uses `Button` with `defineAction` for state changes or `Link`
+  to open a URL. Keep parameters JSON-serializable.
+- **Network data** comes from a `defineLoader` function. Register its name with
+  `registerWidget` and set `dataDriven: true` in the [Expo plugin](https://appsent-co.github.io/react-native-widget/expo-plugin).
+  Render an empty state when `data` is absent. Gallery previews can render before the first request.
+- **Refresh** defaults to taps and app updates. For background updates,
+  choose [a delay, an interval or specific dates](https://appsent-co.github.io/react-native-widget/data/refresh).
+  A native `Timer` updates its digits without rerunning the component.
+
+## Edit widgets with Metro
+
+Wrap the app's `metro.config.js` with `withWidget`.
+
+```js
+const { getDefaultConfig } = require('expo/metro-config');
+const { withWidget } = require('@appsent-co/react-native-widget/metro');
+
+module.exports = withWidget(getDefaultConfig(__dirname));
+```
+
+Call the following once at app startup, restart Metro, and open a development
+build. The app stages each new widget bundle and asks the system to refresh.
+
+```ts
+import { enableWidgetHotReload } from '@appsent-co/react-native-widget/app';
+
+if (__DEV__) enableWidgetHotReload();
+```
+
+Native configuration changes still require prebuild and a native rebuild.
+See [Metro and hot reload](https://appsent-co.github.io/react-native-widget/development/metro)
+and [Troubleshooting](https://appsent-co.github.io/react-native-widget/development/troubleshooting).
+
+## Before shipping
+
+Test a release build with Metro stopped. Check taps after the app exits,
+offline data, multiple configurations, text scaling and resizing. Measure
+extension memory with your images on a physical iPhone. See the
+[release checklist](https://appsent-co.github.io/react-native-widget/development/release).
+
+## License
+
+[MIT](./LICENSE) © Appsent. Vendored Yoga sources include the
+[upstream license](./native/vendor/yoga/LICENSE).

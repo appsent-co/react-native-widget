@@ -1,0 +1,64 @@
+---
+title: "Text and images"
+description: "Measure text with the native platform and bundle local images with the widget."
+---
+
+## Text
+
+Place strings and numbers inside `Text`. Use separate elements when the
+pieces need different styles. The renderer combines descendant text for
+measurement. Native measurement uses CoreText on iOS and StaticLayout on Android.
+
+```tsx
+<Text numberOfLines={2} ellipsizeMode="tail"
+      style={{ fontSize: 17, fontWeight: 'bold', color: '#0F172A' }}>
+  Next train to Central Station
+</Text>
+```
+
+`numberOfLines` bounds the line count. `ellipsizeMode` accepts `head`,
+`middle`, `tail` and `clip`. Check truncation on both platforms, particularly
+for multiline labels. A long translated label or a larger system font can
+change the height.
+
+## Import an asset
+
+Place the image next to your widget component. The widget bundler inlines
+PNG, JPEG, WebP and GIF imports as data URIs with intrinsic dimensions.
+
+```tsx
+import { Image } from '@appsent-co/react-native-widget';
+import logo from './logo.png';
+
+export function Logo() {
+  return <Image source={logo} resizeMode="contain" style={{ width: 48, height: 48 }} />;
+}
+```
+
+For TypeScript, add the package's image declarations to your existing
+`tsconfig.json`. Preserve other entries in `files`.
+
+```json
+{
+  "files": ["./node_modules/@appsent-co/react-native-widget/images.d.ts"]
+}
+```
+
+The image size defaults to its pixel dimensions divided by scale. Explicit
+dimensions win. A plain URI has no intrinsic size, so give it a width and
+height. Choose `cover` (default), `contain`, `stretch` or `center`.
+
+## Show an image from the app
+
+The host reads bundled data and local files. Download remote images in the
+app, save a small copy where the widget can read it, then send the URI with
+[`mergeWidgetState`](../data/app.md).
+
+- On iOS, put shared files in the App Group container.
+- Android also accepts readable `content://` URIs.
+- For a `file://` source, make sure the file still exists when the system
+  renders the next snapshot.
+
+An HTTP URL alone will not download an image. Size assets for the largest
+displayed frame to limit bundle size, extension memory and Android IPC traffic.
+See the [image example](https://github.com/appsent-co/react-native-widget/blob/main/example/widget/LogoWidget.tsx).

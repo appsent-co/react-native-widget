@@ -242,7 +242,8 @@ public struct RNWAppIntentTimelineProvider<Intent: WidgetConfigurationIntent>: A
   }
 
   public func placeholder(in context: Context) -> RNWEntry {
-    provider.placeholder(in: context)
+    // WidgetKit supplies no intent here. Older caches may contain another instance's data.
+    RNWEntry(cellSize: context.displaySize)
   }
 
   public func snapshot(for configuration: Intent, in context: Context) async -> RNWEntry {

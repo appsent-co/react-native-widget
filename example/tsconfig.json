@@ -4,11 +4,11 @@
     "jsx": "react-jsx",
     "strict": true
   },
+  "files": ["./node_modules/@appsent-co/react-native-widget/images.d.ts"],
   "include": [
     "App.tsx",
     "WidgetPreview.tsx",
     "widget",
-    "index.js",
-    "../packages/react-native-widget/images.d.ts"
+    "index.js"
   ]
 }

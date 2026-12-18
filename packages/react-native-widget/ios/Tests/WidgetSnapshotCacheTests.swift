@@ -47,11 +47,14 @@ enum WidgetSnapshotCacheTests {
     let other = WidgetSnapshotCache(
       widget: "weather", cellSize: size, canonicalConfig: #"{"city":"Paris"}"#
     )
+    let unconfigured = RNWidgetStorage.snapshots
     configured.save(light, dark: dark)
     precondition(other.load().primary == nil && other.load().dark == nil)
     precondition(configured.load().primary?.json == light.json)
     precondition(configured.load().dark?.json == dark.json)
-    precondition(dual.load().primary?.json == light.json && dual.load().dark?.json == dark.json)
+    other.save(dark, dark: light)
+    precondition(dual.load().primary?.json == unconfigured["light"] && dual.load().dark == nil)
+    precondition(RNWidgetStorage.snapshots["dark"] == unconfigured["dark"])
 
     configured.save(WidgetSnapshot(json: "[]"), dark: light)
     precondition(configured.load().dark?.json == dark.json)

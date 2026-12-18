@@ -162,6 +162,13 @@ export function createHostConfig(): Record<string, unknown> {
       return false;
     },
 
+    // A snapshot render has no originating browser event or async commit.
+    trackSchedulerEvent() {},
+    resolveEventType: () => null,
+    resolveEventTimeStamp: () => -1,
+    maySuspendCommitOnUpdate: () => false,
+    maySuspendCommitInSyncRender: () => false,
+
     // Suspense-on-commit hooks — called during every commit even with no
     // <Suspense> in the tree, so they must exist. We never suspend.
     maySuspendCommit(): boolean {

@@ -172,3 +172,6 @@ packages/react-native-widget/plugin/build/
 packages/react-native-widget/android/build/
 packages/react-native-widget/android/.gradle/
 packages/react-native-widget/android/.cxx/
+
+# Docusaurus generated files
+/docs/.docusaurus/

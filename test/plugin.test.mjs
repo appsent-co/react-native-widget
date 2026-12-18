@@ -200,9 +200,9 @@ const local = withWidget(freshConfig(tmpDir), {
   manageAppleTarget: false,
   widgets: [{ name: 'clock', displayName: 'Clock', description: "Today’s <weather> & Tom's $& $1" }],
 });
-const runAndroidMod = async (name, modResults) => {
-  const result = await local.mods.android[name]({
-    ...local, modResults,
+const runAndroidMod = async (name, modResults, target = local) => {
+  const result = await target.mods.android[name]({
+    ...target, modResults,
     modRequest: { projectRoot: tmpDir, platformProjectRoot: path.join(tmpDir, 'android') },
   });
   return result.modResults;
@@ -235,21 +235,32 @@ assert.deepEqual(appNode.receiver.map(item => item.$['android:name']), [
 ]);
 assert.equal(appNode.receiver[1].$['android:label'], '@string/' + custom);
 
-// Actual Expo mods select Groovy/Kotlin syntax and remain idempotent.
+// Normal Expo projects already autolink this package.
+for (const name of ['settingsGradle', 'appBuildGradle', 'mainApplication']) {
+  assert.equal(local.mods.android[name], undefined, name);
+}
+const template = "    classpath(kotlinVersion ? \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion\" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')";
+const gradle = await runAndroidMod('projectBuildGradle', { contents: template, language: 'groovy' });
+assert.equal(gradle.contents, template + '\n' + template.replaceAll('kotlin-gradle-plugin', 'kotlin-serialization'));
+const manual = withWidget(freshConfig(tmpDir), {
+  manageAppleTarget: false, widgets: WIDGETS, androidNativeProjectPath: '../custom/android',
+});
+const runManual = (name, file) => runAndroidMod(name, file, manual);
+
 for (const language of ['groovy', 'kt']) {
-  const settings = await runAndroidMod('settingsGradle', { contents: '', language });
+  const settings = await runManual('settingsGradle', { contents: '', language });
   const once = settings.contents;
-  assert.ok(once.includes('react-native-widget'));
-  assert.equal((await runAndroidMod('settingsGradle', settings)).contents, once);
-  const app = await runAndroidMod('appBuildGradle', { contents: 'dependencies { }', language });
+  assert.ok(once.includes('../custom/android'));
+  assert.equal((await runManual('settingsGradle', settings)).contents, once);
+  const app = await runManual('appBuildGradle', { contents: 'dependencies { }', language });
   assert.ok(app.contents.includes(language === 'kt' ? 'implementation(project(' : 'implementation project('));
 }
 for (const [language, contents] of [
   ['kt', 'PackageList(this).packages'],
   ['java', 'List<ReactPackage> packages = new PackageList(this).getPackages();'],
 ]) {
-  const app = await runAndroidMod('mainApplication', { contents, language });
-  await runAndroidMod('mainApplication', app);
+  const app = await runManual('mainApplication', { contents, language });
+  await runManual('mainApplication', app);
   assert.equal(app.contents.match(/RNWidgetReactPackage/g).length, 1);
 }
 await runAndroidMod('dangerous', {});

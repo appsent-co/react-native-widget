@@ -98,16 +98,18 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                 var host: WidgetHost? = null
                 appWidgetIds.forEach { id ->
                     val variants = requestedSizes(appWidgetManager, id)
-                    val primaryKey = lkgKeyFor(id, variants.first().widthDp, variants.first().heightDp)
-                    val existingPrimary = storage.loadLKG(primaryKey) ?: storage.loadLKG(lkgKeyFor(id))
+                    val configJson = widgetConfig(ctx, id)
+                    val keys = SnapshotKeys(lkgKeyFor(id), configJson)
+                    val primaryKey = keys.sized(variants.first())
+                    val existingPrimary = storage.loadLKG(primaryKey) ?: storage.loadLKG(keys.primary)
                     val action = ActionContext(id, provider)
-                    val cachedViews = buildCachedResponsiveViews(ctx, storage, id, variants, action)
+                    val cachedViews = buildCachedResponsiveViews(ctx, storage, keys, variants, action)
                     if (cachedViews != null && existingPrimary != null) {
                         // Re-apply cached LKG (e.g. after reboot offline) unless
                         // RefreshWorker already persisted a newer snapshot.
                         synchronized(updateLockFor(id)) {
-                            val currentPrimary = storage.loadLKG(primaryKey) ?: storage.loadLKG(lkgKeyFor(id))
-                            if (currentPrimary == existingPrimary) {
+                            val currentPrimary = storage.loadLKG(primaryKey) ?: storage.loadLKG(keys.primary)
+                            if (currentPrimary == existingPrimary && widgetConfig(ctx, id) == configJson) {
                                 appWidgetManager.updateAppWidget(id, cachedViews)
                             }
                         }
@@ -156,10 +158,14 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                 val storage = WidgetStorage(ctx)
                 val variants = requestedSizes(appWidgetManager, appWidgetId, newOptions)
                 val action = ActionContext(appWidgetId, provider)
-                val exactCached = buildExactCachedResponsiveViews(ctx, storage, appWidgetId, variants, action)
+                val configJson = widgetConfig(ctx, appWidgetId)
+                val keys = SnapshotKeys(lkgKeyFor(appWidgetId), configJson)
+                val exactCached = buildExactCachedResponsiveViews(ctx, storage, keys, variants, action)
                 if (exactCached != null) {
                     synchronized(updateLockFor(appWidgetId)) {
-                        appWidgetManager.updateAppWidget(appWidgetId, exactCached)
+                        if (widgetConfig(ctx, appWidgetId) == configJson) {
+                            appWidgetManager.updateAppWidget(appWidgetId, exactCached)
+                        }
                     }
                 } else {
                     RefreshScheduler.enqueueImmediate(
@@ -299,7 +305,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             staticOnly = staticOnly,
         )
         val storage = WidgetStorage(appContext)
-        val lkgKey = lkgKeyFor(id, variants.first().widthDp, variants.first().heightDp)
+        val keys = SnapshotKeys(lkgKeyFor(id), configJson)
+        val lkgKey = keys.sized(variants.first())
         val debuggable = ReactWidgetCenterEngine.isDebuggable(appContext)
         val action = ActionContext(id, ComponentName(appContext, javaClass))
 
@@ -315,17 +322,18 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             val views = buildResponsiveRemoteViews(appContext, variants, parsedTrees, action)
                 ?: return RefreshScheduler.decode(result.policyJson)
             synchronized(updateLockFor(id)) {
+                if (widgetConfig(appContext, id) != configJson) return@synchronized
                 if (saveLKG) {
                     parsedTrees.forEachIndexed { index, nodes ->
                         if (nodes.isNotEmpty()) {
                             val size = variants[index]
-                            storage.saveLKG(lkgKeyFor(id, size.widthDp, size.heightDp), treesByVariant[index])
+                            storage.saveLKG(keys.sized(size), treesByVariant[index])
                         }
                     }
-                    storage.saveLKG(lkgKeyFor(id), treesByVariant.first())
+                    storage.saveLKG(keys.primary, treesByVariant.first())
                 }
                 // A placeholder must never replace a fresher snapshot from RefreshWorker.
-                if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(lkgKeyFor(id)) == null)) {
+                if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(keys.primary) == null)) {
                     manager.updateAppWidget(id, views)
                 }
             }
@@ -347,12 +355,13 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             val errNodes = runCatching { WidgetTree.parse(result.treeJson) }.getOrElse { emptyList() }
             if (errNodes.isNotEmpty()) WidgetRenderer(appContext).render(errNodes, action) else null
         } else {
-            buildCachedResponsiveViews(appContext, storage, id, variants, action)
+            buildCachedResponsiveViews(appContext, storage, keys, variants, action)
         }
 
         if (fallbackViews != null) {
             synchronized(updateLockFor(id)) {
-                if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(lkgKeyFor(id)) == null)) {
+                if (widgetConfig(appContext, id) != configJson) return@synchronized
+                if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(keys.primary) == null)) {
                     manager.updateAppWidget(id, fallbackViews)
                 }
             }
@@ -369,12 +378,12 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     private fun buildExactCachedResponsiveViews(
         appContext: Context,
         storage: WidgetStorage,
-        id: Int,
+        keys: SnapshotKeys,
         variants: List<RequestedSize>,
         action: ActionContext,
     ): RemoteViews? {
         val trees = variants.map { size ->
-            val json = storage.loadLKG(lkgKeyFor(id, size.widthDp, size.heightDp)) ?: return null
+            val json = storage.loadLKG(keys.sized(size)) ?: return null
             val nodes = runCatching { WidgetTree.parse(json) }.getOrNull().orEmpty()
             if (nodes.isEmpty()) return null
             nodes
@@ -385,14 +394,14 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     private fun buildCachedResponsiveViews(
         appContext: Context,
         storage: WidgetStorage,
-        id: Int,
+        keys: SnapshotKeys,
         variants: List<RequestedSize>,
         action: ActionContext,
     ): RemoteViews? {
-        buildExactCachedResponsiveViews(appContext, storage, id, variants, action)?.let { return it }
+        buildExactCachedResponsiveViews(appContext, storage, keys, variants, action)?.let { return it }
         val primary = variants.first()
-        val fallbackJson = storage.loadLKG(lkgKeyFor(id, primary.widthDp, primary.heightDp))
-            ?: storage.loadLKG(lkgKeyFor(id))
+        val fallbackJson = storage.loadLKG(keys.sized(primary))
+            ?: storage.loadLKG(keys.primary)
             ?: return null
         val nodes = runCatching { WidgetTree.parse(fallbackJson) }.getOrNull().orEmpty()
         return if (nodes.isNotEmpty()) WidgetRenderer(appContext).render(nodes, action) else null
@@ -460,9 +469,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
 
     private fun lkgKeyFor(appWidgetId: Int): String =
         "${widgetName() ?: javaClass.simpleName}_$appWidgetId"
-
-    private fun lkgKeyFor(appWidgetId: Int, widthDp: Int, heightDp: Int): String =
-        "${lkgKeyFor(appWidgetId)}_${widthDp}x${heightDp}"
 
     /** Submit [block] to the serialized render executor, holding `goAsync()`. */
     private fun runOnRenderExecutor(context: Context, block: (Context) -> Unit) {

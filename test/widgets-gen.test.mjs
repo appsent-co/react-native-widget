@@ -7,6 +7,7 @@
 // Run: node test/widgets-gen.test.mjs   (after `pnpm build:plugin`)
 
 import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -278,6 +279,19 @@ check('regression: props containing #/" produce a safe, escaped Swift literal', 
   const m = out.match(/propsJSON: ("(?:[^"\\]|\\.)*")/);
   assert.ok(m, 'propsJSON literal not found / not a standard string literal');
   assert.deepEqual(JSON.parse(JSON.parse(m[1])), props, 'propsJSON did not round-trip');
+});
+
+check('Swift keywords compile as configuration fields and keep their JSON names', () => {
+  const widgets = resolveIosWidgets([{
+    name: 'weather',
+    configParams: [{ name: 'guard', title: 'Guard' }],
+  }]);
+  const swift = renderIosWidgetBundle(widgets);
+  assert.ok(swift.includes('var `guard`: String'));
+  assert.ok(swift.includes('"guard": intent.`guard`'));
+  if (process.platform === 'darwin') {
+    execFileSync('xcrun', ['swiftc', '-frontend', '-parse', '-'], { input: swift });
+  }
 });
 
 if (failures > 0) {

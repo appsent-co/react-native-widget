@@ -25,7 +25,7 @@ const NAME = 'ReactWidgetCenter';
  *  RN app, in tests, or when the host app has not linked the native module).
  *  Never throws. */
 function getModule(): Spec | null {
-  return TurboModuleRegistry.get<Spec>(NAME);
+  return TurboModuleRegistry.get<Spec>(NAME) ?? null;
 }
 
 /** Throw a clear, actionable error when the native side is unavailable, so the
@@ -37,9 +37,8 @@ function requireModule(): Spec {
       `[react-native-widget] ReactWidgetCenter native module is not available. ` +
         `The './app' push API runs in the host RN app process only (not the ` +
         `headless widget extension), and requires the ReactWidgetCenter native ` +
-        `module to be linked (Android: add RNWidgetReactPackage to your ` +
-        `ReactNativeHost packages; iOS: it auto-registers when React-Core is on ` +
-        `the path).`
+        `module to be linked. Run Expo prebuild and rebuild the native app. ` +
+        `Android uses React Native autolinking and iOS uses RNWidgetReactCenter.`
     );
   }
   return mod;

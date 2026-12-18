@@ -1,4 +1,4 @@
-import { assertValidAndroidAssetName } from '@expo/config-plugins';
+import { assertValidAndroidAssetName } from 'expo/config-plugins';
 import * as path from 'node:path';
 
 export const BUNDLE_FILE_NAME = 'widget.bundle.js';
@@ -59,7 +59,7 @@ export type WithWidgetProps = {
   nativePodPath?: string;
   /** Set false to manage the WidgetKit extension yourself. */
   manageAppleTarget?: boolean;
-  /** Gradle module relative to android/. Set an empty path to skip linking. */
+  /** Manual Gradle path for apps that have disabled React Native autolinking. */
   androidNativeProjectPath?: string;
 };
 
@@ -309,8 +309,6 @@ export function normalizeOpts(
     manageAppleTarget: p.manageAppleTarget !== false,
     androidWidgets: androidWidgets(widgets, androidPkg),
     iosWidgets: iosWidgets(widgets),
-    androidNativeProjectPath:
-      p.androidNativeProjectPath ??
-      '../node_modules/@appsent-co/react-native-widget/android',
+    androidNativeProjectPath: p.androidNativeProjectPath ?? '',
   };
 }
