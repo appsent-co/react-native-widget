@@ -6,13 +6,13 @@
 
 #include <cmath>
 #include <locale>
+#include <optional>
 #include <sstream>
 #include <utility>
-#include <vector>
 
-#include "rnwcore/AsyncPump.h"  // LoadState / Mailbox / pumpLoad / extractLoadData
-#include "rnwcore/Errors.h"     // jsonEscape / errorCardJson / actionErrorJson
-#include "rnwcore/Runtime.h"    // RuntimeCradle
+#include "rnwcore/AsyncPump.h"
+#include "rnwcore/Errors.h"
+#include "rnwcore/Runtime.h"
 
 namespace rnwcore {
 
@@ -175,138 +175,139 @@ std::string RenderOpts::toJson() const {
 
 namespace {
 
-// Run __RNW_WIDGET_RENDER inside an already-live runtime for one render pass
-// (optional 4th `data` arg when `hasData` is true). Populates `outTree` and
-// sets `res.ok = false` + `res.error` if JS recorded `__RNW_LAST_ERROR` or
-// returned a non-string.
-void invokeRenderPass(jsi::Runtime& rt, jsi::Function& entry,
-                      const std::string& props, const std::string& optsJson,
-                      const std::string& storage, const std::string* dataJson,
-                      std::string& outTree, RenderResult& res) {
-  std::vector<jsi::Value> callArgs;
-  callArgs.emplace_back(
-      jsi::String::createFromUtf8(rt, props.empty() ? "{}" : props));
-  callArgs.emplace_back(jsi::String::createFromUtf8(rt, optsJson));
-  callArgs.emplace_back(
-      jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-  if (dataJson != nullptr) {
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, *dataJson));
-  }
-  const jsi::Value* argsPtr = callArgs.data();
-  jsi::Value out = entry.call(rt, argsPtr, callArgs.size());
-  rt.drainMicrotasks(kMicrotaskBudget);
+std::string loadInRuntime(jsi::Runtime& rt, LoadState& state,
+                          const std::string& widgetName,
+                          const std::string& context, int deadlineMs) {
+  auto load = rt.global().getProperty(rt, "__RNW_LOAD");
+  if (!load.isObject() || !load.getObject(rt).isFunction(rt)) return {};
 
-  if (!out.isString()) {
-    res.ok = false;
-    if (res.error.empty()) {
-      res.error = "__RNW_WIDGET_RENDER did not return a string";
-    }
-    outTree = errorCardJson(res.error);
-  } else {
-    outTree = out.getString(rt).utf8(rt);
-    std::string jsErr = readLastRenderError(rt);
-    if (!jsErr.empty()) {
-      res.ok = false;
-      if (res.error.empty()) {
-        res.error = std::move(jsErr);
-      }
-    }
+  auto result = load.getObject(rt).getFunction(rt).call(
+      rt, jsi::String::createFromUtf8(rt, widgetName.empty() ? "default" : widgetName),
+      jsi::String::createFromUtf8(rt, context.empty() ? "{}" : context));
+  if (result.isObject() && result.getObject(rt).hasProperty(rt, "then")) {
+    auto promise = result.getObject(rt);
+    pumpStringPromise(rt, promise, state, deadlineMs, "non-string load",
+                      "load rejected");
   }
+  return state.loadResult ? extractLoadData(rt, *state.loadResult) : "";
+}
+
+void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
+                     const RenderOpts& opts, const std::string& props,
+                     const std::string& storage,
+                     const std::optional<std::string>& data) {
+  auto render = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
+  if (!render.isObject() || !render.getObject(rt).isFunction(rt)) {
+    result.ok = false;
+    result.error = "Bundle did not define __RNW_WIDGET_RENDER.";
+    if (!data) result.error += " Did the entry call registerWidget()?";
+    result.treeJson = errorCardJson(result.error);
+    return;
+  }
+
+  auto entry = render.getObject(rt).getFunction(rt);
+  auto propsJson = jsi::String::createFromUtf8(rt, props.empty() ? "{}" : props);
+  auto storageJson = jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage);
+  RenderOpts safeOpts = opts;
+  safeOpts.configJson = sanitizeConfigJson(rt, opts.configJson);
+
+  auto renderPass = [&](const std::string& json) -> std::string {
+    auto optionsJson = jsi::String::createFromUtf8(rt, json);
+    // A loader render always supplies the fourth argument, even on failure.
+    auto output = data
+        ? entry.call(rt, propsJson, optionsJson, storageJson,
+                     jsi::String::createFromUtf8(rt, *data))
+        : entry.call(rt, propsJson, optionsJson, storageJson);
+    rt.drainMicrotasks(kMicrotaskBudget);
+    if (!output.isString()) {
+      result.ok = false;
+      result.error = "__RNW_WIDGET_RENDER did not return a string";
+      return errorCardJson(result.error);
+    }
+    result.error = readLastRenderError(rt);
+    result.ok = result.error.empty();
+    return output.getString(rt).utf8(rt);
+  };
+
+  if (!safeOpts.sizes.empty()) {
+    result.sizeTrees.reserve(safeOpts.sizes.size());
+    for (const auto& size : safeOpts.sizes) {
+      const auto& family = size.family.empty() ? safeOpts.family : size.family;
+      result.sizeTrees.push_back(renderPass(safeOpts.toJsonForVariant(
+          size.width, size.height, family, safeOpts.colorScheme)));
+      if (!result.ok) break;
+    }
+    // The default tree is the first size on success, or the failed size's card.
+    result.treeJson = result.ok ? result.sizeTrees.front() : result.sizeTrees.back();
+  } else if (safeOpts.renderBothColorSchemes) {
+    result.treeJson = renderPass(safeOpts.toJsonWithColorScheme("light"));
+    if (result.ok) {
+      result.darkTreeJson = renderPass(safeOpts.toJsonWithColorScheme("dark"));
+    }
+  } else {
+    result.treeJson = renderPass(safeOpts.toJson());
+  }
+  logger.mark("after-render");
+  result.policyJson = readPolicyInRuntime(rt, opts.widgetName);
+  logger.mark("after-policy");
 }
 
 }  // namespace
 
+RenderResult Dispatcher::runRender(const std::string& props, const RenderOpts& opts,
+                                    const std::string& storage,
+                                    const std::string* context, int deadlineMs) {
+  GateGuard gate{host_.gate};
+  RenderResult result;
+  if (!bundle_) {
+    result.ok = false;
+    result.error = "could not open widget bundle";
+    result.treeJson = errorCardJson(result.error);
+    return result;
+  }
+
+  Logger& logger = *host_.logger;
+  try {
+    // The cradle tears down pending requests and must die before their state.
+    std::optional<LoadState> state;
+    if (context) {
+      state.emplace();
+      state->mbx = std::make_shared<Mailbox>();
+    }
+    auto cradle = RuntimeCradle::boot(
+        bundle_, "widget.bundle.js", host_.vm, logger,
+        context ? host_.http : nullptr, state ? &*state : nullptr,
+        host_.transport, host_.textMeasurer);
+    auto& rt = cradle->rt();
+
+    std::optional<std::string> data;
+    if (context) {
+      data = loadInRuntime(rt, *state, opts.widgetName, *context, deadlineMs);
+      rt.drainMicrotasks(kMicrotaskBudget);
+      logger.mark("after-load");
+    }
+    renderInRuntime(rt, logger, result, opts, props, storage, data);
+    return result;
+  } catch (const jsi::JSError& error) {
+    result.error = "JS error: " + error.getMessage();
+    logger.log(Logger::Level::Error, (context ? "loadAndRender " : "") + result.error);
+  } catch (const std::exception& error) {
+    result.error = std::string("Native error: ") + error.what();
+    logger.log(Logger::Level::Error,
+               std::string(context ? "loadAndRender native error: " : "native error: ") +
+                   error.what());
+  } catch (...) {
+    result.error = "Unknown native error";
+  }
+  result.ok = false;
+  result.treeJson = errorCardJson(result.error);
+  return result;
+}
+
 RenderResult Dispatcher::renderWithPolicy(const std::string& props,
                                           const RenderOpts& opts,
                                           const std::string& storage) {
-  GateGuard gate{host_.gate};  // all boots are gated, not just load
-
-  RenderResult res;
-  if (!bundle_) {
-    res.ok = false;
-    res.error = "could not open widget bundle";
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  }
-
-  try {
-    auto cradle = RuntimeCradle::boot(
-        bundle_, "widget.bundle.js", host_.vm, *host_.logger,
-        /*http=*/nullptr, /*loadState=*/nullptr, TransportTimeouts{},
-        host_.textMeasurer);
-    jsi::Runtime& rt = cradle->rt();
-
-    jsi::Value entryVal = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
-    if (!entryVal.isObject() || !entryVal.getObject(rt).isFunction(rt)) {
-      res.ok = false;
-      res.error =
-          "Bundle did not define __RNW_WIDGET_RENDER. Did the entry call "
-          "registerWidget()?";
-      res.treeJson = errorCardJson(res.error);
-      return res;
-    }
-    jsi::Function entry = entryVal.getObject(rt).getFunction(rt);
-
-    RenderOpts safeOpts = opts;
-    if (!safeOpts.configJson.empty()) {
-      safeOpts.configJson = sanitizeConfigJson(rt, safeOpts.configJson);
-    }
-
-    if (!safeOpts.sizes.empty()) {
-      res.sizeTrees.reserve(safeOpts.sizes.size());
-      for (const auto& variant : safeOpts.sizes) {
-        std::string variantTree;
-        const std::string& fam =
-            variant.family.empty() ? safeOpts.family : variant.family;
-        invokeRenderPass(rt, entry, props,
-                         safeOpts.toJsonForVariant(variant.width, variant.height,
-                                                   fam, safeOpts.colorScheme),
-                         storage, /*dataJson=*/nullptr, variantTree, res);
-        res.sizeTrees.push_back(std::move(variantTree));
-        if (!res.ok) break;
-      }
-      res.treeJson = res.sizeTrees.empty()
-                         ? std::string("[]")
-                         : (res.ok ? res.sizeTrees.front()
-                                   : res.sizeTrees.back());
-    } else if (safeOpts.renderBothColorSchemes) {
-      invokeRenderPass(rt, entry, props,
-                       safeOpts.toJsonWithColorScheme("light"), storage,
-                       /*dataJson=*/nullptr, res.treeJson, res);
-      if (res.ok) {
-        invokeRenderPass(rt, entry, props,
-                         safeOpts.toJsonWithColorScheme("dark"), storage,
-                         /*dataJson=*/nullptr, res.darkTreeJson, res);
-      }
-    } else {
-      invokeRenderPass(rt, entry, props, safeOpts.toJson(), storage,
-                       /*dataJson=*/nullptr, res.treeJson, res);
-    }
-    host_.logger->mark("after-render");  // render is the memory high-water mark
-
-    // Read refresh policy inside the SAME boot (eliminates double-boot).
-    res.policyJson = readPolicyInRuntime(rt, opts.widgetName);
-    host_.logger->mark("after-policy");
-    return res;
-  } catch (const jsi::JSError& e) {
-    host_.logger->log(Logger::Level::Error, "JS error: " + e.getMessage());
-    res.ok = false;
-    res.error = std::string("JS error: ") + e.getMessage();
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  } catch (const std::exception& e) {
-    host_.logger->log(Logger::Level::Error,
-                      std::string("native error: ") + e.what());
-    res.ok = false;
-    res.error = std::string("Native error: ") + e.what();
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  } catch (...) {
-    res.ok = false;
-    res.error = "Unknown native error";
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  }
+  return runRender(props, opts, storage, nullptr, 0);
 }
 
 std::string Dispatcher::render(const std::string& props, const RenderOpts& opts,
@@ -355,14 +356,10 @@ std::string Dispatcher::invokeAction(const std::string& name,
     }
     jsi::Function invoke = invokeVal.getObject(rt).getFunction(rt);
 
-    std::vector<jsi::Value> callArgs;
-    callArgs.emplace_back(jsi::String::createFromUtf8(rt, name));
-    callArgs.emplace_back(
-        jsi::String::createFromUtf8(rt, params.empty() ? "{}" : params));
-    callArgs.emplace_back(
+    auto out = invoke.call(
+        rt, jsi::String::createFromUtf8(rt, name),
+        jsi::String::createFromUtf8(rt, params.empty() ? "{}" : params),
         jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage));
-    const jsi::Value* argsPtr = callArgs.data();
-    jsi::Value out = invoke.call(rt, argsPtr, callArgs.size());
 
     // Async action: handler returned a Promise<string>. Pump fetch completions
     // + microtasks to settlement or deadline.
@@ -396,130 +393,10 @@ std::string Dispatcher::invokeAction(const std::string& name,
   }
 }
 
-// Boots ONCE, runs the async data loader (pumping fetch completions on this
-// owner thread to the deadline), runs the synchronous render with the loaded
-// data injected as the 4th `data` arg, and reads __RNW_WIDGET_POLICY inside
-// the SAME runtime.
-RenderResult Dispatcher::loadAndRenderWithPolicy(const std::string& props,
-                                                 const RenderOpts& opts,
-                                                 const std::string& storage,
-                                                 const std::string& ctxJson,
-                                                 int deadlineMs) {
-  GateGuard gate{host_.gate};
-
-  RenderResult res;
-  if (!bundle_) {
-    res.ok = false;
-    res.error = "could not open widget bundle";
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  }
-
-  const TransportTimeouts transport = host_.transport;
-
-  LoadState st;
-  st.mbx = std::make_shared<Mailbox>();
-  HttpClient* http = host_.http;
-  Logger& logger = *host_.logger;
-
-  std::unique_ptr<RuntimeCradle> cradle;
-
-  try {
-    cradle = RuntimeCradle::boot(bundle_, "widget.bundle.js", host_.vm, logger,
-                                 http, &st, transport, host_.textMeasurer);
-    jsi::Runtime& rt = cradle->rt();
-
-    std::string dataJson;
-    jsi::Value loadVal = rt.global().getProperty(rt, "__RNW_LOAD");
-    if (loadVal.isObject() && loadVal.getObject(rt).isFunction(rt)) {
-      jsi::Function loadFn = loadVal.getObject(rt).getFunction(rt);
-      jsi::Value pv = loadFn.call(
-          rt,
-          jsi::String::createFromUtf8(
-              rt, opts.widgetName.empty() ? "default" : opts.widgetName),
-          jsi::String::createFromUtf8(rt, ctxJson.empty() ? "{}" : ctxJson));
-      if (pv.isObject() && pv.getObject(rt).hasProperty(rt, "then")) {
-        jsi::Object p = pv.getObject(rt);
-        pumpStringPromise(rt, p, st, deadlineMs, "non-string load",
-                          "load rejected");
-      }
-      if (st.loadResult) dataJson = extractLoadData(rt, st.loadResult.value());
-    }
-
-    // Reclaim load/parse transients before render allocates the tree.
-    rt.drainMicrotasks(kMicrotaskBudget);
-    logger.mark("after-load");
-
-    jsi::Value entryVal = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
-    if (!entryVal.isObject() || !entryVal.getObject(rt).isFunction(rt)) {
-      res.ok = false;
-      res.error = "Bundle did not define __RNW_WIDGET_RENDER.";
-      res.treeJson = errorCardJson(res.error);
-      return res;
-    }
-    jsi::Function entry = entryVal.getObject(rt).getFunction(rt);
-    RenderOpts safeOpts = opts;
-    if (!safeOpts.configJson.empty()) {
-      safeOpts.configJson = sanitizeConfigJson(rt, safeOpts.configJson);
-    }
-
-    // 4th `data` arg: "" => renderRegisteredWidget treats it as no data.
-    if (!safeOpts.sizes.empty()) {
-      res.sizeTrees.reserve(safeOpts.sizes.size());
-      for (const auto& variant : safeOpts.sizes) {
-        std::string variantTree;
-        const std::string& fam =
-            variant.family.empty() ? safeOpts.family : variant.family;
-        invokeRenderPass(rt, entry, props,
-                         safeOpts.toJsonForVariant(variant.width, variant.height,
-                                                   fam, safeOpts.colorScheme),
-                         storage, &dataJson, variantTree, res);
-        res.sizeTrees.push_back(std::move(variantTree));
-        if (!res.ok) break;
-      }
-      res.treeJson = res.sizeTrees.empty()
-                         ? std::string("[]")
-                         : (res.ok ? res.sizeTrees.front()
-                                   : res.sizeTrees.back());
-    } else if (safeOpts.renderBothColorSchemes) {
-      invokeRenderPass(rt, entry, props,
-                       safeOpts.toJsonWithColorScheme("light"), storage,
-                       &dataJson, res.treeJson, res);
-      if (res.ok) {
-        invokeRenderPass(rt, entry, props,
-                         safeOpts.toJsonWithColorScheme("dark"), storage,
-                         &dataJson, res.darkTreeJson, res);
-      }
-    } else {
-      invokeRenderPass(rt, entry, props, safeOpts.toJson(), storage, &dataJson,
-                       res.treeJson, res);
-    }
-    logger.mark("after-render");
-
-    // Read refresh policy inside the SAME boot (eliminates double-boot).
-    res.policyJson = readPolicyInRuntime(rt, opts.widgetName);
-    logger.mark("after-policy");
-    return res;
-  } catch (const jsi::JSError& e) {
-    logger.log(Logger::Level::Error,
-               "loadAndRender JS error: " + e.getMessage());
-    res.ok = false;
-    res.error = std::string("JS error: ") + e.getMessage();
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  } catch (const std::exception& e) {
-    logger.log(Logger::Level::Error,
-               std::string("loadAndRender native error: ") + e.what());
-    res.ok = false;
-    res.error = std::string("Native error: ") + e.what();
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  } catch (...) {
-    res.ok = false;
-    res.error = "Unknown native error";
-    res.treeJson = errorCardJson(res.error);
-    return res;
-  }
+RenderResult Dispatcher::loadAndRenderWithPolicy(
+    const std::string& props, const RenderOpts& opts, const std::string& storage,
+    const std::string& ctxJson, int deadlineMs) {
+  return runRender(props, opts, storage, &ctxJson, deadlineMs);
 }
 
 std::string Dispatcher::loadAndRender(const std::string& props,
@@ -555,29 +432,6 @@ std::string Dispatcher::policy(const std::string& widgetName) {
     return kNeverPolicy;
   } catch (...) {
     return kNeverPolicy;
-  }
-}
-
-// Validate and canonicalize an optional JSON object string inside the live JSI
-// runtime so malformed `configJson` (e.g. "{broken}" or "{}{}") can NEVER break
-// `JSON.parse(optsJson)` and wipe out width/height/widget/family.
-std::string sanitizeConfigJson(jsi::Runtime& rt, const std::string& raw) {
-  if (raw.empty()) return {};
-  try {
-    jsi::Value jsonVal = rt.global().getProperty(rt, "JSON");
-    if (!jsonVal.isObject()) return {};
-    jsi::Object jsonObj = jsonVal.getObject(rt);
-    jsi::Function parseFn = jsonObj.getPropertyAsFunction(rt, "parse");
-    jsi::Value parsed =
-        parseFn.call(rt, jsi::String::createFromUtf8(rt, raw));
-    if (!parsed.isObject() || parsed.getObject(rt).isArray(rt)) return {};
-    jsi::Function stringifyFn = jsonObj.getPropertyAsFunction(rt, "stringify");
-    jsi::Value canonical = stringifyFn.call(rt, parsed);
-    if (!canonical.isString()) return {};
-    std::string out = canonical.getString(rt).utf8(rt);
-    return out == "{}" ? std::string{} : out;
-  } catch (...) {
-    return {};
   }
 }
 

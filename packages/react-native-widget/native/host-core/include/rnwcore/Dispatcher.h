@@ -139,6 +139,11 @@ class Dispatcher {
   std::string policy(const std::string& widgetName);
 
  private:
+  // A non-null context enables the async data pre-pass before rendering.
+  RenderResult runRender(const std::string& props, const RenderOpts& opts,
+                         const std::string& storage, const std::string* context,
+                         int deadlineMs);
+
   // RAII gate guard. host_.gate is nullptr on Android (no cap) and the
   // process-wide dispatch_semaphore(1) on iOS (the ~30MB extension can hold one
   // runtime). Acquired around the WHOLE method body so it covers the boot AND the
