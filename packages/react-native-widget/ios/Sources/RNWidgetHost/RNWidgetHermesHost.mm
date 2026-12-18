@@ -315,7 +315,7 @@ RNWRenderResult *bundleError(NSString *bundlePath) {
       rnwcore::bufferFromBytes(toStd(bundleSource)), host);
   return toNS(dispatcher.render(
       toStd(propsJson),
-      rnwcore::RenderOpts{width, height, toStd(widgetName), {}, 0.0},
+      renderOptions(width, height, widgetName, nil, 0.0, NO, nil, nil),
       toStd(storageJson)));
 }
 
