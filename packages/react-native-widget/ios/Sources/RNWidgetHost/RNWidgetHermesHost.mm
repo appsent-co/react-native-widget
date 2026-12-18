@@ -4,8 +4,6 @@
 #import "CoreTextMeasurer.h"
 #import <os/log.h>
 
-#include <jsi/jsi.h>
-
 #include "rnwcore/AsyncPump.h"
 #include "rnwcore/BundleBuffer.h"
 #include "rnwcore/Dispatcher.h"
@@ -17,8 +15,6 @@
 
 #include <memory>
 #include <string>
-
-namespace jsi = facebook::jsi;
 
 @implementation RNWRenderResult
 - (instancetype)initWithTreeJson:(NSString *)treeJson
@@ -60,22 +56,14 @@ using rnwcore::Mailbox;
 
 constexpr int kBodyCapBytes = 256 * 1024;  // 256KB response cap (jetsam budget)
 
-// Cap live Hermes runtimes at 1 per process: a placed widget runs in the
-// ~30MB-capped extension, so two concurrent boots could blow the cap.
-dispatch_semaphore_t rnwRuntimeSemaphore() {
-  static dispatch_semaphore_t sem;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{ sem = dispatch_semaphore_create(1); });
-  return sem;
-}
+// WidgetKit's memory limit allows just one live Hermes runtime per process.
+struct SemaphoreGate final : rnwcore::ConcurrencyGate {
+  dispatch_semaphore_t semaphore = dispatch_semaphore_create(1);
 
-struct SemaphoreGate : rnwcore::ConcurrencyGate {
   void acquire() override {
-    dispatch_semaphore_wait(rnwRuntimeSemaphore(), DISPATCH_TIME_FOREVER);
+    dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
   }
-  void release() override {
-    dispatch_semaphore_signal(rnwRuntimeSemaphore());
-  }
+  void release() override { dispatch_semaphore_signal(semaphore); }
 };
 
 // --- memory instrumentation (DEBUG only) ------------------------------------
@@ -284,28 +272,50 @@ RNWRenderResult *toRenderResult(const rnwcore::RenderResult &res) {
           errorMessage:res.error.empty() ? nil : toNS(res.error)];
 }
 
-// --- PlatformHost assembly --------------------------------------------------
-// Tightened iOS Jetsam heap policy: 2 MB initial heap (avoids Hermes' 32 MB
-// default reservation) and 16 MB max heap (fails with a catchable OOM well
-// below the ~30 MB WidgetKit extension Jetsam cap).
-constexpr uint32_t kInitHeapBytes = 2u << 20;        // 2 MB
-constexpr uint32_t kRenderMaxHeapBytes = 16u << 20;  // 16 MB
-constexpr uint32_t kLoadMaxHeapBytes = 16u << 20;    // 16 MB
+// Leave headroom for SwiftUI and decoded images under WidgetKit's Jetsam limit.
+constexpr uint32_t kInitHeapBytes = 2u << 20;
+constexpr uint32_t kMaxHeapBytes = 16u << 20;
 
-rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
-                               SemaphoreGate *gate,
-                               rnwcore::TextMeasurer *textMeasurer,
-                               uint32_t maxHeapBytes, int deadlineMs) {
+rnwcore::PlatformHost makeHost(rnwcore::TextMeasurer *textMeasurer = nullptr,
+                                UrlSessionHttp *http = nullptr,
+                                int deadlineMs = 0) {
+  static SemaphoreGate gate;
+  static OsLogLogger logger;
+
   rnwcore::PlatformHost host;
-  host.logger = logger;
+  host.logger = &logger;
+  host.gate = &gate;
   host.http = http;
-  host.gate = gate;
   host.textMeasurer = textMeasurer;
-  host.vm = rnwcore::VmConfig{kInitHeapBytes, maxHeapBytes,
+  host.vm = rnwcore::VmConfig{kInitHeapBytes, kMaxHeapBytes,
                               /*bytecodeOnly=*/false};
   host.transport = rnwcore::TransportTimeouts::boundedBy(deadlineMs);
   if (http) http->configure(host.transport);
   return host;
+}
+
+rnwcore::RenderOpts renderOptions(double width, double height,
+                                   NSString *widgetName, NSString *colorScheme,
+                                   double fontScale, BOOL renderBothColorSchemes,
+                                   NSString *family, NSString *configJson) {
+  rnwcore::RenderOpts options;
+  options.width = width;
+  options.height = height;
+  options.widgetName = toStd(widgetName);
+  options.colorScheme = toStd(colorScheme);
+  options.fontScale = fontScale;
+  options.renderBothColorSchemes = renderBothColorSchemes;
+  options.family = toStd(family);
+  options.configJson = toStd(configJson);
+  return options;
+}
+
+RNWRenderResult *bundleError(NSString *bundlePath) {
+  rnwcore::RenderResult result;
+  result.ok = false;
+  result.error = "could not open bundle at " + toStd(bundlePath);
+  result.treeJson = rnwcore::errorCardJson(result.error);
+  return toRenderResult(result);
 }
 
 }  // namespace
@@ -318,13 +328,10 @@ rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
                          width:(double)width
                         height:(double)height
                        storage:(NSString *)storageJson {
-  static OsLogLogger logger;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, /*http=*/nullptr, &gate, &rnw::coreTextMeasurer(),
-               kRenderMaxHeapBytes, /*deadlineMs=*/0);
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(toStd(bundleSource)), host);
-  return toNS(d.render(
+  auto host = makeHost(&rnw::coreTextMeasurer());
+  rnwcore::Dispatcher dispatcher(
+      rnwcore::bufferFromBytes(toStd(bundleSource)), host);
+  return toNS(dispatcher.render(
       toStd(propsJson),
       rnwcore::RenderOpts{width, height, toStd(widgetName), {}, 0.0},
       toStd(storageJson)));
@@ -399,33 +406,15 @@ rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
                            renderBothColorSchemes:(BOOL)renderBothColorSchemes
                                            family:(nullable NSString *)family
                                            config:(nullable NSString *)configJson {
-  std::shared_ptr<const jsi::Buffer> buffer =
-      rnwcore::mmapFile(toStd(bundlePath));
-  if (!buffer) {
-    std::string err = "could not open bundle at " + toStd(bundlePath);
-    return [[RNWRenderResult alloc]
-        initWithTreeJson:toNS(rnwcore::errorCardJson(err))
-              policyJson:@"{\"kind\":\"never\"}"
-                      ok:NO
-            errorMessage:toNS(err)];
-  }
-  static OsLogLogger logger;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, /*http=*/nullptr, &gate, &rnw::coreTextMeasurer(),
-               kRenderMaxHeapBytes, /*deadlineMs=*/0);
-  rnwcore::Dispatcher d(buffer, host);
-  rnwcore::RenderOpts opts;
-  opts.width = width;
-  opts.height = height;
-  opts.widgetName = toStd(widgetName);
-  opts.colorScheme = toStd(colorScheme);
-  opts.fontScale = fontScale;
-  opts.renderBothColorSchemes = renderBothColorSchemes ? true : false;
-  opts.family = toStd(family);
-  opts.configJson = toStd(configJson);
+  auto buffer = rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) return bundleError(bundlePath);
+  auto host = makeHost(&rnw::coreTextMeasurer());
+  rnwcore::Dispatcher dispatcher(buffer, host);
+  const auto options = renderOptions(width, height, widgetName, colorScheme,
+                                     fontScale, renderBothColorSchemes,
+                                     family, configJson);
   return toRenderResult(
-      d.renderWithPolicy(toStd(propsJson), opts, toStd(storageJson)));
+      dispatcher.renderWithPolicy(toStd(propsJson), options, toStd(storageJson)));
 }
 
 + (NSString *)invokeActionWithBundle:(NSString *)bundleSource
@@ -433,15 +422,12 @@ rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
                               params:(NSString *)paramsJson
                              storage:(NSString *)storageJson {
   const int deadline = rnwcore::kDefaultActionDeadlineMs;
-  static OsLogLogger logger;
   UrlSessionHttp http;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, &http, &gate, /*textMeasurer=*/nullptr,
-               kLoadMaxHeapBytes, deadline);
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(toStd(bundleSource)), host);
-  return toNS(d.invokeAction(toStd(name), toStd(paramsJson), toStd(storageJson),
-                             deadline));
+  auto host = makeHost(/*textMeasurer=*/nullptr, &http, deadline);
+  rnwcore::Dispatcher dispatcher(
+      rnwcore::bufferFromBytes(toStd(bundleSource)), host);
+  return toNS(dispatcher.invokeAction(
+      toStd(name), toStd(paramsJson), toStd(storageJson), deadline));
 }
 
 + (NSString *)invokeActionWithBundlePath:(NSString *)bundlePath
@@ -460,22 +446,17 @@ rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
                                   params:(NSString *)paramsJson
                                  storage:(NSString *)storageJson
                               deadlineMs:(int)deadlineMs {
-  std::shared_ptr<const jsi::Buffer> buffer =
-      rnwcore::mmapFile(toStd(bundlePath));
+  auto buffer = rnwcore::mmapFile(toStd(bundlePath));
   if (!buffer) {
     return @"{\"ok\":false,\"error\":\"bundle file not found\"}";
   }
   const int deadline =
       deadlineMs > 0 ? deadlineMs : rnwcore::kDefaultActionDeadlineMs;
-  static OsLogLogger logger;
   UrlSessionHttp http;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, &http, &gate, /*textMeasurer=*/nullptr,
-               kLoadMaxHeapBytes, deadline);
-  rnwcore::Dispatcher d(buffer, host);
-  return toNS(d.invokeAction(toStd(name), toStd(paramsJson), toStd(storageJson),
-                             deadline));
+  auto host = makeHost(/*textMeasurer=*/nullptr, &http, deadline);
+  rnwcore::Dispatcher dispatcher(buffer, host);
+  return toNS(dispatcher.invokeAction(
+      toStd(name), toStd(paramsJson), toStd(storageJson), deadline));
 }
 
 + (NSString *)loadAndRenderWithBundlePath:(NSString *)bundlePath
@@ -561,51 +542,28 @@ rnwcore::PlatformHost makeHost(OsLogLogger *logger, UrlSessionHttp *http,
                                                   family:(nullable NSString *)family
                                                   config:(nullable NSString *)configJson
                                               deadlineMs:(int)deadlineMs {
-  std::shared_ptr<const jsi::Buffer> buffer =
-      rnwcore::mmapFile(toStd(bundlePath));
-  if (!buffer) {
-    std::string err = "could not open bundle at " + toStd(bundlePath);
-    return [[RNWRenderResult alloc]
-        initWithTreeJson:toNS(rnwcore::errorCardJson(err))
-              policyJson:@"{\"kind\":\"never\"}"
-                      ok:NO
-            errorMessage:toNS(err)];
-  }
+  auto buffer = rnwcore::mmapFile(toStd(bundlePath));
+  if (!buffer) return bundleError(bundlePath);
   const int deadline = deadlineMs ? deadlineMs : rnwcore::kDefaultDeadlineMs;
-  static OsLogLogger logger;
   UrlSessionHttp http;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, &http, &gate, &rnw::coreTextMeasurer(),
-               kLoadMaxHeapBytes, deadline);
-  rnwcore::Dispatcher d(buffer, host);
-  rnwcore::RenderOpts opts;
-  opts.width = width;
-  opts.height = height;
-  opts.widgetName = toStd(widgetName);
-  opts.colorScheme = toStd(colorScheme);
-  opts.fontScale = fontScale;
-  opts.renderBothColorSchemes = renderBothColorSchemes ? true : false;
-  opts.family = toStd(family);
-  opts.configJson = toStd(configJson);
-  return toRenderResult(d.loadAndRenderWithPolicy(
-      toStd(propsJson), opts, toStd(storageJson), toStd(ctxJson), deadline));
+  auto host = makeHost(&rnw::coreTextMeasurer(), &http, deadline);
+  rnwcore::Dispatcher dispatcher(buffer, host);
+  const auto options = renderOptions(width, height, widgetName, colorScheme,
+                                     fontScale, renderBothColorSchemes,
+                                     family, configJson);
+  return toRenderResult(dispatcher.loadAndRenderWithPolicy(
+      toStd(propsJson), options, toStd(storageJson), toStd(ctxJson), deadline));
 }
 
 + (NSString *)readPolicyWithBundlePath:(NSString *)bundlePath
                             widgetName:(nullable NSString *)widgetName {
-  std::shared_ptr<const jsi::Buffer> buffer =
-      rnwcore::mmapFile(toStd(bundlePath));
+  auto buffer = rnwcore::mmapFile(toStd(bundlePath));
   if (!buffer) {
     return @"{\"kind\":\"never\"}";
   }
-  static OsLogLogger logger;
-  SemaphoreGate gate;
-  rnwcore::PlatformHost host =
-      makeHost(&logger, /*http=*/nullptr, &gate, /*textMeasurer=*/nullptr,
-               kRenderMaxHeapBytes, /*deadlineMs=*/0);
-  rnwcore::Dispatcher d(buffer, host);
-  return toNS(d.policy(toStd(widgetName)));
+  auto host = makeHost();
+  rnwcore::Dispatcher dispatcher(buffer, host);
+  return toNS(dispatcher.policy(toStd(widgetName)));
 }
 
 @end

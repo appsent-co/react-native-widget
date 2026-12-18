@@ -434,7 +434,7 @@ for (const name of ['cycle', 'emptyLoader']) {
 
   const iosHostMm = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidgetHost/RNWidgetHermesHost.mm'), 'utf8');
   check('iOS host sets 2MB init heap', iosHostMm.includes('kInitHeapBytes = 2u << 20'));
-  check('iOS host tightens render maxHeapBytes to 16MB', iosHostMm.includes('kRenderMaxHeapBytes = 16u << 20'));
+  check('iOS host caps the Hermes heap at 16MB', iosHostMm.includes('kMaxHeapBytes = 16u << 20'));
   check('iOS host guards NSLog/public console under #if DEBUG', iosHostMm.includes('#if DEBUG') && iosHostMm.includes('%{private}s'));
   check('iOS UrlSessionHttp invalidates session in destructor', iosHostMm.includes('~UrlSessionHttp() override'));
 
