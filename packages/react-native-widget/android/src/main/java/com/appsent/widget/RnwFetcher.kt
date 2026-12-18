@@ -14,9 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -36,10 +34,6 @@ object RnwFetcher {
     init {
         System.loadLibrary("rnwidget")
     }
-
-    /** 256 KB body cap — bounds heap on memory-constrained widget hosts. Oversize
-     *  responses fail with an error envelope. */
-    private const val BODY_CAP_BYTES = 256 * 1024
 
     // callTimeout bounds the whole call (connect+send+receive) below the pump's
     // deadline so a slow server never outlives the refresh window.
@@ -92,7 +86,7 @@ object RnwFetcher {
                 override fun onResponse(call: Call, response: Response) {
                     calls[token]?.remove(id)
                     val env = response.use {
-                        runCatching { buildEnvelope(it) }
+                        runCatching { it.toFetchEnvelope() }
                             .getOrElse { e -> errorEnvelope(e.message ?: "read error") }
                     }
                     nativeFetchComplete(token, id, env)
@@ -110,51 +104,38 @@ object RnwFetcher {
     fun cancelAll(token: Long) {
         calls.remove(token)?.values?.forEach { it.cancel() }
     }
-
-    private fun buildEnvelope(r: Response): ByteArray {
-        val contentType = r.header("Content-Type").orEmpty()
-        if (contentType.isNotEmpty() &&
-            !contentType.contains("json", true) &&
-            !contentType.contains("text", true)
-        ) {
-            return errorEnvelope("non-text response ($contentType)")
-        }
-        val stream = r.body?.byteStream() ?: return errorEnvelope("empty body")
-        val bytes = readCapped(stream, BODY_CAP_BYTES) ?: return errorEnvelope("response too large")
-        val bodyText = String(bytes, Charsets.UTF_8)
-
-        val env = buildJsonObject {
-            put("ok", true)
-            put("status", r.code)
-            put("statusText", r.message)
-            putJsonObject("headers") {
-                r.headers.forEach { (k, v) -> put(k.lowercase(), v) }
-            }
-            put("body", bodyText)
-        }
-        return env.toString().toByteArray(Charsets.UTF_8)
-    }
-
-    /** Read up to [cap] bytes; null if the stream exceeds the cap (oversize). */
-    private fun readCapped(input: InputStream, cap: Int): ByteArray? {
-        input.use {
-            val out = ByteArrayOutputStream()
-            val chunk = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val n = it.read(chunk)
-                if (n < 0) break
-                total += n
-                if (total > cap) return null
-                out.write(chunk, 0, n)
-            }
-            return out.toByteArray()
-        }
-    }
-
-    private fun errorEnvelope(message: String): ByteArray =
-        buildJsonObject {
-            put("ok", false)
-            put("error", message)
-        }.toString().toByteArray(Charsets.UTF_8)
 }
+
+private const val BODY_CAP_BYTES = 256L * 1024
+
+/** Caller owns the response and closes it after serialization. */
+internal fun Response.toFetchEnvelope(): ByteArray {
+    val contentType = header("Content-Type").orEmpty()
+    if (contentType.isNotEmpty() &&
+        !contentType.contains("json", true) &&
+        !contentType.contains("text", true)
+    ) {
+        return errorEnvelope("non-text response ($contentType)")
+    }
+    val source = body?.source() ?: return errorEnvelope("empty body")
+    // request() returns false only at EOF. Keep the cap for chunked and compressed responses.
+    if (source.request(BODY_CAP_BYTES + 1)) return errorEnvelope("response too large")
+    val bodyText = source.readUtf8()
+
+    val env = buildJsonObject {
+        put("ok", true)
+        put("status", code)
+        put("statusText", message)
+        putJsonObject("headers") {
+            headers.forEach { (k, v) -> put(k.lowercase(), v) }
+        }
+        put("body", bodyText)
+    }
+    return env.toString().toByteArray(Charsets.UTF_8)
+}
+
+private fun errorEnvelope(message: String): ByteArray =
+    buildJsonObject {
+        put("ok", false)
+        put("error", message)
+    }.toString().toByteArray(Charsets.UTF_8)
