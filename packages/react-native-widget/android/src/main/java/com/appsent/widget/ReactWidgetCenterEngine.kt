@@ -8,8 +8,6 @@ import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * App-push entry point for widget state. Plain Kotlin (no React/TurboModule
@@ -153,7 +151,7 @@ object ReactWidgetCenterEngine {
             return
         }
         val file = devBundleFile(context.applicationContext)
-        writeStagedBytes(file, bundleJs.toByteArray(Charsets.UTF_8))
+        file.writeAtomically(bundleJs.toByteArray(Charsets.UTF_8))
         Log.i(
             TAG,
             "ReactWidgetCenter.stageDevBundle(id=${widgetId ?: "*"}, source) -> ${file.absolutePath} (${bundleJs.length} chars)",
@@ -182,38 +180,11 @@ object ReactWidgetCenterEngine {
             return
         }
         val file = devBundleFile(context.applicationContext)
-        writeStagedBytes(file, bytes)
+        file.writeAtomically(bytes)
         Log.i(
             TAG,
             "ReactWidgetCenter.stageDevBundleBytecode(id=${widgetId ?: "*"}) -> ${file.absolutePath} (${bytes.size} bytes)",
         )
-    }
-
-    /**
-     * Atomically write the staged dev-bundle bytes (source or bytecode) to [file].
-     * A concurrent render — a periodic refresh (RefreshScheduler / WorkManager) can
-     * fire a read via [HermesWidgetHost.bundleBytes] while we write — must never
-     * observe a half-written bundle: stage a sibling temp file, then ATOMIC_MOVE it
-     * over the target. The temp lives in the SAME dir (same filesystem), and the
-     * library targets API 31+ (Files.move ATOMIC_MOVE needs API 26+), so the atomic
-     * replace is guaranteed; on the off chance it throws we clean up the temp and
-     * let the caller's try/catch log it.
-     */
-    private fun writeStagedBytes(file: File, bytes: ByteArray) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeBytes(bytes)
-        try {
-            Files.move(
-                tmp.toPath(),
-                file.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
     }
 
     /** Match a provider against the caller's id: full flattened component, exact

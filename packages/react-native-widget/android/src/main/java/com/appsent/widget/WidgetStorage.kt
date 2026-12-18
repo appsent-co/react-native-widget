@@ -10,8 +10,6 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 // One DataStore per process — the delegate enforces singleton-per-name, so
 // every WidgetStorage instance shares the same underlying transactional store.
@@ -108,21 +106,7 @@ class WidgetStorage(private val context: Context) {
     /** Atomically persist a widget's last-known-good serialized tree JSON. */
     fun saveLKG(widgetKey: String, treeJson: String) {
         try {
-            val file = lkgFile(widgetKey)
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(treeJson, Charsets.UTF_8)
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (e: Exception) {
-                tmp.delete()
-                throw e
-            }
+            lkgFile(widgetKey).writeAtomically(treeJson.toByteArray())
         } catch (t: Throwable) {
             Log.e(TAG, "WidgetStorage.saveLKG failed for $widgetKey", t)
         }
@@ -167,21 +151,7 @@ class WidgetStorage(private val context: Context) {
     fun saveWidgetConfig(appWidgetId: Int, configJson: String) {
         try {
             val normalized = parseObject(configJson).toString()
-            val file = configFile(appWidgetId)
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(normalized, Charsets.UTF_8)
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (e: Exception) {
-                tmp.delete()
-                throw e
-            }
+            configFile(appWidgetId).writeAtomically(normalized.toByteArray())
         } catch (t: Throwable) {
             Log.e(TAG, "WidgetStorage.saveWidgetConfig failed for id=$appWidgetId", t)
         }
