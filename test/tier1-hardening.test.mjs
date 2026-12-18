@@ -130,6 +130,8 @@ registerWidget(ThemedTextWidget, 'themed', {
   refresh: { kind: 'periodic', everyMs: 900_000 },
 });
 registerWidget(CrashingWidget, 'crash');
+registerWidget(CrashingWidget, 'replace', { loader: themedLoader, refresh: { kind: 'after', inMs: 500 } });
+registerWidget(ThemedTextWidget, 'replace');
 `;
 
 const built = await build(
@@ -300,6 +302,16 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   check('loader saw colorScheme="dark"', loadEnv.data?.schemeSeen === 'dark');
   check('loader saw fontScale=1.25', loadEnv.data?.scaleSeen === 1.25);
   check('loader fetch received mode=dark', fetchCalls.some((c) => c.url.includes('mode=dark')));
+}
+
+{
+  const policy = JSON.parse(sandbox.__RNW_WIDGET_POLICY('replace'));
+  const load = JSON.parse(await sandbox.__RNW_LOAD('replace', '{}'));
+  sandbox.__RNW_WIDGET_RENDER('{}', '{"widget":"replace"}');
+  check(
+    'registration replaces component, loader and policy together',
+    sandbox.__RNW_LAST_ERROR === null && load.ok && load.data === null && policy.kind === 'never'
+  );
 }
 
 // ── 3. Async & Sync defineAction ────────────────────────────────────────────

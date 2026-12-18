@@ -1,14 +1,3 @@
-// Widget registration: the registries and their accessors. The render
-// orchestration is in `renderRegisteredWidget.ts`, which reads these registries
-// through the accessors below.
-//
-// A bundle registers one (or more) root widget components via `registerWidget`.
-// The native Hermes host calls `globalThis.__RNW_WIDGET_RENDER(propsJson,
-// widgetName?)` (wired in `headless.ts`), which renders the registered component
-// to a serialized tree and returns it as a JSON string. Everything is a plain
-// `string -> string` so the JS stays runtime-independent (see
-// types.ts / serialize.ts).
-
 import type { ComponentType } from 'react';
 
 export type WidgetComponent = ComponentType<Record<string, unknown>>;
@@ -37,9 +26,11 @@ export interface RegisterWidgetOptions {
   loader?: string;
 }
 
-const registry = new Map<string, WidgetComponent>();
-const policyRegistry = new Map<string, RefreshPolicy>();
-const loaderRegistry = new Map<string, string>();
+interface WidgetRegistration extends RegisterWidgetOptions {
+  component: WidgetComponent;
+}
+
+const registry = new Map<string, WidgetRegistration>();
 
 /**
  * Register a widget's root component. Call once at bundle top level:
@@ -53,32 +44,23 @@ const loaderRegistry = new Map<string, string>();
 export function registerWidget(
   component: WidgetComponent,
   name: string = DEFAULT_WIDGET,
-  opts?: RegisterWidgetOptions
+  options?: RegisterWidgetOptions
 ): void {
-  registry.set(name, component);
-  if (opts?.refresh) policyRegistry.set(name, opts.refresh);
-  if (opts?.loader) loaderRegistry.set(name, opts.loader);
+  registry.set(name, { component, loader: options?.loader, refresh: options?.refresh });
 }
 
-/** The component registered under `name`, or undefined. Read by the render
- *  orchestration in `renderRegisteredWidget.ts`. */
 export function getWidget(name: string): WidgetComponent | undefined {
-  return registry.get(name);
+  return registry.get(name)?.component;
 }
 
-/** All registered widget names (diagnostics / the unknown-widget error card). */
 export function registeredWidgetNames(): string[] {
   return [...registry.keys()];
 }
 
-/** The declared refresh policy for a widget (native scheduler reads this via
- *  `__RNW_WIDGET_POLICY`). Defaults to `{ kind: 'never' }`. */
 export function getWidgetPolicy(name: string): RefreshPolicy {
-  return policyRegistry.get(name) ?? { kind: 'never' };
+  return registry.get(name)?.refresh ?? { kind: 'never' };
 }
 
-/** The loader name bound to a widget, or null if it declared none. The native
- *  load pre-pass uses this to skip booting Hermes when there's nothing to load. */
 export function getWidgetLoaderName(name: string): string | null {
-  return loaderRegistry.get(name) ?? null;
+  return registry.get(name)?.loader || null;
 }
