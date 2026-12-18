@@ -13,8 +13,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <jsi/jsi.h>  // only for jsi::Buffer (the bundle source abstraction)
 
@@ -43,39 +41,12 @@ struct Logger {
   virtual void mark(const char* /*phase*/) {}
 };
 
-// FetchEnvelope — the shared response struct and the single JSON writer, so the
-// serialized field set is identical on every platform.
-//
-// Contract: the platform transport parses the raw HTTP response into the fields
-// below and hands them to FetchEnvelope::toJson(); the platform never writes the
-// JSON itself. The body-cap, content-type gate, and header-lowercasing rules
-// are the only things the platform still applies, because they touch native
-// stream/response types — but the resulting field set and its serialization are
-// fixed here.
-struct FetchEnvelope {
-  bool ok = false;
-  int status = 0;
-  std::string statusText;
-  std::vector<std::pair<std::string, std::string>>
-      headers;          // keys must be lowercased by the caller
-  std::string body;
-  std::string error;    // set iff !ok
-
-  // Serializes to:
-  //   ok  -> {"ok":true,"status":S,"statusText":"T","headers":{...},"body":"..."}
-  //   !ok -> {"ok":false,"error":"..."}
-  std::string toJson() const;
-
-  // Convenience for the error path so transports don't hand-roll the {ok:false}
-  // literal.
-  static std::string errorJson(const std::string& message);
-};
-
 // HttpClient — the fetch transport seam, unifying NSURLSession (iOS) and the
 // OkHttp JNI up-call (Android). The core's fetch host-fn calls start(); the
 // platform runs the request off the owner thread and, on completion (any HTTP
-// thread), parses the response into a FetchEnvelope, calls toJson(), pushes a
-// Job into `mailbox` (POD-only, never JSI), then notifies its cv.
+// thread), serializes the response using the platform JSON library.
+// Success is {ok:true,status,headers,body}, failure is {ok:false,error}.
+// Headers are lowercase. HTTP error statuses still count as responses.
 //
 // Thread contract (load-bearing, must not be weakened):
 //   start() and cancelAll() are always invoked on the owner thread — the same
@@ -92,8 +63,8 @@ struct HttpClient {
   virtual ~HttpClient() = default;
 
   // Owner thread. Fire-and-forget: enqueue the request; deliver the result by
-  // pushing Job{reqId, FetchEnvelope::toJson()} into mailbox + cv.notify_all()
-  // from whatever thread completes. optsJson = {"method","headers","body?"}.
+  // calling mailbox->deliver(reqId, json) from the completion thread.
+  // optsJson = {"method","headers","body?"}.
   virtual void start(uint64_t reqId, const std::string& url,
                      const std::string& optsJson,
                      std::shared_ptr<Mailbox> mailbox) = 0;

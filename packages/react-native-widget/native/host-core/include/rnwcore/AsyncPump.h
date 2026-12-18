@@ -23,7 +23,7 @@ namespace rnwcore {
 
 namespace jsi = facebook::jsi;
 
-// The FetchEnvelope::toJson() output the JS fetch polyfill expects.
+// A serialized response from the platform transport.
 struct Job {
   uint64_t id;
   std::string payload;

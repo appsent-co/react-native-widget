@@ -5,6 +5,7 @@
 #include "rnwcore/AsyncPump.h"
 #include "rnwcore/BundleBuffer.h"
 #include "rnwcore/Dispatcher.h"
+#include "rnwcore/Errors.h"
 
 using namespace rnwcore;
 
@@ -55,6 +56,9 @@ constexpr auto kBundle = R"JS(
 )JS";
 
 int main() {
+  assert(errorEnvelopeJson(std::string("\"\\\n\0x", 5)) ==
+         R"({"ok":false,"error":"\"\\\u000a\u0000x"})");
+
   TestLogger logger;
   PlatformHost host;
   host.logger = &logger;

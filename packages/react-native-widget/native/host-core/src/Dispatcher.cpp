@@ -47,7 +47,7 @@ void pumpStringPromise(jsi::Runtime& rt, jsi::Object& promise, LoadState& state,
         state.settled = true;
         state.loadResult = count && args[0].isString()
                                ? args[0].getString(rt).utf8(rt)
-                               : actionErrorJson(nonStringErr);
+                               : errorEnvelopeJson(nonStringErr);
         return jsi::Value::undefined();
       });
   auto onErr = jsi::Function::createFromHostFunction(
@@ -62,7 +62,7 @@ void pumpStringPromise(jsi::Runtime& rt, jsi::Object& promise, LoadState& state,
           } catch (...) {
           }
         }
-        state.loadResult = actionErrorJson(message);
+        state.loadResult = errorEnvelopeJson(message);
         return jsi::Value::undefined();
       });
   jsi::Function thenFn = promise.getPropertyAsFunction(rt, "then");
@@ -257,7 +257,7 @@ std::string Dispatcher::invokeAction(const std::string& name,
   GateGuard gate{host_.gate};
 
   if (!bundle_) {
-    return actionErrorJson("bundle file not found");
+    return errorEnvelopeJson("bundle file not found");
   }
 
   const int actionDeadline = deadlineMs > 0 ? deadlineMs : kDefaultActionDeadlineMs;
@@ -289,7 +289,7 @@ std::string Dispatcher::invokeAction(const std::string& name,
                         "non-string action result", "action rejected");
       rt.drainMicrotasks(kMicrotaskBudget);
       host_.logger->mark("after-invoke");
-      if (!state.loadResult) return actionErrorJson("action timed out");
+      if (!state.loadResult) return errorEnvelopeJson("action timed out");
       return std::move(*state.loadResult);
     }
 
@@ -303,13 +303,13 @@ std::string Dispatcher::invokeAction(const std::string& name,
   } catch (const jsi::JSError& e) {
     host_.logger->log(Logger::Level::Error,
                       "action JS error: " + e.getMessage());
-    return actionErrorJson(e.getMessage());
+    return errorEnvelopeJson(e.getMessage());
   } catch (const std::exception& e) {
     host_.logger->log(Logger::Level::Error,
                       std::string("action native error: ") + e.what());
-    return actionErrorJson(e.what());
+    return errorEnvelopeJson(e.what());
   } catch (...) {
-    return actionErrorJson("unknown native error");
+    return errorEnvelopeJson("unknown native error");
   }
 }
 

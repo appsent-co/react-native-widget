@@ -51,7 +51,7 @@ static os_log_t RNWLog() {
 
 namespace {
 
-using rnwcore::FetchEnvelope;
+using rnwcore::errorEnvelopeJson;
 using rnwcore::Mailbox;
 
 constexpr int kBodyCapBytes = 256 * 1024;  // 256KB response cap (jetsam budget)
@@ -147,45 +147,34 @@ struct UrlSessionHttp : rnwcore::HttpClient {
                                        NSError *error) {
     if (error != nil) {
       NSString *m = error.localizedDescription ?: @"network error";
-      return FetchEnvelope::errorJson(
+      return errorEnvelopeJson(
           std::string([m UTF8String] ?: "network error"));
     }
     if (data.length > (NSUInteger)kBodyCapBytes) {
-      return FetchEnvelope::errorJson("response too large");
+      return errorEnvelopeJson("response too large");
     }
     NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]]
                                   ? (NSHTTPURLResponse *)response
                                   : nil;
-    long status = http ? (long)http.statusCode : 200;
-    NSString *ct = http ? http.allHeaderFields[@"Content-Type"] : nil;
-    if ([ct isKindOfClass:[NSString class]]) {
-      NSString *lc = [ct lowercaseString];
-      if ([lc rangeOfString:@"json"].location == NSNotFound &&
-          [lc rangeOfString:@"text"].location == NSNotFound) {
-        return FetchEnvelope::errorJson("non-text response");
+    NSMutableDictionary *headers = [NSMutableDictionary dictionary];
+    for (id key in http.allHeaderFields) {
+      id value = http.allHeaderFields[key];
+      if ([key isKindOfClass:NSString.class] && [value isKindOfClass:NSString.class]) {
+        headers[[key lowercaseString]] = value;
       }
     }
-    NSString *bodyStr =
-        data ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
-                    ?: @"")
-             : @"";
-    FetchEnvelope env;
-    env.ok = true;
-    env.status = (int)status;
-    env.body = std::string([bodyStr UTF8String] ?: "");
-    if (http) {
-      for (id k in http.allHeaderFields) {
-        id v = http.allHeaderFields[k];
-        if ([k isKindOfClass:[NSString class]] &&
-            [v isKindOfClass:[NSString class]]) {
-          NSString *lk = [(NSString *)k lowercaseString];
-          env.headers.emplace_back(
-              std::string([lk UTF8String] ?: ""),
-              std::string([(NSString *)v UTF8String] ?: ""));
-        }
-      }
+    NSString *type = [headers[@"content-type"] lowercaseString];
+    if (type && ![type containsString:@"json"] && ![type containsString:@"text"]) {
+      return errorEnvelopeJson("non-text response");
     }
-    return env.toJson();
+    NSString *body = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+    NSDictionary *result = @{
+      @"ok": @YES, @"status": @(http ? http.statusCode : 200),
+      @"headers": headers, @"body": body ?: @""
+    };
+    NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+    if (!json) return errorEnvelopeJson("response serialization failed");
+    return std::string(static_cast<const char *>(json.bytes), json.length);
   }
 
   void start(uint64_t reqId, const std::string &url, const std::string &optsJson,
@@ -194,21 +183,14 @@ struct UrlSessionHttp : rnwcore::HttpClient {
                                                 length:url.size()
                                               encoding:NSUTF8StringEncoding]
                            ?: @"";
-    NSString *nsOpts = [[NSString alloc] initWithBytes:optsJson.data()
-                                                length:optsJson.size()
-                                              encoding:NSUTF8StringEncoding]
-                           ?: @"{}";
     NSURL *nsUrl = [NSURL URLWithString:urlStr];
     if (nsUrl == nil) {
-      mailbox->deliver(reqId, FetchEnvelope::errorJson("bad url"));
+      mailbox->deliver(reqId, errorEnvelopeJson("bad url"));
       return;
     }
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:nsUrl];
-    NSData *optsData = [nsOpts dataUsingEncoding:NSUTF8StringEncoding];
-    id opts = optsData ? [NSJSONSerialization JSONObjectWithData:optsData
-                                                         options:0
-                                                           error:nil]
-                       : nil;
+    NSData *optsData = [NSData dataWithBytes:optsJson.data() length:optsJson.size()];
+    id opts = [NSJSONSerialization JSONObjectWithData:optsData options:0 error:nil];
     if ([opts isKindOfClass:[NSDictionary class]]) {
       NSDictionary *o = (NSDictionary *)opts;
       id method = o[@"method"];
@@ -230,7 +212,7 @@ struct UrlSessionHttp : rnwcore::HttpClient {
       }
     }
     if (session == nil) {
-      mailbox->deliver(reqId, FetchEnvelope::errorJson("no session"));
+      mailbox->deliver(reqId, errorEnvelopeJson("no session"));
       return;
     }
     NSURLSessionDataTask *task = [session

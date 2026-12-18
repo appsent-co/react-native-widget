@@ -7,15 +7,12 @@
 
 namespace rnwcore {
 
-// Minimal JSON string escaper (quote, backslash, \n, \r, \t).
-std::string jsonEscape(const std::string& in);
-
 // Error card as SerializedNode[] (a red View > Text), in the literal form both
 // renderers consume, so a native-side failure still draws something instead of
 // a blank widget.
 std::string errorCardJson(const std::string& message);
 
-// The action-path failure envelope: {"ok":false,"error":"..."}.
-std::string actionErrorJson(const std::string& message);
+// Shared action, loader and network failure envelope: {"ok":false,"error":"..."}.
+std::string errorEnvelopeJson(const std::string& message);
 
 }  // namespace rnwcore

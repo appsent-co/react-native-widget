@@ -12,6 +12,7 @@
 #include "rnwcore/AsyncPump.h"
 #include "rnwcore/BundleBuffer.h"
 #include "rnwcore/Dispatcher.h"
+#include "rnwcore/Errors.h"
 #include "rnwcore/PlatformHost.h"
 
 #include <atomic>
@@ -299,7 +300,7 @@ struct OkHttpClient : rnwcore::HttpClient {
              std::shared_ptr<rnwcore::Mailbox> mailbox) override {
     if (ownerEnv == nullptr || !ensureFetcher(ownerEnv)) {
       mailbox->deliver(
-          reqId, rnwcore::FetchEnvelope::errorJson("fetch bridge unavailable"));
+          reqId, rnwcore::errorEnvelopeJson("fetch bridge unavailable"));
       return;
     }
     if (!registered) {
