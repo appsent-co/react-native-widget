@@ -281,6 +281,13 @@ the app on both platforms and compare its embedded bytecode with the original.
 Read the [widget host protocol](./protocol/PROTOCOL.md) for the runtime contract.
 Use `pnpm docs` to preview the [documentation site](./docs/README.md).
 
+### Publishing
+
+Maintainers can preview the version in `packages/react-native-widget/package.json`
+with `pnpm release:current --dry-run --ci --npm.skipChecks --no-github` on `main`.
+See [Publish the library](./docs/docs/contributing.md#publish-the-library) for
+the first release, npm authentication, GitHub tags and future version bumps.
+
 ## License
 
 [MIT](./packages/react-native-widget/LICENSE) © Appsent. Vendored Yoga sources
