@@ -1,68 +1,107 @@
 # @appsent-co/react-native-widget
 
-Build home-screen **widgets** in React. A custom `react-reconciler` renderer (sibling to
-[react-native-watchos](../react-native-watchos)) that renders the React Native `View`/`Text`
-API to native widget hosts — **Android first** (raw RemoteViews + Yoga), iOS (WidgetKit) later.
+Build home screen widgets in React for **iOS 17+** (WidgetKit) and **Android 12+**
+(API 31, RemoteViews). A native host starts Hermes, optionally loads data, then
+renders a React tree and asks Yoga to calculate its layout. The OS displays the
+result after JavaScript exits. A tap can run a named action in a fresh runtime,
+save state and request a new snapshot.
 
-Not Fabric: a widget produces one tree and exits, with **no live JS at display time**. The
-renderer keeps the tree in JS, serializes it to a runtime-independent JSON snapshot, and a
-native adapter translates that snapshot to the platform's widget primitives.
+## Run the Expo example
 
-## Status
+From the workspace root, install the dependencies and build the package and
+config plugin. Use Xcode for iOS or the Android SDK for Android.
 
-| Phase | What | State |
-|---|---|---|
-| 0 | React → serialized-tree core (host config, serializer, one-shot render, `View`/`Text`) | ✅ done, Node-verified |
-| 1a | Android module: serialized JSON → RemoteViews adapter + example widget | ✅ scaffold builds (APK) |
-| 1b | Native Yoga (JSI) layout pass + Hermes host (run the JS bundle headlessly) | next |
-| 2 | `defineAction` + codegen, Button/Toggle/Link | — |
-| 3 | `WidgetStorage` (DataStore) + reload loop | — |
-
-## The JS core (Phase 0)
-
-The reconciler runs in plain Node — no native code needed to test it.
-
-```bash
+```sh
 pnpm install
-pnpm test        # renders View/Text trees, asserts the serialized output (18 checks)
-pnpm typecheck
+pnpm build:pkg
+cd example
+pnpm build:widget
+pnpm exec expo prebuild
+pnpm android  # or pnpm ios
 ```
 
-`renderWidgetOnce(<App/>)` returns a `SerializedNode[]`: a plain-JSON tree of
-`{ tag, kind: 'element'|'text', type, props, children }`. Function props (e.g. `onPress`) are
-dropped — interaction flows through serializable action descriptors, not live callbacks.
+Add a widget from the system widget picker. The [example entry](example/widget/index.tsx)
+registers a [counter](example/widget/SampleWidget.tsx), an
+[imported image](example/widget/LogoWidget.tsx) and a
+[weather widget](example/widget/WeatherWidget.tsx) with a loader.
 
-## The Android example (Phase 1a)
+## Write a widget
 
-A runnable Android app that renders a **sample serialized tree** (the exact JSON the JS
-serializer emits, in `app/src/main/assets/sample-widget.json`) through the real RemoteViews
-adapter. No Hermes yet — `AssetWidgetHost` stands in for `HermesWidgetHost` (Phase 1b); the
-rest of the pipe (provider → host → renderer → RemoteViews → home screen) is real.
+In `widget/index.tsx`, import `registerWidget` from `/headless` to initialize the
+runtime. Keep `react-native` and `@appsent-co/react-native-widget/app` in the
+main app. The widget bundle runs independently.
 
-```bash
-cd example/android
-./gradlew :app:assembleDebug                      # build
-./gradlew :app:installDebug                        # install on a running emulator/device
-# then long-press the home screen → Widgets → WidgetExample → add it
+```tsx
+import { registerWidget } from '@appsent-co/react-native-widget/headless';
+import {
+  Button, Text, View, defineAction, getWidgetStorage, setWidgetStorage,
+} from '@appsent-co/react-native-widget';
+
+const increment = defineAction('increment', () => {
+  setWidgetStorage('count', getWidgetStorage<number>('count', 0) + 1);
+});
+
+function Counter() {
+  return (
+    <View style={{ padding: 12, gap: 8 }}>
+      <Text>{String(getWidgetStorage('count', 0))}</Text>
+      <Button action={increment()}><Text>+1</Text></Button>
+    </View>
+  );
+}
+
+registerWidget(Counter, 'counter');
 ```
 
-Requires an Android SDK (set `sdk.dir` in `example/android/local.properties` or `ANDROID_HOME`),
-minSdk **31** (Android 12 — needed for runtime RemoteViews sizing/margins).
+`increment()` creates a serializable action descriptor. The handler runs on tap.
+For data that can change independently of taps, use `defineLoader` and pass its
+name to `registerWidget` along with a `refresh` policy. Loaders and async actions
+can `await fetch(...)`. Components render synchronously from props, loaded
+`data` and widget storage.
 
-### Layout: raw RemoteViews, not Glance
+## Configure Expo
 
-The adapter maps the flex tree to RemoteViews primitives (`android/src/main/res/layout/`):
-`View` flow → `LinearLayout` (`rnw_column`/`rnw_row`), `View` with absolute children →
-`FrameLayout` (`rnw_box`), `Text` → `TextView` (`rnw_text`), composed via `addView`. Concrete
-sizes/positions come from the JS-side Yoga pass in Phase 1b (API 31 `setViewLayout*`).
+The package targets React 19+ and React Native 0.81+. For an Expo project, use
+Expo and `@expo/config-plugins` 54+ and a native build. Add the widget to
+`expo.plugins` in `app.json`, using the same unique name as `registerWidget`.
 
-## Layout
-
+```json
+[
+  "@appsent-co/react-native-widget",
+  { "widgets": [{ "name": "counter", "displayName": "Counter" }] }
+]
 ```
-src/                     JS renderer core (Phase 0)
-android/                 Kotlin library: SerializedNode JSON → RemoteViews
-  src/main/java/com/appsent/widget/
-  src/main/res/layout/   the RemoteViews primitive palette
-  src/main/cpp/          Hermes JNI host (Phase 1b, not yet wired)
-example/android/         runnable demo app (renders the sample asset)
-```
+
+For widgets with a loader, set `dataDriven: true` on the matching entry.
+See the [example config](example/app.json) for platform minimums, iOS App
+Group entitlements and Android previews. The plugin defaults to the App Group
+`group.<ios.bundleIdentifier>`.
+
+Build `widget/dist/widget.bundle.js` before prebuild. The
+[example build script](example/scripts/build-widget.mjs) uses esbuild with
+`bundleOptions` and `patchHermesInterop` from the [widget bundler](packages/react-native-widget/bundler.mjs),
+available to apps as `@appsent-co/react-native-widget/bundler`. Prebuild copies
+the output into the native targets. If shipping `widget.hbc`, use a matching
+Hermes compiler and regenerate bytecode whenever the source changes. The host
+prefers bytecode when both are present.
+
+**Upgrading the bridge** requires rebuilding the embedded bundle and native
+targets together. Debug builds now read staged bundles from `rnw-dev-v2` and
+ignore earlier staged artifacts.
+
+## Update widgets from the app
+
+Import the app API from `@appsent-co/react-native-widget/app`. Use
+`setWidgetState` to replace state, `mergeWidgetState` to apply a shallow patch,
+or `getWidgetState` to read it.
+Writes request a refresh. Use `reloadWidget` to refresh without a write.
+`publishWidgetPreviews` updates the Android widget picker on API 35+.
+
+For development, wrap Metro with [`withWidget`](example/metro.config.js) and
+call `enableWidgetHotReload()` in the app. Release builds use embedded code.
+
+## Verify changes
+
+Run `pnpm typecheck` and `pnpm test` from the workspace root. The
+[protocol](protocol/PROTOCOL.md) describes the JS and native boundary,
+serialized nodes, layout, storage and refresh scheduling.
