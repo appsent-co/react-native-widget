@@ -80,6 +80,10 @@ export function bundleOptions(opts = {}) {
     supported: { 'async-await': false },
     jsx: 'automatic',
     define: {
+      // Resolve CommonJS references inside the bundle without adding Node
+      // globals to the host. Static NODE_ENV checks still fold at build time.
+      global: 'globalThis',
+      process: '{"env":{}}',
       'process.env.NODE_ENV': '"production"',
       __DEV__: 'false',
     },
@@ -90,14 +94,6 @@ export function bundleOptions(opts = {}) {
     alias: {
       '@appsent-co/react-native-widget': pkgEntry('index'),
       '@appsent-co/react-native-widget/headless': pkgEntry('headless'),
-    },
-    // Shims for bare `global` / `process` that bundled CJS deps read at eval time.
-    // Hermes provides `globalThis`; the host installs console/timers.
-    banner: {
-      js: [
-        'if (typeof globalThis.global === "undefined") { globalThis.global = globalThis; }',
-        'if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} }; }',
-      ].join('\n'),
     },
     minify: true,
     sourcemap: false,
@@ -118,7 +114,7 @@ export function bundleOptions(opts = {}) {
 }
 
 /** The dev variant of `bundleOptions`: same config (island guard, async-await
- *  lowering, alias, banners) but with DEV gates ON — `__DEV__ === true` and
+ *  lowering, aliases) but with DEV gates ON — `__DEV__ === true` and
  *  NODE_ENV=development — so widget code sees the same flags the host app does
  *  during development. Output is still source the full Hermes VM evaluates. */
 export function devBundleOptions(opts = {}) {

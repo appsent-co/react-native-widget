@@ -17,6 +17,7 @@ const code = patchHermesInterop(result.outputFiles[0].text);
 const { sandbox, runtime, logs } = runWidgetBundle(code);
 const bridgeKeys = Object.keys(sandbox).filter((key) => key.startsWith('__RNW'));
 check('only one widget global', bridgeKeys.length === 1 && bridgeKeys[0] === '__RNWidget');
+check('bundle leaves Node globals unset', !('global' in sandbox) && !('process' in sandbox));
 check('runtime.render installed', typeof runtime.render === 'function');
 check('no fetch polyfill without a transport', typeof sandbox.fetch === 'undefined');
 
