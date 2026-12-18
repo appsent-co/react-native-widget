@@ -9,30 +9,23 @@
 #include <jni.h>
 #include <android/log.h>
 
-#include <jsi/jsi.h>
-
-#include "rnwcore/AsyncPump.h"     // Mailbox / LoadState / pumpLoad / settlePass
+#include "rnwcore/AsyncPump.h"
 #include "rnwcore/BundleBuffer.h"
-#include "rnwcore/Dispatcher.h"    // Dispatcher / RenderOpts / RenderResult
-#include "rnwcore/Errors.h"
-#include "rnwcore/HostGlobals.h"
-#include "rnwcore/PlatformHost.h"  // HttpClient / FetchEnvelope / TextMeasurer
-#include "rnwcore/Runtime.h"
-#include "rnwcore/Yoga.h"
+#include "rnwcore/Dispatcher.h"
+#include "rnwcore/PlatformHost.h"
 
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-namespace jsi = facebook::jsi;
-
-#define LOG_TAG "RNWidgetHermes"
-
 namespace {
+
+constexpr auto kLogTag = "RNWidgetHermes";
 
 // Gates JS console.* forwarding to Android logcat in release builds so
 // sensitive user/WidgetStorage logs never leak into production system logs.
@@ -178,7 +171,7 @@ struct AndroidLogger : rnwcore::Logger {
     } else if (level == Level::Error) {
       prio = ANDROID_LOG_ERROR;
     }
-    __android_log_print(prio, LOG_TAG, "%s", message.c_str());
+    __android_log_print(prio, kLogTag, "%s", message.c_str());
   }
 };
 
@@ -253,8 +246,8 @@ struct AndroidTextMeasurer : rnwcore::TextMeasurer {
 
 // --- OkHttp fetch transport JNI up-call -------------------------------------
 std::atomic<uint64_t> g_nextToken{1};
-std::mutex g_tableMtx;
-std::unordered_map<uint64_t, std::weak_ptr<rnwcore::Mailbox>> g_table;
+std::mutex g_mailboxesMutex;
+std::unordered_map<uint64_t, std::weak_ptr<rnwcore::Mailbox>> g_mailboxes;
 
 std::once_flag g_fetcherOnce;
 bool g_fetcherReady = false;
@@ -287,20 +280,32 @@ bool ensureFetcher(JNIEnv *env) {
   return g_fetcherReady;
 }
 
-struct OkHttpHttp : rnwcore::HttpClient {
-  uint64_t token = 0;
-  JNIEnv *ownerEnv = nullptr;
+struct OkHttpClient : rnwcore::HttpClient {
+  explicit OkHttpClient(JNIEnv *env) : ownerEnv(env) {}
+  OkHttpClient(const OkHttpClient &) = delete;
+  OkHttpClient &operator=(const OkHttpClient &) = delete;
+
+  ~OkHttpClient() override {
+    if (!registered) return;
+    std::lock_guard<std::mutex> lock(g_mailboxesMutex);
+    g_mailboxes.erase(token);
+  }
+
+  const uint64_t token = g_nextToken.fetch_add(1);
+  JNIEnv *const ownerEnv;
+  bool registered = false;
 
   void start(uint64_t reqId, const std::string &url, const std::string &optsJson,
              std::shared_ptr<rnwcore::Mailbox> mailbox) override {
-    {
-      std::lock_guard<std::mutex> lk(g_tableMtx);
-      g_table[token] = mailbox;
-    }
     if (ownerEnv == nullptr || !ensureFetcher(ownerEnv)) {
       mailbox->deliver(
           reqId, rnwcore::FetchEnvelope::errorJson("fetch bridge unavailable"));
       return;
+    }
+    if (!registered) {
+      std::lock_guard<std::mutex> lock(g_mailboxesMutex);
+      g_mailboxes[token] = mailbox;
+      registered = true;
     }
     jstring jurl = toJStringUtf8(ownerEnv, url);
     jstring jopts = toJStringUtf8(ownerEnv, optsJson);
@@ -313,24 +318,52 @@ struct OkHttpHttp : rnwcore::HttpClient {
   }
 
   void cancelAll() override {
-    if (ownerEnv == nullptr || !g_fetcherReady || g_fetcherClass == nullptr ||
-        g_fetcherCancel == nullptr) {
-      return;
-    }
+    if (!registered) return;
     ownerEnv->CallStaticVoidMethod(g_fetcherClass, g_fetcherCancel,
                                    static_cast<jlong>(token));
     if (ownerEnv->ExceptionCheck()) ownerEnv->ExceptionClear();
   }
 };
 
-// RAII cleanup for a boot's token in g_table.
-struct TokenEraser {
-  uint64_t token;
-  ~TokenEraser() {
-    std::lock_guard<std::mutex> lk(g_tableMtx);
-    g_table.erase(token);
+// Keep per-call adapters alive until the dispatcher finishes tearing down its VM.
+struct AndroidSession {
+  AndroidLogger logger;
+  AndroidTextMeasurer measurer;
+  std::optional<OkHttpClient> http;
+  rnwcore::PlatformHost host;
+  rnwcore::Dispatcher dispatcher;
+
+  AndroidSession(JNIEnv *env, jbyteArray bundle, int deadlineMs = 0)
+      : dispatcher(rnwcore::bufferFromBytes(toStdString(env, bundle)), host) {
+    host.logger = &logger;
+    measurer.ownerEnv = env;
+    host.textMeasurer = &measurer;
+    if (deadlineMs > 0) {
+      host.http = &http.emplace(env);
+      host.transport = rnwcore::TransportTimeouts::boundedBy(deadlineMs);
+    }
   }
 };
+
+rnwcore::RenderOpts renderOptions(JNIEnv *env, jbyteArray widgetName,
+                                  jint width, jint height,
+                                  jbyteArray colorScheme = nullptr,
+                                  jfloat fontScale = 0,
+                                  jbyteArray family = nullptr,
+                                  jbyteArray config = nullptr,
+                                  jintArray sizeDims = nullptr,
+                                  jobjectArray sizeFamilies = nullptr) {
+  rnwcore::RenderOpts opts;
+  opts.widgetName = toStdString(env, widgetName);
+  opts.width = width;
+  opts.height = height;
+  opts.colorScheme = toStdString(env, colorScheme);
+  opts.fontScale = fontScale;
+  opts.family = toStdString(env, family);
+  opts.configJson = toStdString(env, config);
+  opts.sizes = extractSizeVariants(env, sizeDims, sizeFamilies);
+  return opts;
+}
 
 }  // namespace
 
@@ -346,30 +379,11 @@ Java_com_appsent_widget_HermesWidgetHost_nativeRenderWithPolicy(
     jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
     jint heightDp, jbyteArray storageBytes, jbyteArray colorSchemeBytes,
     jfloat fontScale) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const std::string colorScheme = toStdString(env, colorSchemeBytes);
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  rnwcore::RenderOpts opts;
-  opts.width = static_cast<double>(widthDp);
-  opts.height = static_cast<double>(heightDp);
-  opts.widgetName = widgetName;
-  opts.colorScheme = colorScheme;
-  opts.fontScale = static_cast<double>(fontScale);
-  return toRenderResultArray(env, d.renderWithPolicy(props, opts, storage));
+  AndroidSession session(env, bundleBytes);
+  auto opts = renderOptions(
+      env, widgetNameBytes, widthDp, heightDp, colorSchemeBytes, fontScale);
+  return toRenderResultArray(env, session.dispatcher.renderWithPolicy(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes)));
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -379,35 +393,12 @@ Java_com_appsent_widget_HermesWidgetHost_nativeRenderWithPolicyEx(
     jint heightDp, jbyteArray storageBytes, jbyteArray colorSchemeBytes,
     jfloat fontScale, jbyteArray familyBytes, jbyteArray configBytes,
     jintArray sizeDims, jobjectArray sizeFamilies) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const std::string colorScheme = toStdString(env, colorSchemeBytes);
-  const std::string family = toStdString(env, familyBytes);
-  const std::string configJson = toStdString(env, configBytes);
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  rnwcore::RenderOpts opts;
-  opts.width = static_cast<double>(widthDp);
-  opts.height = static_cast<double>(heightDp);
-  opts.widgetName = widgetName;
-  opts.colorScheme = colorScheme;
-  opts.fontScale = static_cast<double>(fontScale);
-  opts.family = family;
-  opts.configJson = configJson;
-  opts.sizes = extractSizeVariants(env, sizeDims, sizeFamilies);
-  return toRenderResultArray(env, d.renderWithPolicy(props, opts, storage));
+  AndroidSession session(env, bundleBytes);
+  auto opts = renderOptions(
+      env, widgetNameBytes, widthDp, heightDp, colorSchemeBytes, fontScale,
+      familyBytes, configBytes, sizeDims, sizeFamilies);
+  return toRenderResultArray(env, session.dispatcher.renderWithPolicy(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes)));
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
@@ -415,78 +406,30 @@ Java_com_appsent_widget_HermesWidgetHost_nativeRender(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
     jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
     jint heightDp, jbyteArray storageBytes) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result = d.render(
-      props,
-      rnwcore::RenderOpts{static_cast<double>(widthDp),
-                          static_cast<double>(heightDp), widgetName, {}, 0.0},
-      storage);
-  return toByteArray(env, result);
+  AndroidSession session(env, bundleBytes);
+  auto opts = renderOptions(env, widgetNameBytes, widthDp, heightDp);
+  return toByteArray(env, session.dispatcher.render(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes)));
 }
 
-// Supports both sync and async actions (wiring OkHttpHttp so actions may
-// `await fetch()` through the native pump up to deadlineMs).
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeInvokeAction(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
     jbyteArray nameBytes, jbyteArray paramsBytes, jbyteArray storageBytes,
     jint deadlineMs) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string name = toStdString(env, nameBytes);
-  const std::string params = toStdString(env, paramsBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const int dl =
-      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultActionDeadlineMs;
-
-  OkHttpHttp http;
-  http.token = g_nextToken.fetch_add(1);
-  http.ownerEnv = env;
-  TokenEraser erase{http.token};
-
-  static AndroidLogger logger;
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.http = &http;
-  host.gate = nullptr;
-  host.vm = rnwcore::VmConfig{};
-  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result = d.invokeAction(name, params, storage, dl);
-  return toByteArray(env, result);
+  const int deadline = deadlineMs > 0 ? deadlineMs : rnwcore::kDefaultActionDeadlineMs;
+  AndroidSession session(env, bundleBytes, deadline);
+  return toByteArray(env, session.dispatcher.invokeAction(
+      toStdString(env, nameBytes), toStdString(env, paramsBytes),
+      toStdString(env, storageBytes), deadline));
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_appsent_widget_HermesWidgetHost_nativeReadPolicy(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes,
     jbyteArray widgetNameBytes) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-
-  static AndroidLogger logger;
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.gate = nullptr;
-  host.vm = rnwcore::VmConfig{};
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result = d.policy(widgetName);
-  return toByteArray(env, result);
+  AndroidSession session(env, bundleBytes);
+  return toByteArray(env, session.dispatcher.policy(toStdString(env, widgetNameBytes)));
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -495,41 +438,13 @@ Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRenderWithPolicy(
     jbyteArray propsBytes, jbyteArray widgetNameBytes, jint widthDp,
     jint heightDp, jbyteArray storageBytes, jbyteArray ctxBytes,
     jbyteArray colorSchemeBytes, jfloat fontScale, jint deadlineMs) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const std::string ctx = toStdString(env, ctxBytes);
-  const std::string colorScheme = toStdString(env, colorSchemeBytes);
-  const int dl =
-      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultDeadlineMs;
-
-  OkHttpHttp http;
-  http.token = g_nextToken.fetch_add(1);
-  http.ownerEnv = env;
-  TokenEraser erase{http.token};
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.http = &http;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  rnwcore::RenderOpts opts;
-  opts.width = static_cast<double>(widthDp);
-  opts.height = static_cast<double>(heightDp);
-  opts.widgetName = widgetName;
-  opts.colorScheme = colorScheme;
-  opts.fontScale = static_cast<double>(fontScale);
-  return toRenderResultArray(
-      env, d.loadAndRenderWithPolicy(props, opts, storage, ctx, dl));
+  const int deadline = deadlineMs > 0 ? deadlineMs : rnwcore::kDefaultDeadlineMs;
+  AndroidSession session(env, bundleBytes, deadline);
+  auto opts = renderOptions(
+      env, widgetNameBytes, widthDp, heightDp, colorSchemeBytes, fontScale);
+  return toRenderResultArray(env, session.dispatcher.loadAndRenderWithPolicy(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes),
+      toStdString(env, ctxBytes), deadline));
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -540,46 +455,14 @@ Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRenderWithPolicyEx(
     jbyteArray colorSchemeBytes, jfloat fontScale, jbyteArray familyBytes,
     jbyteArray configBytes, jintArray sizeDims, jobjectArray sizeFamilies,
     jint deadlineMs) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const std::string ctx = toStdString(env, ctxBytes);
-  const std::string colorScheme = toStdString(env, colorSchemeBytes);
-  const std::string family = toStdString(env, familyBytes);
-  const std::string configJson = toStdString(env, configBytes);
-  const int dl =
-      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultDeadlineMs;
-
-  OkHttpHttp http;
-  http.token = g_nextToken.fetch_add(1);
-  http.ownerEnv = env;
-  TokenEraser erase{http.token};
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.http = &http;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  rnwcore::RenderOpts opts;
-  opts.width = static_cast<double>(widthDp);
-  opts.height = static_cast<double>(heightDp);
-  opts.widgetName = widgetName;
-  opts.colorScheme = colorScheme;
-  opts.fontScale = static_cast<double>(fontScale);
-  opts.family = family;
-  opts.configJson = configJson;
-  opts.sizes = extractSizeVariants(env, sizeDims, sizeFamilies);
-  return toRenderResultArray(
-      env, d.loadAndRenderWithPolicy(props, opts, storage, ctx, dl));
+  const int deadline = deadlineMs > 0 ? deadlineMs : rnwcore::kDefaultDeadlineMs;
+  AndroidSession session(env, bundleBytes, deadline);
+  auto opts = renderOptions(
+      env, widgetNameBytes, widthDp, heightDp, colorSchemeBytes, fontScale,
+      familyBytes, configBytes, sizeDims, sizeFamilies);
+  return toRenderResultArray(env, session.dispatcher.loadAndRenderWithPolicy(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes),
+      toStdString(env, ctxBytes), deadline));
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
@@ -587,38 +470,12 @@ Java_com_appsent_widget_HermesWidgetHost_nativeLoadAndRender(
     JNIEnv *env, jobject /*thiz*/, jbyteArray bundleBytes, jbyteArray propsBytes,
     jbyteArray widgetNameBytes, jint widthDp, jint heightDp,
     jbyteArray storageBytes, jbyteArray ctxBytes, jint deadlineMs) {
-  std::string bundle = toStdString(env, bundleBytes);
-  const std::string props = toStdString(env, propsBytes);
-  const std::string widgetName = toStdString(env, widgetNameBytes);
-  const std::string storage = toStdString(env, storageBytes);
-  const std::string ctx = toStdString(env, ctxBytes);
-  const int dl =
-      deadlineMs > 0 ? static_cast<int>(deadlineMs) : rnwcore::kDefaultDeadlineMs;
-
-  OkHttpHttp http;
-  http.token = g_nextToken.fetch_add(1);
-  http.ownerEnv = env;
-  TokenEraser erase{http.token};
-
-  static AndroidLogger logger;
-  AndroidTextMeasurer measurer;
-  measurer.ownerEnv = env;
-
-  rnwcore::PlatformHost host;
-  host.logger = &logger;
-  host.http = &http;
-  host.gate = nullptr;
-  host.textMeasurer = &measurer;
-  host.vm = rnwcore::VmConfig{};
-  host.transport = rnwcore::TransportTimeouts::boundedBy(dl);
-
-  rnwcore::Dispatcher d(rnwcore::bufferFromBytes(std::move(bundle)), host);
-  std::string result = d.loadAndRender(
-      props,
-      rnwcore::RenderOpts{static_cast<double>(widthDp),
-                          static_cast<double>(heightDp), widgetName, {}, 0.0},
-      storage, ctx, dl);
-  return toByteArray(env, result);
+  const int deadline = deadlineMs > 0 ? deadlineMs : rnwcore::kDefaultDeadlineMs;
+  AndroidSession session(env, bundleBytes, deadline);
+  auto opts = renderOptions(env, widgetNameBytes, widthDp, heightDp);
+  return toByteArray(env, session.dispatcher.loadAndRender(
+      toStdString(env, propsBytes), opts, toStdString(env, storageBytes),
+      toStdString(env, ctxBytes), deadline));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -626,12 +483,12 @@ Java_com_appsent_widget_RnwFetcher_nativeFetchComplete(
     JNIEnv *env, jclass /*clazz*/, jlong token, jlong id,
     jbyteArray envelopeBytes) {
   std::string payload = toStdString(env, envelopeBytes);
-  std::shared_ptr<rnwcore::Mailbox> mbx;
+  std::shared_ptr<rnwcore::Mailbox> mailbox;
   {
-    std::lock_guard<std::mutex> lk(g_tableMtx);
-    auto it = g_table.find(static_cast<uint64_t>(token));
-    if (it != g_table.end()) mbx = it->second.lock();
+    std::lock_guard<std::mutex> lock(g_mailboxesMutex);
+    auto it = g_mailboxes.find(static_cast<uint64_t>(token));
+    if (it != g_mailboxes.end()) mailbox = it->second.lock();
   }
-  if (!mbx) return;
-  mbx->deliver(static_cast<uint64_t>(id), std::move(payload));
+  if (!mailbox) return;
+  mailbox->deliver(static_cast<uint64_t>(id), std::move(payload));
 }
