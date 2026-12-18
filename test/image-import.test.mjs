@@ -8,12 +8,18 @@
 // contract object. Bundling (not a unit call) is what exercises onResolve/onLoad
 // exactly as the real builds do.
 
+import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { writeFileSync, rmSync } from 'node:fs';
-import { bundleOptions } from '../scripts/build-widget-bundle.mjs';
+import { bundleOptions, imageDimensions } from '../scripts/build-widget-bundle.mjs';
+
+assert.throws(() => imageDimensions(Buffer.from('bad'), 'invalid.jpg'), /invalid\.jpg/);
+assert.throws(() => imageDimensions(Buffer.from('<svg width="1" height="1"/>'), 'unsupported.svg'), /unsupported\.svg/);
+const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+assert.deepEqual(imageDimensions(gif, 'pixel.gif'), { width: 1, height: 1 });
 
 let failures = 0;
 function check(label, cond) {

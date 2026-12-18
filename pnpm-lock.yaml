@@ -99,6 +99,9 @@ importers:
       expo:
         specifier: 55.0.26
         version: 55.0.26(@babel/core@7.29.7)(@expo/dom-webview@56.0.5)(react-native@0.83.6(@babel/core@7.29.7)(@types/react@19.2.16)(react@19.1.0))(react@19.1.0)(typescript@5.9.3)
+      image-size:
+        specifier: ^1.2.1
+        version: 1.2.1
       react:
         specifier: '>=19.0.0'
         version: 19.1.0

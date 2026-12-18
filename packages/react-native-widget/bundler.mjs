@@ -1,20 +1,5 @@
-// The widget bundler — esbuild config that turns a widget entry (the `.`/
-// `./headless` authoring API + the author's components) into the single lean,
-// React-Native-free IIFE the headless Hermes widget host evaluates. This ships
-// IN THE PACKAGE so a consumer's Metro integration (`./metro` → withWidget) and
-// one-shot embed build use the SAME bundler the framework was built/tested with —
-// not a copy in their repo.
-//
-// Why esbuild and not Metro: the renderer has no react-native dependency, so a
-// plain IIFE of `react` + `react-reconciler` + the renderer is far leaner and has
-// no Metro/RN-runtime surface. Output is JS source — Hermes evaluates source
-// directly, keeping the hermesc bytecode-version match off the critical path
-// (bytecode is an opt-in precompile; see compileWidgetHbc).
-//
-// Everything here is pure/parameterized: callers pass `{ entry, projectRoot }`.
-// The monorepo's own build script (scripts/build-widget-bundle.mjs) wraps this
-// with its example.old defaults + CLI; the test suite drives these exports.
-
+// esbuild emits a standalone widget bundle for Metro and embedded builds.
+import { imageSize } from 'image-size';
 import { context } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -165,115 +150,16 @@ const IMAGE_MIME = {
   '.webp': 'image/webp',
 };
 
-/**
- * Parse an image's INTRINSIC pixel dimensions straight from its header bytes.
- * Deterministic and dependency-free; throws (naming the file) on anything it
- * cannot decode so an unsupported/corrupt asset fails the build loudly rather
- * than shipping wrong dimensions.
- *
- *   - PNG:  the IHDR chunk — bytes 16..20 = width (BE u32), 20..24 = height.
- *   - GIF:  the logical screen descriptor — bytes 6..8 = width (LE u16),
- *           8..10 = height (LE u16).
- *   - JPEG: scan `0xFF` markers for a Start-Of-Frame (SOF0..SOF15 = 0xC0..0xCF,
- *           excluding the non-SOF 0xC4/0xC8/0xCC); the segment is
- *           [len:2][precision:1][height:2][width:2].
- *   - WEBP: RIFF container — read the VP8 / VP8L / VP8X chunk that follows the
- *           "WEBP" tag (best-effort for the three common encodings).
- */
 export function imageDimensions(bytes, path) {
-  const fail = (why) =>
-    new Error(`imageAssetPlugin: cannot read image dimensions of ${path}: ${why}`);
-
-  // PNG — signature 0x89 'P' 'N' 'G' then IHDR with width/height as BE u32.
-  if (
-    bytes.length >= 24 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
-    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  }
-
-  // GIF — 'GIF8' then the logical screen descriptor (width/height as LE u16).
-  if (
-    bytes.length >= 10 &&
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38
-  ) {
-    return { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
-  }
-
-  // JPEG — starts with SOI (0xFFD8). Walk marker segments to the first SOF.
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-    let offset = 2;
-    while (offset + 9 < bytes.length) {
-      if (bytes[offset] !== 0xff) {
-        offset += 1;
-        continue;
-      }
-      const marker = bytes[offset + 1];
-      if (marker === 0xff) {
-        offset += 1;
-        continue;
-      }
-      // Standalone markers (no length payload): RSTn (0xD0-0xD7), SOI, EOI, TEM.
-      if ((marker >= 0xd0 && marker <= 0xd9) || marker === 0x01 || marker === 0x00) {
-        offset += 2;
-        continue;
-      }
-      const segLen = bytes.readUInt16BE(offset + 2);
-      const isSOF =
-        marker >= 0xc0 &&
-        marker <= 0xcf &&
-        marker !== 0xc4 &&
-        marker !== 0xc8 &&
-        marker !== 0xcc;
-      if (isSOF) {
-        const height = bytes.readUInt16BE(offset + 5);
-        const width = bytes.readUInt16BE(offset + 7);
-        return { width, height };
-      }
-      offset += 2 + segLen;
+  try {
+    const { width, height, type } = imageSize(bytes);
+    if (!width || !height || !['png', 'gif', 'jpg', 'webp'].includes(type)) {
+      throw new Error('expected a PNG, JPEG, GIF or WebP image with positive dimensions');
     }
-    throw fail('no SOF marker found in JPEG stream');
+    return { width, height };
+  } catch (error) {
+    throw new Error(`imageAssetPlugin: cannot read image dimensions of ${path}: ${error.message}`);
   }
-
-  // WEBP — 'RIFF' .... 'WEBP' then a VP8 / VP8L / VP8X chunk.
-  if (
-    bytes.length >= 30 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    const fourcc = bytes.toString('ascii', 12, 16);
-    if (fourcc === 'VP8 ') {
-      const width = bytes.readUInt16LE(26) & 0x3fff;
-      const height = bytes.readUInt16LE(28) & 0x3fff;
-      return { width, height };
-    }
-    if (fourcc === 'VP8L') {
-      const b = bytes;
-      const width = 1 + (((b[22] & 0x3f) << 8) | b[21]);
-      const height = 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6));
-      return { width, height };
-    }
-    if (fourcc === 'VP8X') {
-      const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
-      const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
-      return { width, height };
-    }
-    throw fail(`unsupported WEBP chunk "${fourcc}"`);
-  }
-
-  throw fail('unrecognized image format (expected PNG/JPEG/GIF/WEBP header)');
 }
 
 /**

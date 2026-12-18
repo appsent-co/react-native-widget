@@ -206,6 +206,8 @@ function walkFiles(dir, prefix = '') {
     // the peer/direct dependencies (@expo/config-plugins, @bacons/apple-targets,
     // react, react-reconciler), and require the unpacked app.plugin.js cleanly.
     symlinkSync(resolve(root, 'node_modules'), join(unpackDir, 'node_modules'), 'dir');
+    // Under pnpm, only the package itself has access to its direct dependencies.
+    symlinkSync(resolve(pkgRoot, 'node_modules'), join(unpackedPkg, 'node_modules'), 'dir');
     const unpackedPlugin = require(join(unpackedPkg, 'app.plugin.js'));
     check('unpacked app.plugin.js exports config plugin function', typeof unpackedPlugin === 'function');
 
