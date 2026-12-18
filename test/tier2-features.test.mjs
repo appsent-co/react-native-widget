@@ -642,10 +642,6 @@ function walkFiles(dir, prefix = '') {
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'),
     'utf8'
   );
-  const dispatcherCpp = readFileSync(
-    resolve(pkgRoot, 'native/host-core/src/Dispatcher.cpp'),
-    'utf8'
-  );
 
   check(
     'iOS WidgetTreeView adapts to @Environment(\\.widgetRenderingMode)',
@@ -680,13 +676,13 @@ function walkFiles(dir, prefix = '') {
       androidImages.includes('enforceBitmapBudget') &&
       androidRenderer.includes('DEFAULT_BITMAP_BUDGET_BYTES')
   );
-  check(
-    'C++ host-core Dispatcher validates configJson safely and renders multi-size variants in a single Hermes boot',
-    dispatcherCpp.includes('!safeOpts.sizes.empty()') &&
-      dispatcherCpp.includes('sanitizeConfigJson') &&
-      dispatcherCpp.includes('toJsonForVariant') &&
-      dispatcherCpp.includes('res.sizeTrees.back()')
-  );
+  const hermesFramework = process.env.RNW_HERMES_XCFRAMEWORK ??
+    resolve(root, 'native/vendor/hermes.xcframework');
+  if (process.platform === 'darwin' && existsSync(hermesFramework)) {
+    execFileSync('bash', [resolve(pkgRoot, 'native/host-core/tests/run.sh')], { stdio: 'inherit' });
+  } else {
+    console.log('SKIP  Native dispatcher test requires macOS and hermes.xcframework');
+  }
 }
 
 if (failures > 0) {
