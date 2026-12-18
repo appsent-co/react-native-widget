@@ -625,6 +625,7 @@ function walkFiles(dir, prefix = '') {
 // ============================================================================
 {
   const iosTreeView = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/WidgetTreeView.swift'), 'utf8');
+  const iosDecoder = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/WidgetImageDecoder.swift'), 'utf8');
   const iosTimeline = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWTimelineProvider.swift'), 'utf8');
   const androidProvider = readFileSync(
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/BaseWidgetProvider.kt'),
@@ -656,9 +657,10 @@ function walkFiles(dir, prefix = '') {
   );
   check(
     'iOS WidgetTreeView supports sandbox-validated file:// images + ImageIO thumbnail downsampling',
-    iosTreeView.includes('CGImageSourceCreateThumbnailAtIndex') &&
-      iosTreeView.includes('validatedLocalFileURL') &&
-      iosTreeView.includes('uri.hasPrefix("file://")')
+    iosTreeView.includes('WidgetImageDecoder.load(') &&
+      iosDecoder.includes('CGImageSourceCreateThumbnailAtIndex') &&
+      iosDecoder.includes('validatedLocalFileURL') &&
+      iosDecoder.includes('uri.hasPrefix("file://")')
   );
   check(
     'Android BaseWidgetProvider supports OPTION_APPWIDGET_SIZES + RemoteViews(sizeMap) + newOptions LKG fast-path',

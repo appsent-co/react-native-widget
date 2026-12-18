@@ -1,23 +1,9 @@
-// Translates a serialized widget tree into a SwiftUI view hierarchy.
-//
-// Layout is driven by the JS-side Yoga pass: every node carries a computed
-// `layout` Frame (points, relative to its parent). So the renderer is a single
-// path — each container is a ZStack(.topLeading) sized to its frame, and every
-// child is placed at its frame origin via `.offset`. Yoga already folded
-// padding/margin/justify/align/gap into the frames, so the renderer applies only
-// position, size, and visual styles.
-//
-// Interaction (Button/Link) is injected via `RNWInteraction` so the same
-// renderer drives both the in-app demo (closures that call the Hermes host) and
-// the WidgetKit extension (SwiftUI `Button(intent:)` via AppIntents).
+// Yoga resolves layout. SwiftUI places each child relative to its parent and
+// wraps interactive views using the host's injected button and link strategies.
 
 import SwiftUI
 
-// UIImage + ImageIO live on Apple UI platforms; WidgetKit supplies
-// `@Environment(\.widgetRenderingMode)` / `.widgetAccentable` / iOS 18
-// `.widgetAccentedRenderingMode`. Guard imports so this file stays portable.
 #if canImport(UIKit)
-  import ImageIO
   import UIKit
 #endif
 #if canImport(WidgetKit)
@@ -188,7 +174,7 @@ public struct WidgetTreeView: View {
       let scale = displayScale > 0 ? displayScale : 2.0
       let imageScale = resizeMode == "center" ? (sourceScale ?? scale) : scale
       let maxPx = max(ceil(max(f.width, f.height) * scale), 1.0)
-      if let image = Self.loadDownsampledImage(
+      if let image = WidgetImageDecoder.load(
         uri: uri,
         maxPixelSize: min(maxPx, 1024.0),
         scale: imageScale
@@ -238,8 +224,6 @@ public struct WidgetTreeView: View {
   }
 
   #if canImport(UIKit)
-    private static let maxImageFileBytes: Int = 10 * 1024 * 1024  // 10 MB compressed cap
-
     /// Apply iOS 18 `widgetAccentedRenderingMode` so photos/icons remain legible
     /// in Tinted Home Screen & StandBy modes instead of becoming solid tint blocks.
     @ViewBuilder private static func accentedImage(
@@ -269,113 +253,6 @@ public struct WidgetTreeView: View {
       #else
         image
       #endif
-    }
-
-    /// Decode and downsample a `data:<mime>;base64,<payload>` or sandbox /
-    /// App-Group `file://...` image via ImageIO so large assets are never
-    /// decompressed at full resolution in the ~30 MB extension process.
-    private static func loadDownsampledImage(
-      uri: String?,
-      maxPixelSize: CGFloat,
-      scale: CGFloat
-    ) -> UIImage? {
-      guard let uri = uri?.trimmingCharacters(in: .whitespacesAndNewlines), !uri.isEmpty else {
-        return nil
-      }
-      if uri.hasPrefix("data:") {
-        guard let commaRange = uri.range(of: "base64,") else { return nil }
-        let payload = String(uri[commaRange.upperBound...])
-        guard let data = Data(base64Encoded: payload) else { return nil }
-        return downsampleImageData(data, maxPixelSize: maxPixelSize, scale: scale)
-      }
-      if uri.hasPrefix("file://") {
-        let parsedURL: URL?
-        if let u = URL(string: uri), u.isFileURL {
-          parsedURL = u
-        } else {
-          // Support unencoded spaces in local `file:///...` paths.
-          let rawPath = String(uri.dropFirst("file://".count))
-          parsedURL = rawPath.hasPrefix("/") ? URL(fileURLWithPath: rawPath) : nil
-        }
-        guard let url = parsedURL, let safeURL = validatedLocalFileURL(url) else { return nil }
-        return downsampleImageFile(safeURL, maxPixelSize: maxPixelSize, scale: scale)
-      }
-      return nil
-    }
-
-    /// Ensure a `file://` URL resides within this app/extension's sandbox,
-    /// App Group container, or bundle, and stays below `maxImageFileBytes`.
-    private static func validatedLocalFileURL(_ url: URL) -> URL? {
-      let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
-      let path = resolved.path
-      var allowedRoots: [String] = []
-      if let groupURL = FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: RNWidgetStorage.appGroup
-      ) {
-        allowedRoots.append(groupURL.standardizedFileURL.resolvingSymlinksInPath().path)
-      }
-      allowedRoots.append(Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath().path)
-      allowedRoots.append(
-        FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
-      )
-      for dir in [FileManager.SearchPathDirectory.cachesDirectory, .documentDirectory] {
-        if let u = FileManager.default.urls(for: dir, in: .userDomainMask).first {
-          allowedRoots.append(u.standardizedFileURL.resolvingSymlinksInPath().path)
-        }
-      }
-      let permitted = allowedRoots.contains { root in
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        return path.hasPrefix(prefix)
-      }
-      guard permitted else { return nil }
-      if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-         let size = attrs[.size] as? NSNumber,
-         size.intValue > maxImageFileBytes {
-        return nil
-      }
-      return resolved
-    }
-
-    private static func downsampleImageData(
-      _ data: Data,
-      maxPixelSize: CGFloat,
-      scale: CGFloat
-    ) -> UIImage? {
-      let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-      guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
-        return UIImage(data: data, scale: scale)
-      }
-      return createThumbnail(from: source, maxPixelSize: maxPixelSize, scale: scale)
-        ?? UIImage(data: data, scale: scale)
-    }
-
-    private static func downsampleImageFile(
-      _ url: URL,
-      maxPixelSize: CGFloat,
-      scale: CGFloat
-    ) -> UIImage? {
-      let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
-      guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else {
-        return nil
-      }
-      return createThumbnail(from: source, maxPixelSize: maxPixelSize, scale: scale)
-    }
-
-    private static func createThumbnail(
-      from source: CGImageSource,
-      maxPixelSize: CGFloat,
-      scale: CGFloat
-    ) -> UIImage? {
-      let clampedMax = max(Int(ceil(maxPixelSize)), 1)
-      let thumbOpts: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: clampedMax,
-      ]
-      guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary)
-      else { return nil }
-      return UIImage(cgImage: cgImage, scale: scale > 0 ? scale : 1.0, orientation: .up)
     }
   #endif
 
