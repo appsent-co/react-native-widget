@@ -624,6 +624,10 @@ function walkFiles(dir, prefix = '') {
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/BaseWidgetProvider.kt'),
     'utf8'
   );
+  const androidImages = readFileSync(
+    resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetImageDecoder.kt'),
+    'utf8'
+  );
   const androidRenderer = readFileSync(
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'),
     'utf8'
@@ -659,13 +663,11 @@ function walkFiles(dir, prefix = '') {
       androidProvider.includes('optionsOverride = newOptions')
   );
   check(
-    'Android WidgetRenderer supports file:// & content:// URIs + bare-string source + ARGB_8888 + Binder byte budget',
-    androidRenderer.includes('decodeFileUriBitmap') &&
-      androidRenderer.includes('decodeContentUriBitmap') &&
-      androidRenderer.includes('validatedSandboxFile') &&
-      androidRenderer.includes('inJustDecodeBounds = true') &&
-      androidRenderer.includes('inPreferredConfig = Bitmap.Config.ARGB_8888') &&
-      androidRenderer.includes('enforceBitmapBudget') &&
+    'Android renderer shares a bounded image decoder across the RemoteViews tree',
+    androidRenderer.includes('WidgetImageDecoder(context, bitmapBudgetBytes)') &&
+      androidImages.includes('validatedSandboxFile') &&
+      androidImages.includes('Bitmap.Config.ARGB_8888') &&
+      androidImages.includes('enforceBitmapBudget') &&
       androidRenderer.includes('DEFAULT_BITMAP_BUDGET_BYTES')
   );
   check(

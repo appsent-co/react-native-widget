@@ -5,8 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.SystemClock
@@ -17,8 +15,6 @@ import android.text.style.AlignmentSpan
 import android.text.style.LineHeightSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
-import android.util.Base64
-import android.util.Log
 import android.util.TypedValue
 import android.widget.RemoteViews
 import com.appsent.widget.model.ElementNode
@@ -30,10 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import java.io.File
 import kotlin.math.ceil
-import kotlin.math.max
-import kotlin.math.sqrt
 
 /**
  * Translates a serialized widget tree into a [RemoteViews] hierarchy, the only
@@ -54,16 +47,15 @@ class WidgetRenderer(
     private val bitmapBudgetBytes: Int = DEFAULT_BITMAP_BUDGET_BYTES,
 ) {
     private val pkg = context.packageName
-    private var remainingBitmapBudgetBytes: Int = bitmapBudgetBytes
 
     fun render(nodes: List<WidgetNode>, action: ActionContext? = null): RemoteViews {
-        remainingBitmapBudgetBytes = bitmapBudgetBytes
+        val images = WidgetImageDecoder(context, bitmapBudgetBytes)
         val root = RemoteViews(pkg, R.layout.rnw_root)
         rootBackgroundColor(nodes)?.let {
             root.setInt(R.id.rnw_root, "setBackgroundColor", it)
         }
         nodes.forEach { node ->
-            val rv = buildNode(node, action)
+            val rv = buildNode(node, action, images)
             applyFrame(rv, node)
             root.addView(R.id.rnw_root, rv)
         }
@@ -79,13 +71,13 @@ class WidgetRenderer(
         return null
     }
 
-    private fun buildNode(node: WidgetNode, action: ActionContext?): RemoteViews = when (node) {
+    private fun buildNode(node: WidgetNode, action: ActionContext?, images: WidgetImageDecoder): RemoteViews = when (node) {
         is TextNode -> buildText(node.text, null, null)
         is ElementNode -> when (node.type) {
             "Text" -> buildText(collectText(node), Style.of(node.props), node.props)
             "Timer" -> buildTimer(node)
-            "Image" -> buildImage(node)
-            else -> buildBox(node, action) // View, Button, Link, unknown
+            "Image" -> buildImage(node, images)
+            else -> buildBox(node, action, images) // View, Button, Link, unknown
         }
     }
 
@@ -123,7 +115,7 @@ class WidgetRenderer(
     private fun epochMs(node: ElementNode, key: String): Long? =
         (node.props[key] as? JsonPrimitive)?.doubleOrNull?.toLong()
 
-    private fun buildBox(node: ElementNode, action: ActionContext?): RemoteViews {
+    private fun buildBox(node: ElementNode, action: ActionContext?, images: WidgetImageDecoder): RemoteViews {
         val rv = RemoteViews(pkg, R.layout.rnw_box)
         val style = Style.of(node.props)
         style.color("backgroundColor")?.let {
@@ -137,7 +129,7 @@ class WidgetRenderer(
             )
         }
         node.children.forEach { child ->
-            val childRv = buildNode(child, action)
+            val childRv = buildNode(child, action, images)
             applyFrame(childRv, child)
             rv.addView(R.id.rnw_container, childRv)
         }
@@ -264,7 +256,7 @@ class WidgetRenderer(
         else -> null
     }
 
-    private fun buildImage(node: ElementNode): RemoteViews {
+    private fun buildImage(node: ElementNode, images: WidgetImageDecoder): RemoteViews {
         val resizeMode = (node.props["resizeMode"] as? JsonPrimitive)?.contentOrNull
         val rv = RemoteViews(pkg, imageLayoutFor(resizeMode))
 
@@ -276,9 +268,7 @@ class WidgetRenderer(
             )
         }
 
-        decodeImageBitmap(node)?.let { bmp ->
-            rv.setImageViewBitmap(R.id.rnw_image, bmp)
-        }
+        images.decode(node)?.let { rv.setImageViewBitmap(R.id.rnw_image, it) }
         return rv
     }
 
@@ -287,200 +277,6 @@ class WidgetRenderer(
         "stretch" -> R.layout.rnw_image_stretch
         "center" -> R.layout.rnw_image_center
         else -> R.layout.rnw_image
-    }
-
-    /**
-     * Decode an image from `data:<mime>;base64,...`, sandbox-validated
-     * `file://...`, or `content://...` URI, downsampling to the node's
-     * Yoga-computed pixel frame AND enforcing [remainingBitmapBudgetBytes] so
-     * RemoteViews IPC stays safely below Android's 1 MB Binder
-     * `TransactionTooLargeException` limit.
-     */
-    private fun decodeImageBitmap(node: ElementNode): Bitmap? {
-        if (remainingBitmapBudgetBytes < MIN_BITMAP_BUDGET_BYTES) return null
-        val rawSource = node.props["source"]
-        val uri = when (rawSource) {
-            is JsonObject -> (rawSource["uri"] as? JsonPrimitive)?.contentOrNull?.trim()
-            is JsonPrimitive -> rawSource.contentOrNull?.trim()
-            else -> null
-        } ?: return null
-        if (uri.isEmpty()) return null
-
-        val (reqW, reqH) = targetImagePixels(node.layout)
-
-        val decoded: Bitmap? = when {
-            uri.startsWith("data:") -> decodeDataUriBitmap(uri, reqW, reqH)
-            uri.startsWith("file://") -> decodeFileUriBitmap(uri, reqW, reqH)
-            uri.startsWith("content://") -> decodeContentUriBitmap(uri, reqW, reqH)
-            else -> null
-        }
-
-        return decoded?.let { enforceBitmapBudget(it) }
-    }
-
-    private fun targetImagePixels(frame: Frame?): Pair<Int, Int> {
-        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        val rawW = if (frame != null && frame.width > 0f) ceil((frame.width * density).toDouble()).toInt() else DEFAULT_IMAGE_DIM_PX
-        val rawH = if (frame != null && frame.height > 0f) ceil((frame.height * density).toDouble()).toInt() else DEFAULT_IMAGE_DIM_PX
-        return Pair(
-            rawW.coerceIn(1, MAX_BITMAP_DIM_PX),
-            rawH.coerceIn(1, MAX_BITMAP_DIM_PX),
-        )
-    }
-
-    private fun decodeDataUriBitmap(uri: String, reqW: Int, reqH: Int): Bitmap? {
-        val marker = ";base64,"
-        val idx = uri.indexOf(marker)
-        if (idx < 0) return null
-        val b64 = uri.substring(idx + marker.length)
-        if (b64.isEmpty()) return null
-        // Reject oversized base64 payloads BEFORE allocating the decoded byte array.
-        if (b64.length.toLong() > (MAX_IMAGE_FILE_BYTES.toLong() * 4L / 3L) + 4L) return null
-
-        return try {
-            val bytes = Base64.decode(b64, Base64.DEFAULT)
-            if (bytes.size > MAX_IMAGE_FILE_BYTES) return null
-            decodeDownsampledByteArray(bytes, reqW, reqH)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    private fun decodeFileUriBitmap(uri: String, reqW: Int, reqH: Int): Bitmap? {
-        val path = Uri.parse(uri).path ?: return null
-        val file = validatedSandboxFile(path) ?: return null
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            BitmapFactory.decodeFile(file.path, opts)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to decode file image URI", t)
-            null
-        }
-    }
-
-    private fun decodeContentUriBitmap(uriStr: String, reqW: Int, reqH: Int): Bitmap? {
-        val parsed = Uri.parse(uriStr)
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val input = context.contentResolver.openInputStream(parsed) ?: return null
-            // A bounds-only decode returns null even when it sets valid dimensions.
-            input.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            context.contentResolver.openInputStream(parsed)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, opts)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to decode content image URI", t)
-            null
-        }
-    }
-
-    private fun decodeDownsampledByteArray(bytes: ByteArray, reqW: Int, reqH: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-    }
-
-    /** Ensure a `file://` path resolves inside one of this app's sandbox
-     *  directories (preventing path traversal) and stays under [MAX_IMAGE_FILE_BYTES]. */
-    private fun validatedSandboxFile(path: String): File? {
-        val canonical = try {
-            File(path).canonicalFile
-        } catch (_: Throwable) {
-            return null
-        }
-        if (!canonical.isFile || canonical.length() <= 0L || canonical.length() > MAX_IMAGE_FILE_BYTES) {
-            return null
-        }
-        val app = context.applicationContext
-        val allowedRoots = listOfNotNull(
-            app.filesDir,
-            app.cacheDir,
-            app.noBackupFilesDir,
-            app.codeCacheDir,
-            app.getExternalFilesDir(null),
-            app.externalCacheDir,
-        ).mapNotNull { dir ->
-            runCatching { dir.canonicalPath }.getOrNull()
-        }
-        val canonicalPath = canonical.path
-        val permitted = allowedRoots.any { root ->
-            val prefix = if (root.endsWith(File.separator)) root else root + File.separator
-            canonicalPath.startsWith(prefix)
-        }
-        return if (permitted) canonical else null
-    }
-
-    private fun calculateInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
-        var sample = 1
-        while ((srcW / (sample * 2)) >= reqW && (srcH / (sample * 2)) >= reqH) {
-            sample *= 2
-        }
-        // Also ensure initial decode cannot explode past MAX_BITMAP_DIM_PX even
-        // for extreme aspect ratios.
-        while ((srcW / sample) > MAX_BITMAP_DIM_PX * 2 || (srcH / sample) > MAX_BITMAP_DIM_PX * 2) {
-            sample *= 2
-        }
-        return max(1, sample)
-    }
-
-    /**
-     * Fit [bmp] inside [remainingBitmapBudgetBytes] so the combined RemoteViews
-     * Binder transaction stays well below Android's 1 MB `TransactionTooLargeException`
-     * ceiling, decrementing the budget for subsequent images in this tree.
-     */
-    private fun enforceBitmapBudget(bmp: Bitmap): Bitmap? {
-        val bytes = bmp.allocationByteCount
-        if (bytes <= remainingBitmapBudgetBytes) {
-            remainingBitmapBudgetBytes -= bytes
-            return bmp
-        }
-        if (remainingBitmapBudgetBytes < MIN_BITMAP_BUDGET_BYTES) {
-            bmp.recycle()
-            return null
-        }
-        val ratio = sqrt(remainingBitmapBudgetBytes.toDouble() / bytes.toDouble())
-        var scaledW = max(1, (bmp.width * ratio).toInt())
-        var scaledH = max(1, (bmp.height * ratio).toInt())
-        // Guard extreme aspect ratios where clamping one axis to 1 could leave
-        // the other axis over budget.
-        val maxPixels = (remainingBitmapBudgetBytes / 4).coerceAtLeast(1)
-        if (scaledW.toLong() * scaledH.toLong() > maxPixels.toLong()) {
-            if (scaledW >= scaledH) {
-                scaledW = max(1, maxPixels / scaledH)
-            } else {
-                scaledH = max(1, maxPixels / scaledW)
-            }
-        }
-        val scaled = try {
-            Bitmap.createScaledBitmap(bmp, scaledW, scaledH, true)
-        } catch (_: Throwable) {
-            null
-        }
-        if (scaled !== bmp) bmp.recycle()
-        if (scaled == null) return null
-        val scaledBytes = scaled.allocationByteCount
-        if (scaledBytes > remainingBitmapBudgetBytes) {
-            scaled.recycle()
-            return null
-        }
-        remainingBitmapBudgetBytes -= scaledBytes
-        return scaled
     }
 
     // --- interaction ---------------------------------------------------------
@@ -593,16 +389,11 @@ class WidgetRenderer(
     }
 
     internal companion object {
-        private const val TAG = "rnwidget"
         const val DEFAULT_FONT_SIZE_SP = 14f
         /** Keep total decoded bitmaps per RemoteViews safely below Android's
          *  1 MB Binder transaction limit (leaving room for views + Parcel overhead). */
         const val DEFAULT_BITMAP_BUDGET_BYTES = 512 * 1024
         /** Floor per responsive variant when dividing budget across `SizeF` entries. */
         const val MIN_VARIANT_BITMAP_BUDGET_BYTES = 128 * 1024
-        private const val MIN_BITMAP_BUDGET_BYTES = 4 * 1024
-        private const val MAX_BITMAP_DIM_PX = 512
-        private const val DEFAULT_IMAGE_DIM_PX = 256
-        private const val MAX_IMAGE_FILE_BYTES = 10 * 1024 * 1024
     }
 }
