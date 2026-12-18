@@ -1,7 +1,6 @@
 package com.appsent.widget
 
 import android.content.Context
-import android.graphics.Typeface
 import android.os.Build
 import android.text.Layout
 import android.text.SpannableString
@@ -32,7 +31,6 @@ import kotlin.math.min
 object RnwTextMeasurer {
 
     // Mirrors rnwcore::MeasureMode in PlatformHost.h
-    private const val MODE_UNDEFINED = 0
     private const val MODE_EXACTLY = 1
     private const val MODE_AT_MOST = 2
 
@@ -81,12 +79,12 @@ object RnwTextMeasurer {
         val dm = displayMetrics
         val d = (dm?.density ?: density).takeIf { it.isFinite() && it > 0f } ?: 1f
         val scale = if (fontScale.isFinite() && fontScale > 0f) fontScale else deviceFontScale
-        val baseSize = if (fontSize.isFinite() && fontSize > 0f) fontSize else 14f
+        val baseSize = if (fontSize.isFinite() && fontSize > 0f) fontSize else DEFAULT_FONT_SIZE_SP
 
         val textSizePx = spToPx(baseSize, scale, d, dm)
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
             textSize = textSizePx
-            typeface = typefaceForWeight(fontWeight)
+            typeface = WidgetFont.forWeight(fontWeight).typeface()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 isElegantTextHeight = true
             }
@@ -132,7 +130,7 @@ object RnwTextMeasurer {
                 val cap = if (widthDp.isFinite() && widthDp >= 0f) ceil(widthDp * d).toInt() else desiredPx
                 min(desiredPx, cap).coerceAtLeast(0)
             }
-            else -> desiredPx // MODE_UNDEFINED
+            else -> desiredPx
         }
 
         val builder = StaticLayout.Builder.obtain(source, 0, source.length, paint, availWidthPx)
@@ -178,30 +176,5 @@ object RnwTextMeasurer {
         MODE_EXACTLY -> if (constraint.isFinite() && constraint >= 0f) constraint else measured
         MODE_AT_MOST -> if (constraint.isFinite() && constraint >= 0f) min(measured, constraint) else measured
         else -> measured
-    }
-
-    /** Map RN fontWeight ("100".."900", "bold", "semibold", etc.) to the exact
-     *  same explicit `sans-serif*` Roboto family that `rnw_text*.xml` +
-     *  [WidgetRenderer.weightSpanFor] render, immune to OEM launcher theme
-     *  font overrides (e.g. Pixel Launcher's Google Sans). */
-    private fun typefaceForWeight(raw: String?): Typeface = when (raw?.trim()?.lowercase()) {
-        null, "", "normal", "regular", "400" -> Typeface.create("sans-serif", Typeface.NORMAL)
-        "100", "ultralight", "200", "thin" -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
-        "300", "light" -> Typeface.create("sans-serif-light", Typeface.NORMAL)
-        "500", "medium" -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        "600", "semibold", "700", "bold" -> Typeface.create("sans-serif", Typeface.BOLD)
-        "800", "heavy", "900", "black" -> Typeface.create("sans-serif-black", Typeface.NORMAL)
-        else -> {
-            val n = raw.trim().toIntOrNull()
-            when {
-                n == null -> Typeface.create("sans-serif", Typeface.NORMAL)
-                n >= 800 -> Typeface.create("sans-serif-black", Typeface.NORMAL)
-                n >= 600 -> Typeface.create("sans-serif", Typeface.BOLD)
-                n >= 500 -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                n <= 200 -> Typeface.create("sans-serif-thin", Typeface.NORMAL)
-                n <= 300 -> Typeface.create("sans-serif-light", Typeface.NORMAL)
-                else -> Typeface.create("sans-serif", Typeface.NORMAL)
-            }
-        }
     }
 }

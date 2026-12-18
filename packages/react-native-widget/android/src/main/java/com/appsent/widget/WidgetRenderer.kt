@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.SystemClock
 import android.text.Layout
@@ -13,8 +12,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.AlignmentSpan
 import android.text.style.LineHeightSpan
-import android.text.style.StyleSpan
-import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.widget.RemoteViews
 import com.appsent.widget.model.ElementNode
@@ -192,8 +189,7 @@ class WidgetRenderer(
         val spannable = SpannableString(content)
         val len = spannable.length
 
-        // Weight span (ParcelableSpans only so IPC to launcher preserves them).
-        weightSpanFor(weight)?.let { span ->
+        WidgetFont.forWeight(weight).span()?.let { span ->
             spannable.setSpan(span, 0, len, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
         }
 
@@ -226,27 +222,6 @@ class WidgetRenderer(
             }
         }
         return spannable
-    }
-
-    private fun weightSpanFor(weight: String?): Any? = when (weight) {
-        null, "normal", "regular", "400" -> null
-        "100", "ultralight", "200", "thin" -> TypefaceSpan("sans-serif-thin")
-        "300", "light" -> TypefaceSpan("sans-serif-light")
-        "500", "medium" -> TypefaceSpan("sans-serif-medium")
-        "600", "semibold", "700", "bold" -> StyleSpan(Typeface.BOLD)
-        "800", "heavy", "900", "black" -> TypefaceSpan("sans-serif-black")
-        else -> {
-            val n = weight.toIntOrNull()
-            when {
-                n == null -> null
-                n >= 800 -> TypefaceSpan("sans-serif-black")
-                n >= 600 -> StyleSpan(Typeface.BOLD)
-                n >= 500 -> TypefaceSpan("sans-serif-medium")
-                n <= 200 -> TypefaceSpan("sans-serif-thin")
-                n <= 300 -> TypefaceSpan("sans-serif-light")
-                else -> null
-            }
-        }
     }
 
     private fun alignmentFor(align: String?): Layout.Alignment? = when (align) {
@@ -389,7 +364,6 @@ class WidgetRenderer(
     }
 
     internal companion object {
-        const val DEFAULT_FONT_SIZE_SP = 14f
         /** Keep total decoded bitmaps per RemoteViews safely below Android's
          *  1 MB Binder transaction limit (leaving room for views + Parcel overhead). */
         const val DEFAULT_BITMAP_BUDGET_BYTES = 512 * 1024
