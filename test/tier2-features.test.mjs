@@ -13,7 +13,7 @@
 //      `widgetAccentedRenderingMode`), Android `OPTION_APPWIDGET_SIZES`
 //      (`RemoteViews(sizeMap)`), and file-URI / downsampled image support.
 //
-// Run: tsx test/tier2-features.test.mjs
+// Run: node test/tier2-features.test.mjs
 
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';

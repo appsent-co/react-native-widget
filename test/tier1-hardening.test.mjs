@@ -11,7 +11,7 @@
 //   5. Native release/security invariants (Android Gradle / ProGuard / Manifest /
 //      iOS heap caps & log redaction).
 //
-// Run: tsx test/tier1-hardening.test.mjs
+// Run: node test/tier1-hardening.test.mjs
 
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
