@@ -5,7 +5,12 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.module.annotations.ReactModule
+import com.facebook.react.bridge.Promise
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * React Native TurboModule wrapper that lets a host app push state to widgets.
@@ -137,7 +142,76 @@ class ReactWidgetCenterModule(
         }
     }
 
+    private var observer: Job? = null
+    private var listeners = 0
+
+    @ReactMethod
+    @Synchronized
+    fun addListener(eventName: String) {
+        if (eventName != "RNWidgetStorageChanged" || ++listeners != 1) return
+        val context = reactApplicationContext
+        observer = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                WidgetStorage(context).observe {
+                    if (context.hasActiveReactInstance()) context.emitDeviceEvent("RNWidgetStorageChanged")
+                }
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Widget storage observer failed", e)
+            }
+        }
+    }
+
+    @ReactMethod
+    @Synchronized
+    fun removeListeners(count: Double) {
+        listeners = (listeners - count.toInt()).coerceAtLeast(0)
+        if (listeners == 0) {
+            observer?.cancel()
+            observer = null
+        }
+    }
+
+    private fun runIO(promise: Promise, work: () -> String?) {
+        io.execute {
+            try {
+                promise.resolve(work())
+            } catch (e: Exception) {
+                promise.reject("E_WIDGET_STORAGE", e)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun mergeWidgetStateAsync(widgetId: String?, patchJson: String, promise: Promise) =
+        runIO(promise) {
+            ReactWidgetCenterEngine.mergeWidgetState(reactApplicationContext, widgetId, patchJson)
+            null
+        }
+
+    @ReactMethod
+    fun saveWidgetAsset(name: String, sourceUri: String, promise: Promise) =
+        runIO(promise) {
+            WidgetAssets.save(reactApplicationContext, name, sourceUri)
+            null
+        }
+
+    @ReactMethod
+    fun getWidgetAsset(name: String, promise: Promise) =
+        runIO(promise) {
+            WidgetAssets.resolve(reactApplicationContext, name)?.let { android.net.Uri.fromFile(it).toString() }
+        }
+
+    @ReactMethod
+    fun removeWidgetAsset(name: String, promise: Promise) =
+        runIO(promise) {
+            WidgetAssets.remove(reactApplicationContext, name)
+            null
+        }
+
     override fun invalidate() {
+        removeListeners(Int.MAX_VALUE.toDouble())
         io.shutdown()
         super.invalidate()
     }

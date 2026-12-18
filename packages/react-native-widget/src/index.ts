@@ -29,7 +29,8 @@ export {
   type LoaderFn,
 } from './authoring/registry/loader';
 
-export { getWidgetStorage, setWidgetStorage } from './authoring/registry/storage';
+export { widgetAssetUri } from './storageKeys';
+export { createWidgetStorage, getWidgetStorage, setWidgetStorage } from './authoring/registry/storage';
 export {
   useColorScheme,
   useWidgetConfig,

@@ -27,6 +27,11 @@ class WidgetStorage(private val context: Context) {
 
     private val appContext = context.applicationContext
 
+    // Collect the real DataStore, including writes from WidgetActionReceiver.
+    internal suspend fun observe(onChange: () -> Unit) {
+        appContext.rnwDataStore.data.collect { onChange() }
+    }
+
     fun load(): String = runBlocking {
         appContext.rnwDataStore.data.first()[STATE_KEY] ?: "{}"
     }

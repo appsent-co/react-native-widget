@@ -7,7 +7,7 @@
   "scripts": {
     "docs": "pnpm --filter react-native-widget-docs start",
     "docs:build": "pnpm --filter react-native-widget-docs build",
-    "test": "pnpm build:pkg && node --import tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/docs.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && node --import tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && node test/tier1-hardening.test.mjs && node test/tier2-features.test.mjs && node test/compat-matrix.test.mjs && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
+    "test": "pnpm build:pkg && node --import tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/docs.test.mjs && node test/widget-storage.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && node --import tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && node test/tier1-hardening.test.mjs && node test/tier2-features.test.mjs && node test/compat-matrix.test.mjs && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
     "test:tier1": "node test/tier1-hardening.test.mjs",
     "test:tier2": "node test/tier2-features.test.mjs",
     "test:compat": "node test/compat-matrix.test.mjs",

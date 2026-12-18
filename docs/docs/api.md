@@ -39,6 +39,8 @@ and [Controls](./renderer/controls.md).
 | `defineLoader(name, fn)` | The loader name to pass to registration. See [loaders](./data/loaders.md). |
 | `getWidgetStorage(key, fallback?)` | Current value or fallback when the key is missing. |
 | `setWidgetStorage(key, value)` | Changes the current snapshot. Only successful actions persist writes. |
+| `createWidgetStorage(widget, instanceId?)` | Scoped `get(key, fallback?)`, `set(key, value)` and `remove(key)`. |
+| `widgetAssetUri(name)` | Stable image reference. Also exported by `/app` and `/headless`. |
 | `useWidgetContext()` | `widget`, `colorScheme`, `fontScale` and optional `width`, `height`, `family` and `config`. |
 | `useWidgetConfig<T>()` | Instance settings, defaulting to an empty object. |
 | `useWidgetFamily()` | Family name or `undefined`. |
@@ -50,6 +52,20 @@ and [Controls](./renderer/controls.md).
 
 - [App state and reloads](./data/app.md) covers `setWidgetState`, `mergeWidgetState`,
   `getWidgetState`, `reloadWidget`, `isWidgetCenterAvailable` and `publishWidgetPreviews`.
+
+### [Shared storage and assets](./data/shared-storage.md)
+
+| App export | Result |
+| --- | --- |
+| `createWidgetStore(widget, instanceId?)` | A `WidgetStore` with synchronous `get()`, awaitable `merge(patch, widgetId?)` and `subscribe(listener)`. |
+| `subscribeWidgetState(listener)` | Listens to the entire shared state. Both subscription APIs immediately report the current snapshot and return a cleanup function. |
+| `createWidgetStorageAdapter(store, { read, write })` | Connects a `WidgetStorageAdapter` with async `pull()` and `push()`, plus `subscribe(onError)` for ordered writes. |
+| `saveWidgetAsset(name, sourceUri)` | Resolves to a stable `widget-asset://` reference after copying the file. |
+| `getWidgetAsset(name)` | Resolves to a local file URI or `null` for a missing copy. |
+| `removeWidgetAsset(name)` | Resolves after removing the file. |
+
+### Development tools
+
 - [Metro](./development/metro.md) covers `withWidget` and `enableWidgetHotReload`.
   Custom development clients can use `stageDevBundle` or `stageDevBundleBytecode`
   followed by a reload.

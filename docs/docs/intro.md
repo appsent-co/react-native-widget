@@ -66,6 +66,7 @@ package this component and add it to the home screen.
 | --- | --- |
 | A button tap | [Actions and storage](./data/actions.md) |
 | A change in your React Native app | [Updates from the app](./data/app.md) |
+| A change from another widget or a local database | [Shared storage and assets](./data/shared-storage.md) |
 | Fresh server data | [Loaders and fetch](./data/loaders.md) |
 | A clock or countdown | [Native timers](./renderer/controls.md#timers) |
 | A schedule | [Refresh policies](./data/refresh.md) |

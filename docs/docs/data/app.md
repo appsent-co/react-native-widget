@@ -10,24 +10,26 @@ linked `ReactWidgetCenter` native module. Keep it out of the widget bundle.
 
 ```ts
 import {
-  getWidgetState, isWidgetCenterAvailable, mergeWidgetState,
+  isWidgetCenterAvailable, mergeWidgetState,
 } from '@appsent-co/react-native-widget/app';
 
 export function syncGoal(goal: number) {
   if (!isWidgetCenterAvailable()) return;
   mergeWidgetState({ goal, syncedAt: Date.now() });
-  return getWidgetState();
 }
 ```
 
-A write requests an update automatically. A successful read confirms the
-persisted state. It cannot tell you when the home screen has refreshed.
+The shared write methods enqueue a native update and request a reload.
+An immediate synchronous read may still see the previous state. To wait
+for a commit, use [`await store.merge(patch)`](./shared-storage.md).
+The system chooses when the home screen refreshes.
 
 | Function | Effect |
 | --- | --- |
 | `isWidgetCenterAvailable()` | Checks whether the native module is linked. |
 | `getWidgetState(widgetId?)` | Reads the shared object. The JS wrapper returns `null` for a missing or malformed payload. |
-| `setWidgetState(state, widgetId?)` | Replaces the entire stored object and requests a reload. |
+| `subscribeWidgetState(listener)` | Delivers the initial state, then changes. Returns an unsubscribe function. |
+| `setWidgetState(state, widgetId?)` | Replaces the entire stored object, including namespaces, and requests a reload. |
 | `mergeWidgetState(patch, widgetId?)` | Shallowly merges top-level keys and requests a reload. A `null` patch value removes that key. |
 | `reloadWidget(widgetId?)` | Requests a new snapshot with the existing data. |
 | `publishWidgetPreviews()` | Requests updated picker previews on Android API 35+. Safe to call on iOS. |
@@ -50,5 +52,6 @@ reloadWidget(Platform.OS === 'ios' ? 'RNWCounterWidget' : 'RnwCounterWidgetProvi
 ```
 
 This argument only filters which widgets reload. State is shared across the app.
+Use [namespaces](./shared-storage.md) to separate stored values.
 For per-placement preferences, read [instance configuration](./configuration.md).
 For development-only bundle staging, see [Metro](../development/metro.md).

@@ -33,6 +33,13 @@ Persisted state, user configuration and cached snapshots serve different
 purposes. State is shared. Configuration describes a placement. The cache
 stores a previously rendered tree to display if the next update fails.
 
+The app and widget read the same JSON snapshot. Each namespaced value has
+its own top-level key, preserving independent changes during an action.
+iOS coordinates a shared App Group file and signals changes through Darwin
+notifications. Android observes DataStore transactions. A running app can
+[listen, mirror snapshots to a database or copy managed files](./data/shared-storage.md).
+Image references resolve at render time so image bytes stay out of JSON.
+
 ## Runtime limits
 
 Module variables disappear after the runtime exits. Keep render functions

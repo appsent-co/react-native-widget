@@ -5,6 +5,8 @@ description: "Give two placements different settings while sharing the same widg
 
 For two weather widgets showing different cities, make the city a configuration
 parameter. A single shared storage key called `city` would change both.
+Use that configuration parameter as a [storage namespace](./shared-storage.md)
+to remember a separate favorite flag for each city.
 
 ## Declare the settings
 

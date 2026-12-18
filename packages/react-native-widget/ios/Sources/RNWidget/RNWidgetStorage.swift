@@ -15,6 +15,13 @@ public enum RNWidgetStorage {
     (Bundle.main.object(forInfoDictionaryKey: "RNWAppGroup") as? String)
       ?? "group.com.appsent.widgetexample"
 
+  // Darwin notifications cross the app/extension process boundary. They carry
+  // no state. An active app re-reads the coordinated file after each signal.
+  private static func signalChange() {
+    let name = CFNotificationName((appGroup + ".rnw.storage.changed") as CFString)
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+  }
+
   private static let legacyKey = "rnw_widget_state"
 
   private static var containerURL: URL? {
@@ -50,9 +57,7 @@ public enum RNWidgetStorage {
 
   /// Replace the persisted JSON blob atomically.
   public static func save(_ json: String) {
-    lock.lock()
-    defer { lock.unlock() }
-    saveUnlocked(json)
+    update { _ in json }
   }
 
   /// Atomically read-modify-write the persisted JSON blob inside a single
@@ -61,6 +66,14 @@ public enum RNWidgetStorage {
   /// clobbering each other. Returns the newly persisted JSON string.
   @discardableResult
   public static func update(_ transform: (String) -> String) -> String {
+    do { return try updateChecked(transform) }
+    catch {
+      log.error("WidgetStorage.update failed: \(error.localizedDescription, privacy: .public)")
+      return "{}"
+    }
+  }
+
+  private static func updateChecked(_ transform: (String) -> String) throws -> String {
     lock.lock()
     defer { lock.unlock() }
 
@@ -68,32 +81,44 @@ public enum RNWidgetStorage {
       let current = fallbackDefaults.string(forKey: legacyKey) ?? "{}"
       let next = transform(current)
       fallbackDefaults.set(next, forKey: legacyKey)
+      signalChange()
       return next
     }
 
     ensureParentDirectory(url)
-    var result = "{}"
+    var result: Result<String, Error>?
     var coordError: NSError?
     let coordinator = NSFileCoordinator(filePresenter: nil)
     coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) {
       coordinatedURL in
       let current = readStateFileOrMigrate(at: coordinatedURL)
       let next = transform(current)
-      result = next
-      writeAtomically(next, to: coordinatedURL)
+      result = Result {
+        try Data(next.utf8).write(to: coordinatedURL, options: [.atomic])
+        return next
+      }
     }
-    if let coordError {
-      log.error("WidgetStorage.update coordination failed: \(coordError.localizedDescription, privacy: .public)")
-    }
-    return result
+    if let coordError { throw coordError }
+    guard let result else { throw CocoaError(.fileWriteUnknown) }
+    let state = try result.get()
+    signalChange()
+    return state
   }
 
   /// Shallow-merge `patchJSON`'s top-level keys into the persisted state
   /// atomically. Explicit JSON `null` values delete the corresponding key.
   @discardableResult
   public static func merge(_ patchJSON: String) -> String {
+    do { return try mergeChecked(patchJSON) }
+    catch {
+      log.error("WidgetStorage.merge failed: \(error.localizedDescription, privacy: .public)")
+      return "{}"
+    }
+  }
+
+  static func mergeChecked(_ patchJSON: String) throws -> String {
     let patch = parseObject(patchJSON)
-    return update { currentJSON in
+    return try updateChecked { currentJSON in
       var current = parseObject(currentJSON)
       for (key, value) in patch {
         if value is NSNull {
@@ -147,6 +172,7 @@ public enum RNWidgetStorage {
       }
     }
     fallbackDefaults.removeObject(forKey: legacyKey)
+    signalChange()
   }
 
   // MARK: - Last-Known-Good (LKG) snapshot cache
@@ -235,23 +261,6 @@ public enum RNWidgetStorage {
       return fallbackDefaults.string(forKey: legacyKey) ?? "{}"
     }
     return result
-  }
-
-  private static func saveUnlocked(_ json: String) {
-    guard let url = stateFileURL else {
-      fallbackDefaults.set(json, forKey: legacyKey)
-      return
-    }
-    ensureParentDirectory(url)
-    var coordError: NSError?
-    NSFileCoordinator(filePresenter: nil).coordinate(
-      writingItemAt: url, options: .forReplacing, error: &coordError
-    ) { coordinatedURL in
-      writeAtomically(json, to: coordinatedURL)
-    }
-    if let coordError {
-      log.error("WidgetStorage.save coordination failed: \(coordError.localizedDescription, privacy: .public)")
-    }
   }
 
   private static func readStateFileOrMigrate(at url: URL) -> String {

@@ -30,7 +30,7 @@ function getModule(): Spec | null {
 
 /** Throw a clear, actionable error when the native side is unavailable, so the
  *  public functions never silently no-op on a misconfigured app. */
-function requireModule(): Spec {
+export function requireModule(): Spec {
   const mod = getModule();
   if (!mod) {
     throw new Error(
@@ -44,14 +44,12 @@ function requireModule(): Spec {
   return mod;
 }
 
-/** Replace a widget's persisted state wholesale and ask the OS to re-render it.
- *  Pass `widgetId = null` (the default) to target every widget of this kind. */
+/** Replace all shared state, including namespaces. widgetId only scopes the reload. */
 export function setWidgetState(state: WidgetState, widgetId: string | null = null): void {
   requireModule().setWidgetState(widgetId, JSON.stringify(state));
 }
 
-/** Shallow-merge a patch into a widget's persisted state and re-render. The
- *  native side merges against last-known-good so the app only sends changed keys. */
+/** Shallow-merge into shared state. A null value deletes its top-level key. */
 export function mergeWidgetState(patch: WidgetState, widgetId: string | null = null): void {
   requireModule().mergeWidgetState(widgetId, JSON.stringify(patch));
 }

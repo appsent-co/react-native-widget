@@ -53,7 +53,8 @@ registerWidget(Goal, 'goal');
 Rebuild the bundle and native targets. The iOS plugin writes one widget bundle
 with a separate kind for each entry. Android gets one provider per entry.
 A single `mergeWidgetState({ goal: 20 })` call updates the goal and leaves
-`count` alone.
+`count` alone. To reuse a key name without sharing its value, use
+[scoped storage](../data/shared-storage.md) with a different name per widget.
 
 ## Keep names stable
 

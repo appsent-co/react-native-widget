@@ -23,8 +23,11 @@ enum WidgetImageDecoder {
       return source.flatMap { createThumbnail(from: $0, maxPixelSize: maxPixelSize, scale: scale) }
         ?? UIImage(data: data, scale: scale)
     }
-    if uri.hasPrefix("file://") {
-      let parsedURL: URL?
+    let parsedURL: URL?
+    if uri.hasPrefix(WidgetAssets.prefix) {
+      let name = String(uri.dropFirst(WidgetAssets.prefix.count))
+      parsedURL = try? WidgetAssets.resolve(name)
+    } else if uri.hasPrefix("file://") {
       if let url = URL(string: uri), url.isFileURL {
         parsedURL = url
       } else {
@@ -32,46 +35,20 @@ enum WidgetImageDecoder {
         let rawPath = String(uri.dropFirst("file://".count))
         parsedURL = rawPath.hasPrefix("/") ? URL(fileURLWithPath: rawPath) : nil
       }
-      guard let url = parsedURL,
-            let safeURL = validatedLocalFileURL(url),
-            let source = CGImageSourceCreateWithURL(safeURL as CFURL, options as CFDictionary)
-      else { return nil }
-      return createThumbnail(from: source, maxPixelSize: maxPixelSize, scale: scale)
+    } else {
+      return nil
     }
-    return nil
+    guard let url = parsedURL,
+          let safeURL = validatedLocalFileURL(url),
+          let source = CGImageSourceCreateWithURL(safeURL as CFURL, options as CFDictionary)
+    else { return nil }
+    return createThumbnail(from: source, maxPixelSize: maxPixelSize, scale: scale)
   }
 
   /// Ensure a `file://` URL resides within this app/extension's sandbox,
   /// App Group container, or bundle, and stays below `maxImageFileBytes`.
   private static func validatedLocalFileURL(_ url: URL) -> URL? {
-    let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
-    let path = resolved.path
-    var allowedRoots: [String] = []
-    if let groupURL = FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: RNWidgetStorage.appGroup
-    ) {
-      allowedRoots.append(groupURL.standardizedFileURL.resolvingSymlinksInPath().path)
-    }
-    allowedRoots.append(Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath().path)
-    allowedRoots.append(
-      FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath().path
-    )
-    for dir in [FileManager.SearchPathDirectory.cachesDirectory, .documentDirectory] {
-      if let url = FileManager.default.urls(for: dir, in: .userDomainMask).first {
-        allowedRoots.append(url.standardizedFileURL.resolvingSymlinksInPath().path)
-      }
-    }
-    let permitted = allowedRoots.contains { root in
-      let prefix = root.hasSuffix("/") ? root : root + "/"
-      return path.hasPrefix(prefix)
-    }
-    guard permitted else { return nil }
-    if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-       let size = attrs[.size] as? NSNumber,
-       size.intValue > maxImageFileBytes {
-      return nil
-    }
-    return resolved
+    WidgetAssets.validatedFile(url, maxBytes: maxImageFileBytes)
   }
 
   private static func createThumbnail(

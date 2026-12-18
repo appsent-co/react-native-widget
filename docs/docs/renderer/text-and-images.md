@@ -50,11 +50,16 @@ height. Choose `cover` (default), `contain`, `stretch` or `center`.
 
 ## Show an image from the app
 
-The host reads bundled data and local files. Download remote images in the
-app, save a small copy where the widget can read it, then send the URI with
-[`mergeWidgetState`](../data/app.md).
+Download remote images in the app. After the download completes, call
+`await saveWidgetAsset('avatar.jpg', localUri)` from `/app`. Pass the returned
+`widget-asset://avatar.jpg` string to `Image`. The native renderer resolves
+it at display time. Set explicit dimensions. See the
+[complete example](../data/shared-storage.md#share-images-and-files) for
+replacement, file limits and cleanup.
 
-- On iOS, put shared files in the App Group container.
+You can also provide a local URI directly.
+
+- On iOS, files shared with the extension must be in the App Group container.
 - Android also accepts readable `content://` URIs.
 - For a `file://` source, make sure the file still exists when the system
   renders the next snapshot.

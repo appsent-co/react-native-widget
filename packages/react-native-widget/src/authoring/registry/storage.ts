@@ -1,3 +1,5 @@
+import { storagePrefix } from '../../storageKeys';
+
 // Every invocation starts with a fresh snapshot. Only actions send writes
 // back to native storage.
 let state: Record<string, unknown> = {};
@@ -28,6 +30,28 @@ export function getWidgetStorage<T = unknown>(key: string, fallback?: T): T {
  * is discarded; only the action path persists.)
  */
 export function setWidgetStorage(key: string, value: unknown): void {
-  state[key] = value;
+  Object.defineProperty(state, key, {value, enumerable: true, writable: true, configurable: true});
   dirty = true;
+}
+
+/** Use the same logical name and optional instance ID as createWidgetStore in the app. */
+export function createWidgetStorage(widget: string, instanceId?: string) {
+  const prefix = storagePrefix(widget, instanceId);
+  function get<T = unknown>(key: string): T | undefined;
+  function get<T>(key: string, fallback: T): T;
+  function get<T>(key: string, fallback?: T): T | undefined {
+    return getWidgetStorage<T>(prefix + key, fallback);
+  }
+  return {
+    get,
+    set(key: string, value: unknown): void {
+      setWidgetStorage(prefix + key, value);
+    },
+    remove(key: string): void {
+      if (Object.prototype.hasOwnProperty.call(state, prefix + key)) {
+        delete state[prefix + key];
+        dirty = true;
+      }
+    },
+  };
 }

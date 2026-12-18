@@ -67,7 +67,7 @@ export function Favorite() {
 - Native code merges changed keys into the latest store. Independent keys
   survive concurrent app edits. Two writers to the same key can still conflict.
 
-All kinds use the same store. Use distinct keys, such as `favorite:paris`,
-and bind the relevant identifier to each action for
-[configurable widgets](./configuration.md). Use the [app API](./app.md)
-when the change originates in React Native.
+For independent values per widget or configured instance, use
+[`createWidgetStorage`](./shared-storage.md) and bind the relevant identifier
+to each action. To follow a tap from the app, use a scoped subscription or
+`subscribeWidgetState` from the [app API](./app.md).

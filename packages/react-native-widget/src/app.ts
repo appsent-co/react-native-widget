@@ -23,6 +23,17 @@ export {
   type WidgetState,
 } from './widgetCenter';
 
+export {
+  createWidgetStore,
+  subscribeWidgetState,
+  saveWidgetAsset,
+  getWidgetAsset,
+  removeWidgetAsset,
+  type WidgetStore,
+} from './widgetStore';
+export {widgetAssetUri} from './storageKeys';
+export {createWidgetStorageAdapter, type WidgetStorageAdapter} from './storageAdapter';
+
 // DEV widget hot reload (Voltra-style __accept hook + dev-server poll). Lives in
 // the app island; a no-op in release builds.
 export {enableWidgetHotReload, type HotReloadOptions} from './hotReload';

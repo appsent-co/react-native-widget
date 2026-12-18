@@ -17,6 +17,13 @@ export interface Spec extends TurboModule {
   mergeWidgetState(widgetId: string | null, patchJson: string): void;
   /** Read the persisted widget state as a JSON string (null if none). */
   getWidgetState(widgetId: string | null): string | null;
+  mergeWidgetStateAsync(widgetId: string | null, patchJson: string): Promise<void>;
+  /** Android NativeEventEmitter lifecycle. iOS has a dedicated RCTEventEmitter. */
+  addListener(eventName: string): void;
+  removeListeners(count: number): void;
+  saveWidgetAsset(name: string, sourceUri: string): Promise<void>;
+  getWidgetAsset(name: string): Promise<string | null>;
+  removeWidgetAsset(name: string): Promise<void>;
   /** Ask the OS to re-render the widget WITHOUT changing state. */
   reloadWidget(widgetId: string | null): void;
   /** Push a real default-props preview into the launcher's widget picker for

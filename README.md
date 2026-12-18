@@ -157,8 +157,58 @@ mergeWidgetState({ count: 5 });
 
 The next snapshot reads five. `mergeWidgetState` changes top-level keys,
 `setWidgetState` replaces the entire object, and `reloadWidget` requests a
-refresh without changing data. All widget kinds share this store. Use
-distinct keys for unrelated data. The OS decides when a refresh appears.
+refresh without changing data. All widget kinds share the underlying store.
+The OS decides when a refresh appears.
+
+## Share state and files
+
+Use matching names to keep per-widget or per-instance data separate.
+This example updates one profile in the app, watches it for changes from
+widget actions, and displays a downloaded image.
+
+```ts
+// React Native app
+import { createWidgetStore, saveWidgetAsset } from '@appsent-co/react-native-widget/app';
+
+const profile = createWidgetStore('profile', 'alice');
+
+export async function updatePhoto(localFileUri: string) {
+  const photo = await saveWidgetAsset('alice.jpg', localFileUri);
+  await profile.merge({ photo });
+}
+
+export function watchProfile() {
+  return profile.subscribe(state => console.log(state.favorite));
+}
+```
+
+```tsx
+// Widget bundle
+import { createWidgetStorage, Image } from '@appsent-co/react-native-widget';
+
+export function Photo() {
+  const profile = createWidgetStorage('profile', 'alice');
+  const uri = profile.get<string | undefined>('photo');
+  return uri ? <Image source={uri} style={{ width: 48, height: 48 }} /> : null;
+}
+```
+
+- Omit the second name to share state across a widget kind. For different
+  placements, supply a stable ID from configuration. Use `set` and `remove`
+  inside actions. `setWidgetState` still replaces **all** namespaces.
+- `profile.subscribe` returns an unsubscribe function. Call it on cleanup.
+  `subscribeWidgetState` watches the whole store. The app reads the latest
+  state again when it resumes.
+- `createWidgetStorageAdapter(profile, { read, write })` connects an existing
+  database. Use `pull()` to import a patch, `push()` to export once or
+  `subscribe(onError)` to mirror snapshots while the app runs.
+- Wait for the download to finish before copying a local file. Save the
+  returned `widget-asset://` reference in state. `getWidgetAsset` resolves a
+  local file URI and `removeWidgetAsset` deletes the managed copy.
+
+Rebuild the native app and widget after upgrading. See
+[Shared storage and assets](https://appsent-co.github.io/react-native-widget/data/shared-storage)
+for a complete adapter, configuration, file limits and cleanup.
 
 ## Render data and handle taps
 

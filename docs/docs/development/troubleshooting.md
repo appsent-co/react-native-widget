@@ -4,8 +4,8 @@ description: "Diagnose missing widgets, stale snapshots, action failures and bui
 ---
 
 Start with the [counter](../getting-started/your-first-widget.md) and a
-native build. Test one change at a time on a placed widget. An in-app preview
-does not exercise the native provider or shared storage.
+native build. Test one change at a time on a placed widget. The example gallery
+can observe shared state, but only a placed widget exercises the native provider.
 
 ## The widget is missing from the picker
 

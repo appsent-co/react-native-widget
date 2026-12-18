@@ -39,8 +39,11 @@ internal class WidgetImageDecoder(
                     val bytes = dataUriBytes(uri) ?: return null
                     decodeSampled(reqW, reqH) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
                 }
-                uri.startsWith("file://") -> {
-                    val file = validatedSandboxFile(Uri.parse(uri).path ?: return null) ?: return null
+                uri.startsWith("file://") || uri.startsWith(WidgetAssets.PREFIX) -> {
+                    val path = if (uri.startsWith(WidgetAssets.PREFIX)) {
+                        WidgetAssets.resolve(context, uri.removePrefix(WidgetAssets.PREFIX))?.path
+                    } else Uri.parse(uri).path
+                    val file = validatedSandboxFile(path ?: return null) ?: return null
                     decodeSampled(reqW, reqH) { BitmapFactory.decodeFile(file.path, it) }
                 }
                 uri.startsWith("content://") -> {
@@ -107,18 +110,7 @@ internal class WidgetImageDecoder(
         if (!canonical.isFile || canonical.length() <= 0L || canonical.length() > MAX_IMAGE_FILE_BYTES) {
             return null
         }
-        val app = context.applicationContext
-        val allowedRoots = listOfNotNull(
-            app.filesDir,
-            app.cacheDir,
-            app.noBackupFilesDir,
-            app.codeCacheDir,
-            app.getExternalFilesDir(null),
-            app.externalCacheDir,
-        ).mapNotNull { dir ->
-            runCatching { dir.canonicalPath }.getOrNull()
-        }
-        return canonical.takeIf { file -> allowedRoots.any { file.toPath().startsWith(it) } }
+        return canonical.takeIf { WidgetAssets.inSandbox(context.applicationContext, it) }
     }
 
     private fun calculateInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
