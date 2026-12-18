@@ -31,6 +31,7 @@ import type { CommonProps } from '../../reconciler/types';
 export interface ImageSource {
   /** Supported URIs:
    *  - `data:<mime>;base64,<payload>` (bundled assets via esbuild or inline data)
+   *  - `widget-asset://<name>` (managed copies from saveWidgetAsset)
    *  - `file://<path>` (local files inside the app sandbox / iOS App Group container)
    *  - `content://<authority>/...` (Android ContentResolver URIs)
    *  Both platforms automatically downsample images to the Yoga-computed frame

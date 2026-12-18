@@ -59,6 +59,46 @@ public final class ReactWidgetCenterModule: NSObject {
     ReactWidgetCenterEngine.getWidgetState(kind: kind(widgetId)) as NSString
   }
 
+  // React schedules these promise methods on its native module queue. Swift
+  // keeps the block ABI here without importing React into the renderer.
+  public typealias Resolve = (Any?) -> Void
+  public typealias Reject = (String, String, NSError) -> Void
+
+  private func perform(_ resolve: Resolve, _ reject: Reject, _ operation: () throws -> String?) {
+    do { resolve(try operation()) }
+    catch { reject("E_WIDGET_STORAGE", error.localizedDescription, error as NSError) }
+  }
+
+  @objc(mergeWidgetStateAsync:patchJson:resolve:reject:)
+  public func mergeWidgetStateAsync(_ widgetId: NSString?, patchJson: NSString,
+                                    resolve: Resolve, reject: Reject) {
+    perform(resolve, reject) {
+      try ReactWidgetCenterEngine.mergeWidgetStateChecked(patchJson as String, kind: kind(widgetId))
+      return nil
+    }
+  }
+
+  @objc(saveWidgetAsset:sourceUri:resolve:reject:)
+  public func saveWidgetAsset(_ name: String, sourceUri: String, resolve: Resolve, reject: Reject) {
+    perform(resolve, reject) {
+      try WidgetAssets.save(name, from: sourceUri)
+      return nil
+    }
+  }
+
+  @objc(getWidgetAsset:resolve:reject:)
+  public func getWidgetAsset(_ name: String, resolve: Resolve, reject: Reject) {
+    perform(resolve, reject) { try WidgetAssets.resolve(name)?.absoluteString }
+  }
+
+  @objc(removeWidgetAsset:resolve:reject:)
+  public func removeWidgetAsset(_ name: String, resolve: Resolve, reject: Reject) {
+    perform(resolve, reject) {
+      try WidgetAssets.remove(name)
+      return nil
+    }
+  }
+
   /// Re-render without mutating state.
   @objc(reloadWidget:)
   public func reloadWidget(_ widgetId: NSString?) {

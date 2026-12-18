@@ -43,6 +43,8 @@ unzip -p app/build/outputs/apk/release/app-release.apk assets/widget.hbc | cmp -
 | Stop Metro and add each widget | A first snapshot or intentional loading view appears. |
 | Close the app and tap twice | Both changes persist and the next snapshot reflects them. |
 | Write from the app | The widget sees the patch and unrelated keys survive. |
+| Tap with the app suspended, then resume | A subscription reports the latest scoped snapshot. |
+| Replace a managed image and request a reload | The new image renders without embedding bytes in state. |
 | Add two configurations and go offline | Each placement shows its own content or neutral fallback. |
 | Resize and change appearance or text size | The main value stays readable and the button remains tappable. |
 | Restore connectivity | A successful refresh replaces the cached data. |

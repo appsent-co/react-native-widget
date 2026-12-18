@@ -5,6 +5,11 @@ includes a counter, a bundled PNG and weather data loaded over HTTP. The
 in-app gallery renders a preview. Use the system widget picker to exercise
 the native host and persisted actions.
 
+In a native build, add **RN Widget** and tap **+1** on the home screen.
+Reopen the gallery to see the same count. **Reset count** writes a patch back
+to the shared store. The app uses `subscribeWidgetState` to follow changes
+and falls back to local preview state when the module is unavailable.
+
 From the repository root, run
 
 ```sh

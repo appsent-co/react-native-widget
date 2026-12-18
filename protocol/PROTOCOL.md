@@ -136,6 +136,18 @@ a promise. Both loaders and actions must return JSON-serializable values.
   `await`. Native persists those changes. Writes during load or render are
   discarded.
 
+### Namespaces and managed assets
+
+The storage ABI stays a single JSON object. Scoped APIs construct top-level
+keys by concatenating `@rnw/1/`, `JSON.stringify([widget, instanceId ?? null])`,
+`/` and the user key. The namespace depends on the supplied identifiers, never
+on the reload target. Native code treats the encoded key as opaque. Action
+commits apply only the top-level differences from their starting snapshot.
+
+Managed images use `widget-asset://<name>` as the existing Image source URI.
+The renderer resolves the name in the native `rnw-assets` directory. File
+bytes and absolute container paths stay outside the Hermes payload.
+
 ### Network requests
 
 Loaders and async actions can `await fetch(url, init)`. Keep component rendering

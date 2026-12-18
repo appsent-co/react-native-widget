@@ -50,6 +50,41 @@ try {
   assert.equal(ok, true);
   assert.equal(text(render(JSON.stringify(state))[0]), 'Count: 1');
   console.log('PASS  README and docs counter builds, renders and handles a tap in a fresh runtime');
+
+  const storage = read('docs/docs/data/shared-storage.md');
+  mkdirSync(join(cwd, 'app'));
+  for (const file of ['widget/Favorite.tsx', 'widget/Avatar.tsx', 'app/forecast.ts',
+    'app/persistence.ts', 'app/avatar.ts']) {
+    writeFileSync(join(cwd, file), snippet(storage, file));
+  }
+  writeFileSync(join(cwd, 'widget/index.tsx'), `
+    import {registerWidget} from '@appsent-co/react-native-widget/headless';
+    import {Favorite} from './Favorite';
+    import {Avatar} from './Avatar';
+    registerWidget(Favorite, 'weather');
+    registerWidget(Avatar, 'profile');
+  `);
+  writeFileSync(join(cwd, 'tsconfig.json'), JSON.stringify({
+    extends: '../tsconfig.json', include: ['widget', 'app'],
+  }));
+  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit'], {
+    cwd, stdio: 'inherit',
+  });
+  execFileSync(process.execPath, ['build-widget.mjs'], { cwd });
+  const scoped = readFileSync(join(cwd, 'widget/dist/widget.bundle.js'), 'utf8');
+  const favorite = (city, snapshot) => {
+    const result = runWidgetBundle(scoped).runtime.render('{}',
+      JSON.stringify({widget: 'weather', config: {city}}), JSON.stringify(snapshot));
+    assert.equal(result.error, null);
+    return JSON.parse(result.treeJson)[0];
+  };
+  const toggle = favorite('Paris', {}).props.action;
+  const saved = JSON.parse(await runWidgetBundle(scoped).runtime.invokeAction(
+    toggle.name, JSON.stringify(toggle.params), '{}'
+  ));
+  assert.equal(text(favorite('Paris', saved.state).children[0]), 'Unfavorite');
+  assert.equal(text(favorite('Lyon', saved.state).children[0]), 'Favorite');
+  console.log('PASS  shared storage guide typechecks and persists only the selected city');
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

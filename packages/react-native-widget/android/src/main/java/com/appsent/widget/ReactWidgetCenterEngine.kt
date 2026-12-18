@@ -34,11 +34,8 @@ import java.io.File
  * [BaseWidgetProvider] (mirrors iOS `reloadAllTimelines()`). A non-null id
  * scopes the reload to that one provider (mirrors iOS `reloadTimelines(ofKind:)`).
  *
- * Multi-writer note: the app's mergeWidgetState and a widget tap both mutate the
- * one storage blob, so semantics are last-writer-wins. The read-modify-write in
- * [mergeWidgetState] is not transactional across writers, but in practice both
- * run in the app process and DataStore serializes its own edits; the blob is
- * small and writes are rare.
+ * Each merge and action diff runs in one DataStore transaction. Independent
+ * keys survive concurrent edits. The last commit wins for the same key.
  */
 object ReactWidgetCenterEngine {
 

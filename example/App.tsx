@@ -4,8 +4,8 @@
 //
 // The previews run the SAME headless React render the native widget host runs
 // (`renderWidgetOnce`, via <WidgetPreview>), then map the resulting node tree to
-// real RN views. It's pure JS — no native module — so it works in any build,
-// including Expo Go.
+// real RN views. Native builds sync the preview count with the home screen.
+// Without the native module, the preview uses local state.
 //
 // Interaction mirrors the device: a widget has no live `onPress`. Tapping the
 // Sample widget's "+1" hands its serializable action descriptor back to this
@@ -26,7 +26,12 @@ import {
   setWidgetStorage,
   type ActionDescriptor,
 } from '@appsent-co/react-native-widget';
-import { publishWidgetPreviews } from '@appsent-co/react-native-widget/app';
+import {
+  isWidgetCenterAvailable,
+  mergeWidgetState,
+  publishWidgetPreviews,
+  subscribeWidgetState,
+} from '@appsent-co/react-native-widget/app';
 
 import { WidgetPreview, type WidgetInteraction } from './WidgetPreview';
 import { SampleWidget } from './widget/SampleWidget';
@@ -46,6 +51,19 @@ export default function App() {
   const [count, setCount] = useState(0);
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+
+  // Subscribe once and catch taps made while the app was suspended.
+  useEffect(() => {
+    if (!isWidgetCenterAvailable()) return;
+    return subscribeWidgetState(state => {
+      setCount(typeof state.count === 'number' ? state.count : 0);
+    });
+  }, []);
+
+  const updateCount = useCallback((next: number) => {
+    setCount(next);
+    if (isWidgetCenterAvailable()) mergeWidgetState({ count: next });
+  }, []);
 
   // Seed the in-memory WidgetStorage so the Sample widget's render reads the
   // current count. Deterministic from state; runs before the child previews.
@@ -93,10 +111,10 @@ export default function App() {
       ).then((raw) => {
         const env = JSON.parse(raw) as { ok: boolean; state?: { count?: number } };
         const next = env.state?.count;
-        if (typeof next === 'number') setCount(next);
+        if (typeof next === 'number') updateCount(next);
       });
     },
-    [count],
+    [count, updateCount],
   );
 
   const interaction: WidgetInteraction = { onAction };
@@ -128,7 +146,7 @@ export default function App() {
             <Text style={styles.code}>increment</Text> action through{' '}
             <Text style={styles.code}>invokeAction</Text> and re-renders.
           </Text>
-          <Pressable style={styles.button} onPress={() => setCount(0)}>
+          <Pressable style={styles.button} onPress={() => updateCount(0)}>
             <Text style={styles.buttonText}>Reset count</Text>
           </Pressable>
         </View>

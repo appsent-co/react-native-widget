@@ -42,6 +42,12 @@ public enum ReactWidgetCenterEngine {
     reloadWidget(kind: kind)
   }
 
+  /// Promise-based app writes only resolve once the shared file is committed.
+  public static func mergeWidgetStateChecked(_ patchJSON: String, kind: String?) throws {
+    _ = try queue.sync { try RNWidgetStorage.mergeChecked(patchJSON) }
+    reloadWidget(kind: kind)
+  }
+
   /// Read the persisted widget state as a JSON object string. Returns the stored
   /// blob (or "{}" when unset) — the same value the renderer loads. Never throws.
   public static func getWidgetState(kind _: String? = nil) -> String {

@@ -513,6 +513,14 @@ for (const name of ['cycle', 'emptyLoader']) {
         '-module-cache-path', resolve(scratch, 'cache'), '-o', executable]);
       execFileSync(executable);
       check('iOS snapshots preserve dark-only fallback, configuration isolation and placeholders', true);
+      const assetTests = resolve(scratch, 'asset-tests');
+      execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc',
+        resolve(pkgRoot, 'ios/Sources/RNWidget/RNWidgetStorage.swift'),
+        resolve(pkgRoot, 'ios/Sources/RNWidget/WidgetAssets.swift'),
+        resolve(pkgRoot, 'ios/Tests/WidgetAssetsTests.swift'),
+        '-module-cache-path', resolve(scratch, 'cache'), '-o', assetTests]);
+      execFileSync(assetTests);
+      check('iOS widget assets validate names, restrict file access and replace atomically', true);
     } finally {
       rmSync(scratch, {recursive: true, force: true});
     }

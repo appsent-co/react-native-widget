@@ -24,7 +24,8 @@ export { defineAction } from './authoring/registry/actions';
 export type { ActionDescriptor, ActionHandler } from './authoring/registry/actions';
 export { defineLoader } from './authoring/registry/loader';
 export type { LoaderContext, LoaderFn } from './authoring/registry/loader';
-export { getWidgetStorage, setWidgetStorage } from './authoring/registry/storage';
+export { widgetAssetUri } from './storageKeys';
+export { createWidgetStorage, getWidgetStorage, setWidgetStorage } from './authoring/registry/storage';
 export {
   useColorScheme,
   useWidgetConfig,

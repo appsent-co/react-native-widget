@@ -21,7 +21,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Data and updates',
-      items: ['data/actions', 'data/app', 'data/loaders', 'data/refresh', 'data/configuration'],
+      items: ['data/actions', 'data/app', 'data/shared-storage', 'data/loaders', 'data/refresh', 'data/configuration'],
     },
     'expo-plugin',
     {
