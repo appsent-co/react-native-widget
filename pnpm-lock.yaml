@@ -90,6 +90,9 @@ importers:
       '@bacons/apple-targets':
         specifier: ^4.0.7
         version: 4.0.7(expo@55.0.26)
+      base64-js:
+        specifier: ^1.5.1
+        version: 1.5.1
       esbuild:
         specifier: ^0.24.2
         version: 0.24.2

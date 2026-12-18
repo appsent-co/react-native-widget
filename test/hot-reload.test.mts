@@ -1,17 +1,6 @@
-// Hot-reload tests. Run via tsx (it imports the .ts core directly):
-//   tsx test/hot-reload.test.mts   (chained from `pnpm test`)
-//
-// Covers the parts of widget hot reload that run OUTSIDE a device:
-//   (1) the Metro dev-server middleware (createWidgetDevMiddleware): mounted on a
-//       throwaway http server it serves the freshest bundle on /__rnw/bundle.js,
-//       rebuilds on a source edit + bumps /__rnw/version, serves Hermes bytecode
-//       on /__rnw/bundle.hbc, and falls through to `next()` for foreign paths.
-//   (2) the pure, RN-free helpers (hotReloadCore): the Metro `__accept` hook
-//       chaining, the version poller's change detection, and the base64 encoder
-//       the bytecode path uses to ship bytes over the RN bridge.
-// The on-device fetch→stage→reload wiring (hotReload.ts) imports react-native
-// and is exercised by the native review/manual run, not here.
-
+// Verify the Metro middleware, polling, and bytecode staging with a mock native module.
+import {build} from 'esbuild';
+import {runInNewContext} from 'node:vm';
 import {createServer} from 'node:http';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import type {AddressInfo} from 'node:net';
@@ -21,7 +10,6 @@ import {dirname, join, resolve} from 'node:path';
 import {bundleOptions, devBundleOptions, HBC_MAGIC, resolveHermesc} from '../scripts/build-widget-bundle.mjs';
 import {createWidgetDevMiddleware} from '../packages/react-native-widget/metroDevServer.mjs';
 import {
-  bytesToBase64,
   createVersionPoller,
   installAcceptHook,
   type AcceptGlobal,
@@ -235,33 +223,64 @@ const entrySource = (marker: string) =>
   check('poller dispose clears the interval', cleared);
 }
 
-// ── (2c) bytesToBase64 ─────────────────────────────────────────────────────
-// The dev-bytecode path ships Hermes bytecode over the RN bridge as base64; this
-// pure encoder must match Node's Buffer base64 byte-for-byte (incl. padding) so
-// the native side decodes the exact bytecode bytes.
+// Exercise the app entry with RN stubs to verify the custom path and the
+// actual payload handed to the native bridge, including Base64 padding.
 {
-  const cases: number[][] = [
-    [],
-    [0x00],
-    [0xff],
-    [0x00, 0x01],
-    [0x4d, 0x61, 0x6e], // "Man" — the canonical no-padding triple
-    [0x4d, 0x61], // "Ma"  — one '=' pad
-    [0x4d], // "M"   — two '=' pad
-    [0xc6, 0x1f, 0xbc, 0x03], // the Hermes bytecode magic bytes
-    [0xfb, 0xef, 0xbe, 0x00, 0x10, 0x83, 0xff, 0x7f],
-  ];
-  let allOk = true;
-  for (const c of cases) {
-    const bytes = Uint8Array.from(c);
-    const got = bytesToBase64(bytes);
-    const expected = Buffer.from(bytes).toString('base64');
-    if (got !== expected) {
-      allOk = false;
-      check(`bytesToBase64 matches Buffer for [${c.join(',')}]`, false, `got ${got} want ${expected}`);
-    }
+  const result = await build({
+    entryPoints: [resolve(root, 'packages/react-native-widget/src/hotReload.ts')],
+    format: 'iife',
+    globalName: 'hotReload',
+    define: { __DEV__: 'true' },
+    bundle: true,
+    write: false,
+    plugins: [{
+      name: 'native-stubs',
+      setup(api) {
+        api.onResolve({filter: /^(react-native|\.\/widgetCenter)$/}, ({path}) => ({
+          path, namespace: 'stubs',
+        }));
+        api.onLoad({filter: /.*/, namespace: 'stubs'}, ({path}) => ({
+          contents: path === 'react-native'
+            ? 'export const NativeModules = {}, Platform = { OS: "ios" }'
+            : 'export const isWidgetCenterAvailable = () => true, reloadWidget = () => {}, stageDevBundle = () => {}, stageDevBundleBytecode = globalThis.stage',
+        }));
+      },
+    }],
+  });
+  const bytes = Uint8Array.from({length: 16385}, (_, i) => i % 256);
+  const urls: string[] = [];
+  let staged: string | undefined;
+  let poll: () => Promise<void> = async () => {};
+  const sandbox = {
+    console,
+    stage: (encoded: string) => { staged = encoded; },
+    setInterval: (cb: typeof poll) => { poll = cb; return 1; },
+    clearInterval: () => {},
+    fetch: async (url: string) => {
+      urls.push(url.split('?')[0]);
+      return {ok: true, json: async () => ({version: urls.length}), arrayBuffer: async () => bytes.buffer};
+    },
+  };
+  runInNewContext(result.outputFiles[0].text, sandbox);
+  const {enableWidgetHotReload} = (sandbox as typeof sandbox & {
+    hotReload: typeof import('../packages/react-native-widget/src/hotReload.ts')
+  }).hotReload;
+  const dispose = enableWidgetHotReload({
+    devServerUrl: 'http://localhost:8081/',
+    bytecode: true,
+  });
+  try {
+    await poll();
+    await poll();
+    await waitFor(() => staged !== undefined, 500);
+    check('client uses default path for polling and bytecode',
+      urls.join(',') === ['version', 'version', 'bundle.hbc'].map(
+        name => 'http://localhost:8081/__rnw/' + name
+      ).join(','));
+    check('native bridge receives exact Base64 payload', staged === Buffer.from(bytes).toString('base64'));
+  } finally {
+    dispose();
   }
-  check('bytesToBase64 matches Node Buffer base64 across cases', allOk);
 }
 
 if (failures > 0) {

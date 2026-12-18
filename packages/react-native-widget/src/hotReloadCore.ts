@@ -88,29 +88,3 @@ export function createVersionPoller(opts: {
   const handle = timers.setInterval(tick, intervalMs);
   return () => timers.clearInterval(handle);
 }
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-/**
- * Standard base64-encode a byte array. Dependency-free (no `btoa`/`Buffer`, which
- * aren't guaranteed on Hermes) and pure, so it's unit-testable under plain Node.
- *
- * The dev-bytecode hot-reload path fetches the widget bundle as Hermes BYTECODE
- * (binary) and must hand it to the native staging module, but the RN bridge can't
- * carry raw binary — so `hotReload` encodes the bytes with this and the native
- * side decodes them back to raw bytes before writing the staged file.
- */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  const len = bytes.length;
-  for (let i = 0; i < len; i += 3) {
-    const b0 = bytes[i];
-    const b1 = i + 1 < len ? bytes[i + 1] : 0;
-    const b2 = i + 2 < len ? bytes[i + 2] : 0;
-    out += BASE64_ALPHABET[b0 >> 2];
-    out += BASE64_ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)];
-    out += i + 1 < len ? BASE64_ALPHABET[((b1 & 0x0f) << 2) | (b2 >> 6)] : '=';
-    out += i + 2 < len ? BASE64_ALPHABET[b2 & 0x3f] : '=';
-  }
-  return out;
-}

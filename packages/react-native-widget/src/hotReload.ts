@@ -1,37 +1,6 @@
-// ╔══════════════════════════════════════════════════════════════════════════╗
-// ║  APP ISLAND ONLY — DEV hot reload. Never imported by headless.ts / index.ts.║
-// ║  Marked external by scripts/build-widget-bundle.mjs (ISLAND_EXTERNALS) so it ║
-// ║  can never enter the ~30MB widget bundle.                                    ║
-// ╚══════════════════════════════════════════════════════════════════════════╝
-//
-// Voltra-style widget hot reload, adapted to this framework's architecture.
-//
-// Voltra hooks Metro's `global.__accept` and calls reloadWidgets(); its widget
-// Provider re-fetches the freshest bundle from Metro on each reload. Here the
-// widget bundle is built SEPARATELY from Metro (a lean, RN-free esbuild IIFE —
-// see scripts/build-widget-bundle.mjs), and the widget render path reads an
-// embedded bundle, not a Metro URL. So a bare `reloadWidget()` would just
-// re-render the STALE embedded bundle. Two changes bridge that gap:
-//
-//   1. A widget dev server, now mounted ON METRO's own dev server
-//      (scripts/metroWidgetDevServer.mjs, wired from metro.config.js): one
-//      `expo start` watches widget sources, rebuilds the bundle, and serves it at
-//      `/__rnw/bundle.js` (+ `/__rnw/bundle.hbc`) with a `/__rnw/version` poll
-//      target — on Metro's OWN port. There is no separate process or port.
-//   2. On each trigger we fetch that fresh bundle (the host app has the network;
-//      the extension must not), STAGE it into the widget's shared storage via
-//      `stageDevBundle()` / `stageDevBundleBytecode()`, then `reloadWidget()`.
-//      The native render path prefers the staged bundle in DEBUG builds only.
-//
-// Triggers: (A) Metro `__accept` — covers host-app edits, the literal Voltra
-// hook; and (B) a poll of the dev server's /__rnw/version — covers widget .tsx
-// edits, which never reach Metro. Both funnel to the same fetch→stage→reload
-// routine.
-//
-// Entirely DEV-gated: a release build returns a no-op (and tree-shakes the body
-// behind `if (!__DEV__)`), and the native staging read is DEBUG-only, so even a
-// stray call cannot inject code into a production widget.
-
+// The widget bundle is built separately. Listen to both Fast Refresh
+// and the widget watcher, staging each new bundle before reloading.
+import {fromByteArray} from 'base64-js';
 import {NativeModules, Platform} from 'react-native';
 import {
   isWidgetCenterAvailable,
@@ -40,7 +9,6 @@ import {
   stageDevBundleBytecode,
 } from './widgetCenter';
 import {
-  bytesToBase64,
   createVersionPoller,
   installAcceptHook,
   type AcceptGlobal,
@@ -115,7 +83,7 @@ async function pullAndReload(
       if (!res.ok) return;
       const bytes = new Uint8Array(await res.arrayBuffer());
       if (bytes.length === 0) return;
-      stageDevBundleBytecode(bytesToBase64(bytes), widgetId);
+      stageDevBundleBytecode(fromByteArray(bytes), widgetId);
     } else {
       const res = await fetch(`${devServerUrl}${DEV_BASE_PATH}/bundle.js?ts=${ts}`);
       if (!res.ok) return;
