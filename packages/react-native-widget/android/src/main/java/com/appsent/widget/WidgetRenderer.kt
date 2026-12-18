@@ -368,9 +368,9 @@ class WidgetRenderer(
         val parsed = Uri.parse(uriStr)
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(parsed)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: return null
+            val input = context.contentResolver.openInputStream(parsed) ?: return null
+            // A bounds-only decode returns null even when it sets valid dimensions.
+            input.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)

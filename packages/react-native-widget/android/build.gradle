@@ -22,6 +22,7 @@ android {
         // API 31+ floor: required for RemoteViews.setViewLayoutWidth/Height/Margin
         // (runtime sizing for the Yoga-driven layout) and setOnCheckedChangeResponse.
         minSdk 31
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
 
         // Keep rules for JNI entry points, WorkManager workers, kotlinx.serialization
         // models, and reflectively instantiated BaseWidgetProvider subclasses when
@@ -93,6 +94,7 @@ dependencies {
     implementation rnwHermesDep
 
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
 }
 
 publishing {
