@@ -1,12 +1,5 @@
-// Globals the React scheduler and React's error path expect, which standard
-// React Native installs from `InitializeCore.js`. The headless widget runtime
-// doesn't run InitializeCore, so we install a minimal subset here.
-//
-// A widget renders headlessly and one-shot (no live runtime at display time),
-// so there is no `fetch`/`XHR`/`self`/WebSocket bridge to set up.
-
-// Rich `console` shim overriding the host's one-arg bootstrap with multi-arg
-// formatting. Imported first so the rest of the bundle gets full behavior.
+// Headless Hermes skips React Native's InitializeCore. Install the console
+// first so the scheduler, fetch and error handlers can report failures.
 import './setupConsole';
 
 import { installFetch } from './fetch';
@@ -77,46 +70,23 @@ if (typeof g.setImmediate !== 'function') {
   };
 }
 
-// Route every uncaught error to `console.error`, which the host forwards via
-// `__RNW_log`. Otherwise an error thrown off the sync render path (e.g. inside
-// a microtask) tears down the runtime at the native exception boundary with no
-// usable message.
-
-function formatError(error: unknown): { message: string; stack?: string } {
-  if (error instanceof Error) {
-    return { message: error.message || String(error), stack: error.stack };
-  }
-  if (typeof error === 'object' && error != null) {
-    const e = error as { message?: unknown; stack?: unknown };
-    return {
-      message:
-        typeof e.message === 'string' ? e.message : JSON.stringify(error),
-      stack: typeof e.stack === 'string' ? e.stack : undefined,
-    };
-  }
-  return { message: String(error) };
-}
-
+// The console bridge handles stacks and circular references.
 function logError(prefix: string, error: unknown): void {
-  const { message, stack } = formatError(error);
-  g.console?.error?.(`${prefix} ${message}${stack ? '\n' + stack : ''}`);
+  g.console?.error?.(prefix, error);
 }
 
-// `reportError` — Web platform standard React 19 calls when it can't propagate
-// an error further. Hermes doesn't ship it, so polyfill.
 if (typeof g.reportError !== 'function') {
   g.reportError = (error: unknown) => logError('[reportError]', error);
 }
 
-// `ErrorUtils` — RN's legacy global. Route its handler to `console.error` too.
+function logReactNativeError(error: unknown, isFatal: boolean): void {
+  logError(isFatal ? '[ErrorUtils fatal]' : '[ErrorUtils]', error);
+}
+
 if (g.ErrorUtils != null) {
-  g.ErrorUtils.setGlobalHandler((error, isFatal) => {
-    logError(isFatal ? '[ErrorUtils fatal]' : '[ErrorUtils]', error);
-  });
+  g.ErrorUtils.setGlobalHandler(logReactNativeError);
 } else {
-  let handler: (error: unknown, isFatal: boolean) => void = (error, isFatal) => {
-    logError(isFatal ? '[ErrorUtils fatal]' : '[ErrorUtils]', error);
-  };
+  let handler = logReactNativeError;
   g.ErrorUtils = {
     setGlobalHandler: (fn) => {
       handler = fn;
@@ -135,9 +105,6 @@ g.HermesInternal?.enablePromiseRejectionTracker?.({
   },
 });
 
-// `fetch` is installed only when the native host provided `__RNW_FETCH` (the
-// data-loader path). The render/action one-shots never set `__RNW_FETCH`, so
-// they stay fetch-free and synchronous.
 installFetch(globalThis as unknown as Parameters<typeof installFetch>[0]);
 
 export {};

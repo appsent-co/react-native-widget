@@ -178,8 +178,9 @@ function mockNativeTextMeasurer(tm, width, widthMode, height, heightMode) {
 }
 
 const fetchCalls = [];
+const logs = [];
 const sandbox = {
-  __RNW_log: () => {},
+  __RNW_log: (level, message) => logs.push({ level, message }),
   console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
   queueMicrotask: (fn) => queueMicrotask(fn),
   setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
@@ -206,6 +207,18 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
+
+// The same object can appear twice in a log without forming a cycle.
+{
+  const shared = { count: 3 };
+  const cycle = { shared };
+  cycle.self = cycle;
+  sandbox.console.log(shared, { a: shared, b: shared }, cycle);
+  check('console preserves objects and marks only cycles',
+    logs.at(-1)?.message === '{"count":3} {"a":{"count":3},"b":{"count":3}} {"shared":{"count":3},"self":"[Circular]"}');
+  sandbox.reportError(cycle);
+  check('reportError can log a cyclic error object', logs.at(-1)?.message.includes('[Circular]'));
+}
 
 // ── 1. Native Text Measurement + Styling + Dark Mode + fontScale ────────────
 {

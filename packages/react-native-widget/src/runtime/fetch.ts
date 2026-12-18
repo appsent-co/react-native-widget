@@ -1,13 +1,5 @@
-// Minimal `fetch` over the host-provided `__RNW_FETCH` primitive. A widget data
-// loader (src/loader.ts) calls `fetch` during the headless load pre-pass; the
-// native host backs `__RNW_FETCH` with URLSession (iOS) / OkHttp (Android) plus
-// an async drain that waits for the round-trip. This is a deliberately tiny
-// subset of WHATWG fetch — a loader needs `res.ok`, `res.status`, `res.json()`,
-// `res.text()`; nothing more (no streaming, no AbortController, no FormData).
-//
-// Installed (by src/runtime/polyfills.ts) only when `__RNW_FETCH` exists — i.e.
-// on the load path. The render and action one-shots never install it, so they
-// stay fetch-free and synchronous.
+// Loaders and async actions can fetch through the native HTTP bridge.
+// Install this subset of fetch only when the host provides __RNW_FETCH.
 
 /** The JSON envelope `__RNW_FETCH` resolves to (the native side serializes the
  *  response into this). `body` is the response text; a non-2xx with `ok:false`
@@ -28,10 +20,6 @@ interface RNWFetchInit {
   body?: string;
 }
 
-/** WHATWG-Response-shaped just enough for loaders. A plain object, NOT a class:
- *  the vendored Hermes (0.12) parser rejects `var X = class {}` expressions, and
- *  the whole codebase deliberately uses factory functions over classes to stay
- *  Hermes-friendly (see the components / console shim). */
 interface RNWResponse {
   readonly ok: boolean;
   readonly status: number;
