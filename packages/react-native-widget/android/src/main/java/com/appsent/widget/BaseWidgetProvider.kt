@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.SizeF
@@ -13,7 +12,6 @@ import android.widget.RemoteViews
 import com.appsent.widget.model.WidgetTree
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 /**
  * Base AppWidgetProvider driving the widget pipeline:
@@ -59,26 +57,11 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
      *  merging any saved instance config over [defaultConfig]. Returns null when
      *  unconfigured. */
     protected open fun widgetConfig(context: Context, appWidgetId: Int): String? {
-        val base = defaultConfig(context)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val config = defaultConfig(context)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
         val saved = WidgetStorage(context).loadWidgetConfig(appWidgetId)
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (base == null && saved == null) return null
-        val merged = JSONObject()
-        base?.let { src ->
-            val keys = src.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                merged.put(k, src.get(k))
-            }
-        }
-        saved?.let { src ->
-            val keys = src.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                merged.put(k, src.get(k))
-            }
-        }
-        return if (merged.length() > 0) merged.toString() else null
+        saved?.keys()?.forEach { key -> config.put(key, saved.get(key)) }
+        return config.takeIf { it.length() > 0 }?.toString()
     }
 
     /** Override to observe render errors for this provider (telemetry/Sentry). */
@@ -281,12 +264,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         widthDp: Int,
         heightDp: Int,
     ): RemoteViews {
-        val variant = RequestedSize(
-            sizeF = SizeF(widthDp.toFloat(), heightDp.toFloat()),
-            widthDp = widthDp,
-            heightDp = heightDp,
-            family = familyForSizeDp(widthDp, heightDp),
-        )
+        val variant = RequestedSize(SizeF(widthDp.toFloat(), heightDp.toFloat()))
         val result = executeRender(
             appContext = appContext,
             host = host,
@@ -301,13 +279,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     internal fun hostFor(context: Context): WidgetHost = createHost(context)
 
     // --- internals -----------------------------------------------------------
-
-    private data class RequestedSize(
-        val sizeF: SizeF,
-        val widthDp: Int,
-        val heightDp: Int,
-        val family: String,
-    )
 
     private fun renderToWidgetAndReadPolicy(
         appContext: Context,
@@ -341,27 +312,21 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             val parsedTrees = treesByVariant.map { tree ->
                 runCatching { WidgetTree.parse(tree) }.getOrElse { emptyList() }
             }
-            val anyNonEmpty = parsedTrees.any { it.isNotEmpty() }
-            if (anyNonEmpty) {
-                val remoteViews = buildResponsiveRemoteViews(appContext, variants, parsedTrees, action)
-                if (remoteViews != null) {
-                    synchronized(updateLockFor(id)) {
-                        if (saveLKG) {
-                            variants.forEachIndexed { idx, v ->
-                                val json = treesByVariant.getOrNull(idx) ?: return@forEachIndexed
-                                if (parsedTrees.getOrNull(idx)?.isNotEmpty() == true) {
-                                    storage.saveLKG(lkgKeyFor(id, v.widthDp, v.heightDp), json)
-                                }
-                            }
-                            storage.saveLKG(lkgKeyFor(id), treesByVariant.first())
-                            manager.updateAppWidget(id, remoteViews)
-                        } else if (storage.loadLKG(lkgKey) == null && storage.loadLKG(lkgKeyFor(id)) == null) {
-                            // For non-LKG placeholder renders (e.g. data-driven first
-                            // placement), never overwrite a fresher LKG already written
-                            // by RefreshWorker.
-                            manager.updateAppWidget(id, remoteViews)
+            val views = buildResponsiveRemoteViews(appContext, variants, parsedTrees, action)
+                ?: return RefreshScheduler.decode(result.policyJson)
+            synchronized(updateLockFor(id)) {
+                if (saveLKG) {
+                    parsedTrees.forEachIndexed { index, nodes ->
+                        if (nodes.isNotEmpty()) {
+                            val size = variants[index]
+                            storage.saveLKG(lkgKeyFor(id, size.widthDp, size.heightDp), treesByVariant[index])
                         }
                     }
+                    storage.saveLKG(lkgKeyFor(id), treesByVariant.first())
+                }
+                // A placeholder must never replace a fresher snapshot from RefreshWorker.
+                if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(lkgKeyFor(id)) == null)) {
+                    manager.updateAppWidget(id, views)
                 }
             }
             return RefreshScheduler.decode(result.policyJson)
@@ -397,38 +362,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     }
 
     /**
-     * Build either a single [RemoteViews] (1 size) or an API 31+ responsive
-     * `RemoteViews(Map<SizeF, RemoteViews>)` (multiple `OPTION_APPWIDGET_SIZES`
-     * variants), dividing the Binder bitmap budget evenly across variants so
-     * the combined IPC parcel never trips Android's 1 MB Binder limit.
-     */
-    private fun buildResponsiveRemoteViews(
-        appContext: Context,
-        variants: List<RequestedSize>,
-        parsedTrees: List<List<com.appsent.widget.model.WidgetNode>>,
-        action: ActionContext,
-    ): RemoteViews? {
-        if (variants.size <= 1 || parsedTrees.size <= 1) {
-            val nodes = parsedTrees.firstOrNull().orEmpty()
-            return if (nodes.isNotEmpty()) WidgetRenderer(appContext).render(nodes, action) else null
-        }
-        val perVariantBudget = (WidgetRenderer.DEFAULT_BITMAP_BUDGET_BYTES / variants.size)
-            .coerceAtLeast(WidgetRenderer.MIN_VARIANT_BITMAP_BUDGET_BYTES)
-        val sizeMap = LinkedHashMap<SizeF, RemoteViews>(variants.size)
-        variants.forEachIndexed { idx, v ->
-            val nodes = parsedTrees.getOrNull(idx).orEmpty()
-            if (nodes.isNotEmpty()) {
-                sizeMap[v.sizeF] = WidgetRenderer(appContext, perVariantBudget).render(nodes, action)
-            }
-        }
-        return when (sizeMap.size) {
-            0 -> null
-            1 -> sizeMap.values.first()
-            else -> RemoteViews(sizeMap)
-        }
-    }
-
-    /**
      * Build a cached [RemoteViews] ONLY when EVERY requested size variant has a
      * matching size-scoped LKG snapshot on disk. Returns null if any requested
      * size is missing.
@@ -440,21 +373,13 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         variants: List<RequestedSize>,
         action: ActionContext,
     ): RemoteViews? {
-        if (variants.isEmpty()) return null
-        val perVariantBudget = if (variants.size > 1) {
-            (WidgetRenderer.DEFAULT_BITMAP_BUDGET_BYTES / variants.size)
-                .coerceAtLeast(WidgetRenderer.MIN_VARIANT_BITMAP_BUDGET_BYTES)
-        } else {
-            WidgetRenderer.DEFAULT_BITMAP_BUDGET_BYTES
-        }
-        val sizeMap = LinkedHashMap<SizeF, RemoteViews>(variants.size)
-        for (v in variants) {
-            val json = storage.loadLKG(lkgKeyFor(id, v.widthDp, v.heightDp)) ?: return null
+        val trees = variants.map { size ->
+            val json = storage.loadLKG(lkgKeyFor(id, size.widthDp, size.heightDp)) ?: return null
             val nodes = runCatching { WidgetTree.parse(json) }.getOrNull().orEmpty()
             if (nodes.isEmpty()) return null
-            sizeMap[v.sizeF] = WidgetRenderer(appContext, perVariantBudget).render(nodes, action)
+            nodes
         }
-        return if (sizeMap.size == 1) sizeMap.values.first() else RemoteViews(sizeMap)
+        return buildResponsiveRemoteViews(appContext, variants, trees, action)
     }
 
     private fun buildCachedResponsiveViews(
@@ -554,63 +479,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    /**
-     * Read all requested launcher sizes from `OPTION_APPWIDGET_SIZES` (API 31+,
-     * e.g. portrait + landscape or foldable inner + outer displays). Deduplicates
-     * by rounded dp dimensions and caps at [MAX_RESPONSIVE_SIZES] to protect the
-     * 1 MB Binder parcel budget. Falls back to `(OPTION_APPWIDGET_MIN_WIDTH,
-     * OPTION_APPWIDGET_MAX_HEIGHT)` when absent.
-     */
-    private fun requestedSizes(
-        manager: AppWidgetManager,
-        id: Int,
-        optionsOverride: Bundle? = null,
-    ): List<RequestedSize> {
-        val opts = optionsOverride ?: manager.getAppWidgetOptions(id)
-        val rawSizes: List<SizeF>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            opts.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            opts.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-        }
-
-        if (!rawSizes.isNullOrEmpty()) {
-            val seen = HashSet<Long>()
-            val out = ArrayList<RequestedSize>(rawSizes.size.coerceAtMost(MAX_RESPONSIVE_SIZES))
-            for (s in rawSizes) {
-                if (!s.width.isFinite() || !s.height.isFinite() || s.width <= 0f || s.height <= 0f) {
-                    continue
-                }
-                val w = s.width.roundToInt().coerceAtLeast(1)
-                val h = s.height.roundToInt().coerceAtLeast(1)
-                val key = (w.toLong() shl 32) or (h.toLong() and 0xffffffffL)
-                if (seen.add(key)) {
-                    out.add(RequestedSize(s, w, h, familyForSizeDp(w, h)))
-                    if (out.size >= MAX_RESPONSIVE_SIZES) break
-                }
-            }
-            if (out.isNotEmpty()) return out
-        }
-
-        val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-            .let { if (it > 0) it else DEFAULT_WIDTH_DP }
-        val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-            .let { if (it > 0) it else DEFAULT_HEIGHT_DP }
-        return listOf(
-            RequestedSize(
-                sizeF = SizeF(w.toFloat(), h.toFloat()),
-                widthDp = w,
-                heightDp = h,
-                family = familyForSizeDp(w, h),
-            )
-        )
-    }
-
     internal companion object {
         private const val TAG = "rnwidget"
-        private const val DEFAULT_WIDTH_DP = 250
-        private const val DEFAULT_HEIGHT_DP = 160
-        private const val MAX_RESPONSIVE_SIZES = 4
         private val updateLocks = ConcurrentHashMap<Int, Any>()
 
         private fun updateLockFor(appWidgetId: Int): Any =
@@ -624,14 +494,6 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         fun currentFontScale(context: Context): Float {
             val scale = context.resources.configuration.fontScale
             return if (scale.isFinite() && scale > 0f) scale else 1f
-        }
-
-        /** Map Android cell dimensions (dp) to canonical cross-platform widget
-         *  family names matching iOS (`systemSmall` / `systemMedium` / `systemLarge`). */
-        fun familyForSizeDp(widthDp: Int, heightDp: Int): String = when {
-            widthDp < 180 && heightDp < 180 -> "systemSmall"
-            widthDp >= 220 && heightDp >= 220 -> "systemLarge"
-            else -> "systemMedium"
         }
 
         /** Properly JSON-serialized loader context (never raw string concatenation). */

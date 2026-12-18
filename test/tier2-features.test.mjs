@@ -628,6 +628,10 @@ function walkFiles(dir, prefix = '') {
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetImageDecoder.kt'),
     'utf8'
   );
+  const responsiveViews = readFileSync(
+    resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/ResponsiveWidgets.kt'),
+    'utf8'
+  );
   const androidRenderer = readFileSync(
     resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'),
     'utf8'
@@ -656,9 +660,9 @@ function walkFiles(dir, prefix = '') {
   );
   check(
     'Android BaseWidgetProvider supports OPTION_APPWIDGET_SIZES + RemoteViews(sizeMap) + newOptions LKG fast-path',
-    androidProvider.includes('OPTION_APPWIDGET_SIZES') &&
-      androidProvider.includes('RemoteViews(sizeMap)') &&
-      androidProvider.includes('familyForSizeDp') &&
+    responsiveViews.includes('OPTION_APPWIDGET_SIZES') &&
+      responsiveViews.includes('RemoteViews(sizeMap)') &&
+      responsiveViews.includes('familyForSizeDp') &&
       androidProvider.includes('buildExactCachedResponsiveViews') &&
       androidProvider.includes('optionsOverride = newOptions')
   );
