@@ -8,6 +8,7 @@ import { createElement } from 'react';
 import { computeLayout } from '../../layout';
 import { renderWidgetOnce } from '../../reconciler/render';
 import { resolveStyle } from '../../reconciler/resolveStyle';
+import { errorMessage } from '../../runtime/errorMessage';
 import { parseObject, parseValue } from '../../runtime/jsonSafe';
 import type { SerializedNode } from '../../reconciler/types';
 import { loadRenderContext } from './renderContext';
@@ -141,7 +142,7 @@ export function renderRegisteredWidget(
     }
     return JSON.stringify(tree);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     setLastError(msg);
     // eslint-disable-next-line no-console
     console.error(`[react-native-widget] render failed: ${msg}`);

@@ -1,13 +1,4 @@
-// Named action handlers — the widget interaction model. A widget has no live
-// runtime at display time, so interaction does NOT flow through callbacks; it
-// flows through serializable action descriptors embedded in the tree. A tap
-// boots a fresh one-shot Hermes in the app process, which evaluates the bundle
-// (re-running the `defineAction` registrations) and calls
-// `globalThis.__RNW_ACTIONS.invoke(name, paramsJson)`.
-//
-// A component is a pure function of its props; mutation flows out through these
-// named actions, not through interaction-driven useState.
-
+import { errorMessage } from '../../runtime/errorMessage';
 import { parseObject } from '../../runtime/jsonSafe';
 import { dumpStorageIfDirty, loadStorageSnapshot } from './storage';
 
@@ -62,66 +53,41 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-/**
- * Run a registered action. Called by the native action path via
- * `globalThis.__RNW_ACTIONS.invoke`. Loads the WidgetStorage snapshot first so
- * the handler can read current state; if the handler writes (setWidgetStorage),
- * the new state comes back in `state` for the host to persist.
- *
- * Sync handlers return a JSON string directly (zero async overhead, full
- * backwards compatibility). Async handlers (returning a Promise, e.g. calling
- * `await fetch(...)`) return a `Promise<string>` that the native host drives
- * through the async pump before reading the final `state`. Never throws or
- * rejects — failures come back as `{ ok: false, error }`.
- */
+/** Synchronous actions return JSON immediately. The host pumps promises
+ *  for async handlers and persists state only on success. */
 export function invokeAction(
   name: string,
   paramsJson?: string,
   storageJson?: string
 ): string | Promise<string> {
   loadStorageSnapshot(storageJson);
-
   const handler = handlers.get(name);
   if (!handler) {
     const known = [...handlers.keys()].join(', ') || '(none)';
-    // eslint-disable-next-line no-console
-    console.error(
-      `[react-native-widget] no action "${name}". Registered: ${known}.`
-    );
+    console.error(`[react-native-widget] no action "${name}". Registered: ${known}.`);
     return JSON.stringify({ ok: false, error: `no action "${name}"` } satisfies InvokeResult);
   }
 
-  const params = parseObject(paramsJson, 'action params');
-
-  const finishOk = (result: unknown): string => {
+  const serializeResult = (result: unknown): string => {
     const state = dumpStorageIfDirty();
-    const env: InvokeResult = { ok: true, result: result === undefined ? null : result };
-    if (state !== null) env.state = state;
-    return JSON.stringify(env);
+    const response: InvokeResult = { ok: true, result: result ?? null };
+    if (state !== null) response.state = state;
+    return JSON.stringify(response);
   };
 
-  const finishErr = (prefix: string, e: unknown): string => {
-    const msg = e instanceof Error ? e.message : String(e);
-    // eslint-disable-next-line no-console
-    console.error(`[react-native-widget] action "${name}" ${prefix}: ${msg}`);
-    return JSON.stringify({ ok: false, error: msg } satisfies InvokeResult);
+  const fail = (error: unknown): string => {
+    const message = errorMessage(error);
+    console.error(`[react-native-widget] action "${name}" failed: ${message}`);
+    return JSON.stringify({ ok: false, error: message } satisfies InvokeResult);
   };
 
   try {
-    const result = handler(params);
-    if (isThenable(result)) {
-      return Promise.resolve(result).then(
-        (resolved) => finishOk(resolved),
-        (err) => finishErr('rejected', err)
-      );
-    }
-    return finishOk(result);
-  } catch (e) {
-    return finishErr('threw', e);
+    const result = handler(parseObject(paramsJson, 'action params'));
+    // Catch serialization errors as well as rejected handlers.
+    return isThenable(result)
+      ? Promise.resolve(result).then(serializeResult).catch(fail)
+      : serializeResult(result);
+  } catch (error) {
+    return fail(error);
   }
-}
-
-/** Names of all registered actions (for diagnostics / the missing-action msg). */
-export function registeredActions(): string[] {
-  return [...handlers.keys()];
 }

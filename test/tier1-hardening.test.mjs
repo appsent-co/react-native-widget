@@ -73,6 +73,13 @@ const asyncFailingAction = defineAction('asyncFailingAction', async () => {
   throw new Error('network boom');
 });
 
+const cycle = {};
+cycle.self = cycle;
+defineAction('cyclicResult', async () => cycle);
+defineAction('cyclicState', async () => setWidgetStorage('bad', cycle));
+defineAction('emptyError', () => { throw new Error(); });
+defineLoader('cyclicLoader', () => cycle);
+defineLoader('emptyErrorLoader', async () => { throw new Error(); });
 const themedLoader = defineLoader('themedLoader', async (ctx) => {
   const res = await fetch('https://api.example.test/theme?mode=' + (ctx.colorScheme || 'none'));
   const json = await res.json();
@@ -130,6 +137,9 @@ registerWidget(ThemedTextWidget, 'themed', {
   refresh: { kind: 'periodic', everyMs: 900_000 },
 });
 registerWidget(CrashingWidget, 'crash');
+registerWidget(() => { throw new Error(); }, 'emptyError');
+registerWidget(ThemedTextWidget, 'cycle', { loader: 'cyclicLoader' });
+registerWidget(ThemedTextWidget, 'emptyLoader', { loader: 'emptyErrorLoader' });
 registerWidget(CrashingWidget, 'replace', { loader: themedLoader, refresh: { kind: 'after', inMs: 500 } });
 registerWidget(ThemedTextWidget, 'replace');
 `;
@@ -337,8 +347,23 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   check('failing async action resolves (never rejects) to {ok:false, error}', failEnv.ok === false && failEnv.error === 'network boom');
 }
 
+// Serialization failures must resolve to the same envelope as a thrown error.
+for (const name of ['cyclicResult', 'cyclicState', 'emptyError']) {
+  const action = JSON.parse(await sandbox.__RNW_ACTIONS.invoke(name, '{}', '{}'));
+  check(name + ' returns an action error without state',
+    action.ok === false && action.error?.length > 0 && !('state' in action));
+}
+for (const name of ['cycle', 'emptyLoader']) {
+  const load = JSON.parse(await sandbox.__RNW_LOAD(name, '{}'));
+  check(name + ' returns a loader error without data',
+    load.ok === false && load.error?.length > 0 && !('data' in load));
+}
+
 // ── 4. __RNW_LAST_ERROR signaling for LKG fallback + error hooks ────────────
 {
+  sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ widget: 'emptyError' }));
+  check('message-less Error triggers native fallback', sandbox.__RNW_LAST_ERROR?.length > 0);
+
   const crashTree = JSON.parse(
     sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ width: 300, height: 200, widget: 'crash' }), '{}')
   );
