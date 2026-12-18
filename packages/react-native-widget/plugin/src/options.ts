@@ -1,0 +1,316 @@
+import { assertValidAndroidAssetName } from '@expo/config-plugins';
+import * as path from 'node:path';
+
+export const BUNDLE_FILE_NAME = 'widget.bundle.js';
+const WIDGET_FAMILIES = [
+  'systemSmall', 'systemMedium', 'systemLarge', 'systemExtraLarge',
+  'accessoryCircular', 'accessoryRectangular', 'accessoryInline',
+] as const;
+export type WidgetFamily = (typeof WIDGET_FAMILIES)[number];
+
+/** User-editable configuration exposed through ctx.config and useWidgetConfig(). */
+export type WidgetConfigParam = {
+  name: string;
+  /** Label for this parameter in the iOS widget settings. */
+  title: string;
+  /** Defaults to 'string'. */
+  type?: 'string' | 'boolean' | 'number';
+  default?: string | boolean | number;
+};
+
+/** Both platforms use the same registration name. Keep generated identities stable after release. */
+export type WidgetSpec = {
+  /** Must match the unique name passed to registerWidget. */
+  name: string;
+  /** Picker title. Defaults to RN <Name>. */
+  displayName?: string;
+  description?: string;
+  /** Run the loader instead of rendering static props. */
+  dataDriven?: boolean;
+  props?: Record<string, unknown>;
+  /** AppIntent parameters on iOS and configuration defaults on Android. */
+  configParams?: WidgetConfigParam[];
+  /** Android configuration Activity name (absolute or relative). */
+  androidConfigureActivity?: string;
+  /** Defaults to systemMedium. */
+  families?: WidgetFamily[];
+  /** Override the generated WidgetKit kind and Swift struct name. */
+  iosKind?: string;
+  /** Override the generated Android provider class name. */
+  androidClassName?: string;
+  /** Override the provider's XML resource name. */
+  androidInfoResource?: string;
+  /** Static Android picker preview. Absolute or relative to the app root. */
+  androidPreviewImage?: string;
+};
+
+export type WithWidgetProps = {
+  /** Required at prebuild. Both platforms use this list. */
+  widgets?: WidgetSpec[];
+  /** Shared App Group. Defaults to group.<ios.bundleIdentifier>. */
+  appGroup?: string;
+  /** Directory under targets/ and the matching Xcode target name. */
+  iosWidgetTargetName?: string;
+  iosWidgetDisplayName?: string;
+  iosDeploymentTarget?: string;
+  /** Absolute or project-relative. Defaults to widget/dist/widget.bundle.js. */
+  bundlePath?: string;
+  /** RNWidget pod path relative to ios/. */
+  nativePodPath?: string;
+  /** Set false to manage the WidgetKit extension yourself. */
+  manageAppleTarget?: boolean;
+  /** Gradle module relative to android/. Set an empty path to skip linking. */
+  androidNativeProjectPath?: string;
+};
+
+export type ResolvedAndroidWidget = {
+  className: string;
+  fqcn: string;
+  name: string;
+  dataDriven: boolean;
+  propsJSON: string;
+  infoResource: string;
+  descriptionStringName: string;
+  description: string;
+  labelStringName: string;
+  label: string;
+  previewImagePath?: string;
+  defaultConfigJSON?: string;
+  configureActivity?: string;
+};
+
+export type ResolvedConfigParam = {
+  name: string;
+  title: string;
+  type: 'string' | 'boolean' | 'number';
+  defaultValue: string | boolean | number;
+};
+
+export type ResolvedIosWidget = {
+  kind: string;
+  widgetName: string;
+  dataDriven: boolean;
+  displayName: string;
+  description: string;
+  families: WidgetFamily[];
+  propsJSON: string;
+  configParams?: ResolvedConfigParam[];
+};
+
+export type ResolvedOpts = Required<Omit<WithWidgetProps, 'widgets'>> & {
+  androidWidgets: ResolvedAndroidWidget[];
+  iosWidgets: ResolvedIosWidget[];
+};
+
+/** lowerCamel/PascalCase → snake_case (`RnwWeatherWidget` → `rnw_weather_widget`). */
+function snake(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase();
+}
+
+/** Capitalize the first char + any char after a separator. Widget names are
+ *  simple identifiers (`weather` → `Weather`, `my-widget` → `MyWidget`). */
+function pascal(name: string): string {
+  return name.replace(/(^|[-_\s]+)([a-zA-Z0-9])/g, (_m, _s, c: string) => c.toUpperCase());
+}
+
+/** A valid Swift/Kotlin type identifier. */
+const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function assertIdentifier(id: string, label: string, widgetName: string): void {
+  if (!IDENTIFIER_RE.test(id)) {
+    throw new Error(
+      `[react-native-widget] widget name ${JSON.stringify(widgetName)} ` +
+        `produces an invalid ${label} "${id}". Use an alphanumeric name (internal ` +
+        `hyphens/underscores allowed), e.g. "my-widget".`
+    );
+  }
+}
+
+// Generated parameter names must avoid Swift/Kotlin keywords and AppIntent fields.
+const RESERVED_CONFIG_PARAM_NAMES = new Set([
+  'title', 'description', 'parameterSummary', 'isDiscoverable', 'openAppWhenRun',
+  'authenticationPolicy', 'default', 'class', 'struct', 'enum', 'func', 'fun',
+  'var', 'val', 'let', 'in', 'is', 'as', 'for', 'if', 'else', 'when', 'switch',
+  'case', 'return', 'repeat', 'while', 'where', 'self', 'Self', 'super', 'true',
+  'false', 'nil', 'null', 'init', 'import', 'protocol', 'extension', 'object',
+  'package', 'static', 'public', 'private', 'internal', 'fileprivate', 'open', 'override',
+]);
+
+function resolveConfigParams(spec: WidgetSpec): ResolvedConfigParam[] {
+  const raw = spec.configParams ?? [];
+  const seen = new Set<string>();
+  return raw.map((param) => {
+    const name = param.name?.trim() ?? '';
+    assertIdentifier(name, 'configParam name', spec.name);
+    if (RESERVED_CONFIG_PARAM_NAMES.has(name)) {
+      throw new Error(
+        `[react-native-widget] configParam "${name}" on widget "${spec.name}" is a reserved Swift/Kotlin or AppIntent identifier. Choose a different name.`
+      );
+    }
+    if (seen.has(name)) {
+      throw new Error(
+        `[react-native-widget] widget "${spec.name}" declares duplicate configParam "${name}".`
+      );
+    }
+    seen.add(name);
+    const title = param.title?.trim() ?? '';
+    if (!title) {
+      throw new Error(
+        `[react-native-widget] configParam "${name}" on widget "${spec.name}" needs a non-empty title.`
+      );
+    }
+    const type = param.type ?? 'string';
+    if (type !== 'string' && type !== 'boolean' && type !== 'number') {
+      throw new Error(
+        `[react-native-widget] configParam "${name}" on widget "${spec.name}" has invalid type "${String(type)}".`
+      );
+    }
+    let defaultValue: string | boolean | number;
+    if (param.default !== undefined) {
+      if (typeof param.default !== type) {
+        throw new Error(
+          `[react-native-widget] configParam "${name}" on widget "${spec.name}" default must be a ${type}.`
+        );
+      }
+      if (typeof param.default === 'number' && !Number.isFinite(param.default)) {
+        throw new Error(
+          `[react-native-widget] configParam "${name}" on widget "${spec.name}" default must be a finite number.`
+        );
+      }
+      defaultValue = param.default;
+    } else {
+      defaultValue = type === 'boolean' ? false : type === 'number' ? 0 : '';
+    }
+    return { name, title, type, defaultValue };
+  });
+}
+
+function normalizeWidgets(widgets: WidgetSpec[]) {
+  const names = new Set<string>();
+  return widgets.map((spec) => {
+    const name = spec.name?.trim();
+    if (!name) {
+      throw new Error('[react-native-widget] every widget needs a non-empty `name`.');
+    }
+    if (names.has(name)) {
+      throw new Error(`[react-native-widget] two widgets share the name "${name}".`);
+    }
+    names.add(name);
+
+    const suffix = pascal(spec.name);
+    return {
+      spec,
+      suffix,
+      dataDriven: spec.dataDriven === true,
+      displayName: spec.displayName ?? `RN ${suffix}`,
+      propsJSON: JSON.stringify(spec.props ?? {}),
+      configParams: resolveConfigParams(spec),
+    };
+  });
+}
+
+type NormalizedWidgets = ReturnType<typeof normalizeWidgets>;
+
+function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): ResolvedAndroidWidget[] {
+  const classes = new Set<string>();
+  const resources = new Set<string>();
+  return widgets.map(({ spec, suffix, dataDriven, displayName, propsJSON, configParams }) => {
+    const className = spec.androidClassName ?? `Rnw${suffix}WidgetProvider`;
+    assertIdentifier(className, 'Android provider class', spec.name);
+    // Provider filenames also have to be unique on case-insensitive filesystems.
+    if (classes.has(className.toLowerCase())) {
+      throw new Error(`[react-native-widget] duplicate Android provider class "${className}".`);
+    }
+    classes.add(className.toLowerCase());
+
+    const infoResource = spec.androidInfoResource ?? `${snake(className)}_info`;
+    assertValidAndroidAssetName(infoResource, 'react-native-widget');
+    if (resources.has(infoResource)) {
+      throw new Error(`[react-native-widget] duplicate Android info resource "${infoResource}".`);
+    }
+    resources.add(infoResource);
+
+    const defaults = Object.fromEntries(configParams.map(p => [p.name, p.defaultValue]));
+    return {
+      className,
+      fqcn: `${androidPkg}.${className}`,
+      name: spec.name,
+      dataDriven,
+      propsJSON,
+      infoResource,
+      descriptionStringName: `${infoResource}_description`,
+      description: spec.description ?? 'React-rendered widget',
+      labelStringName: `${infoResource}_label`,
+      label: displayName,
+      previewImagePath: spec.androidPreviewImage,
+      defaultConfigJSON: JSON.stringify(defaults),
+      configureActivity: spec.androidConfigureActivity,
+    };
+  });
+}
+
+function iosWidgets(widgets: NormalizedWidgets): ResolvedIosWidget[] {
+  const types = new Set(['RNWWidgetBundle']);
+  return widgets.map(({ spec, suffix, dataDriven, displayName, propsJSON, configParams }) => {
+    const kind = spec.iosKind ?? `RNW${suffix}Widget`;
+    assertIdentifier(kind, 'iOS widget kind', spec.name);
+    const generated = configParams.length ? [kind, `${kind}ConfigIntent`] : [kind];
+    for (const name of generated) {
+      if (types.has(name)) {
+        throw new Error(`[react-native-widget] duplicate iOS widget kind or generated type "${name}".`);
+      }
+      types.add(name);
+    }
+    const families: WidgetFamily[] = spec.families ?? ['systemMedium'];
+    if (families.length === 0 || families.some(f => !WIDGET_FAMILIES.includes(f))) {
+      throw new Error(
+        `[react-native-widget] invalid iOS widget family for "${spec.name}". Choose from ${WIDGET_FAMILIES.join(', ')}.`
+      );
+    }
+    return {
+      kind,
+      widgetName: spec.name,
+      dataDriven,
+      displayName,
+      description: spec.description ?? 'A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).',
+      families,
+      propsJSON,
+      configParams,
+    };
+  });
+}
+
+export function resolveIosWidgets(specs: WidgetSpec[]): ResolvedIosWidget[] {
+  return iosWidgets(normalizeWidgets(specs));
+}
+
+export function normalizeOpts(
+  props: WithWidgetProps | undefined,
+  config: { ios?: { bundleIdentifier?: string }; android?: { package?: string } }
+): ResolvedOpts {
+  const p = props ?? {};
+  const iosBundleId = config.ios?.bundleIdentifier ?? 'com.example.app';
+  const androidPkg = config.android?.package ?? 'com.example.app';
+  if (!p.widgets?.length) {
+    throw new Error('[react-native-widget] the `widgets` option is required. Specify at least one widget.');
+  }
+  const widgets = normalizeWidgets(p.widgets);
+  return {
+    appGroup: p.appGroup ?? `group.${iosBundleId}`,
+    iosWidgetTargetName: p.iosWidgetTargetName ?? 'widget',
+    iosWidgetDisplayName: p.iosWidgetDisplayName ?? 'RN Widget',
+    iosDeploymentTarget: p.iosDeploymentTarget ?? '17.0',
+    bundlePath: p.bundlePath ?? path.join('widget', 'dist', BUNDLE_FILE_NAME),
+    nativePodPath:
+      p.nativePodPath ?? '../node_modules/@appsent-co/react-native-widget',
+    manageAppleTarget: p.manageAppleTarget !== false,
+    androidWidgets: androidWidgets(widgets, androidPkg),
+    iosWidgets: iosWidgets(widgets),
+    androidNativeProjectPath:
+      p.androidNativeProjectPath ??
+      '../node_modules/@appsent-co/react-native-widget/android',
+  };
+}

@@ -220,6 +220,36 @@ check('validation: colliding explicit iosKind overrides throw', () => {
   );
 });
 
+check('validation: duplicate Android provider classes or resources fail before file writes', () => {
+  const invalid = (a, b, expected) => assert.throws(
+    () => normalizeOpts({ widgets: [{ name: 'a', ...a }, { name: 'b', ...b }] }, config),
+    expected
+  );
+  invalid({ androidClassName: 'RnwBWidgetProvider' }, {}, /duplicate Android provider class/);
+  invalid({ androidClassName: 'MyABC' }, { androidClassName: 'My_ABC' }, /duplicate Android info resource/);
+  invalid({ androidInfoResource: 'rnw_b_widget_provider_info' }, {}, /duplicate Android info resource/);
+  invalid({ androidInfoResource: 'Bad-name' }, {}, /Resource name/);
+});
+check('validation: generated Swift intent and bundle names cannot collide with widget kinds', () => {
+  assert.throws(() => resolveIosWidgets([{ name: 'a', iosKind: 'RNWWidgetBundle' }]), /duplicate iOS/);
+  assert.throws(() => resolveIosWidgets([
+    { name: 'a', iosKind: 'A', configParams: [{ name: 'city', title: 'City' }] },
+    { name: 'b', iosKind: 'AConfigIntent' },
+  ]), /duplicate iOS/);
+  assert.throws(() => resolveIosWidgets([{ name: 'a', families: [] }]), /invalid iOS widget family/);
+});
+check('both platforms use the same serialized props and validated defaults', () => {
+  let calls = 0;
+  const { androidWidgets, iosWidgets } = normalizeOpts({ widgets: [{
+    name: 'weather',
+    props: { toJSON: () => ({ calls: ++calls }) },
+    configParams: [{ name: 'city', title: 'City', default: 'Lyon' }],
+  }] }, config);
+  assert.equal(calls, 1);
+  assert.equal(androidWidgets[0].propsJSON, iosWidgets[0].propsJSON);
+  assert.equal(JSON.parse(androidWidgets[0].defaultConfigJSON).city, iosWidgets[0].configParams[0].defaultValue);
+});
+
 // ── 5. Idempotency ─────────────────────────────────────────────────────────
 check('idempotent: renderIosWidgetBundle is deterministic', () => {
   assert.equal(renderIosWidgetBundle(opts.iosWidgets), renderIosWidgetBundle(opts.iosWidgets));
