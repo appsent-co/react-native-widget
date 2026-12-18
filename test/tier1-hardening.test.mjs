@@ -44,6 +44,8 @@ const entrySource = `
 import {
   View,
   Text,
+  Image,
+  Timer,
   Button,
   defineAction,
   defineLoader,
@@ -147,6 +149,13 @@ registerWidget(ThemedTextWidget, 'emptyLoader', { loader: 'emptyErrorLoader' });
 registerWidget(CrashingWidget, 'replace', { loader: themedLoader, refresh: { kind: 'after', inMs: 500 } });
 registerWidget(ThemedTextWidget, 'replace');
 registerWidget(ThemedTextWidget, 'snapshot', { loader: 'readSnapshot' });
+registerWidget(() => (
+  <View style={{ alignItems: 'flex-start' }}>
+    <Timer to={10000} style={{ fontWeight: 700 }} />
+    <Image source={{ uri: 'file://logo.png', width: 128, height: 64, scale: 2 }} style={{ width: 40 }} />
+    <Text>after</Text>
+  </View>
+), 'leaves');
 `;
 
 const built = await build(
@@ -277,6 +286,19 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   check('explicit style width/height overrides text measure (80x24)', fixed.layout.width === 80 && fixed.layout.height === 24);
 
   check('__RNW_LAST_ERROR is null after valid render', sandbox.__RNW_LAST_ERROR === null);
+}
+
+{
+  measureCalls.length = 0;
+  const options = JSON.stringify({ widget: 'leaves', width: 200, height: 150 });
+  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER('{}', options));
+  const [timer, image, text] = tree[0].children;
+  check('timer reserves clock text with normalized font weight',
+    measureCalls.some(({ tm }) => tm.text === '00:00:00' && tm.fontWeight === '700'));
+  check('explicit image width overrides its scaled width and keeps scaled height',
+    image.layout.width === 40 && image.layout.height === 32);
+  check('siblings keep their own frames after measured leaves',
+    text.layout.top === timer.layout.height + image.layout.height);
 }
 
 // Light mode & default fontScale check

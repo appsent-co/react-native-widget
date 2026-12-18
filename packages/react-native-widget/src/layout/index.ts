@@ -6,93 +6,58 @@
 // Mutates the nodes in place. If no engine is installed it no-ops (logs once)
 // and the native adapter falls back to its style-based sizing.
 
-import type { SerializedElement, SerializedNode } from '../reconciler/types';
+import type { SerializedNode, Style } from '../reconciler/types';
+import { asRecord } from '../runtime/jsonSafe';
 import { DEFAULT_FONT_SIZE, measureText } from './measureText';
-import { styleToYoga } from './style';
+import { finiteNumber, styleToYoga } from './style';
 import { FlexDirection } from './yogaEnums';
-import type { TextMeasureIR, YogaLayoutInput, YogaNodeIR } from './types';
+import type { TextMeasureIR, YogaLayoutInput, YogaNodeIR, YogaStyleIR } from './types';
 
-function styleOf(node: SerializedNode): Record<string, unknown> {
-  if (node.kind === 'element') {
-    const s = node.props.style;
-    if (s && typeof s === 'object') return s as Record<string, unknown>;
-  }
-  return {};
-}
-
-/** A measured text-like leaf: a `Text` element, a bare text node, or a `Timer`
- *  (its rendered digits self-tick on-device, but for layout we measure a
- *  representative placeholder so it gets a frame like any other text leaf). Its
- *  inner content does not become separate Yoga nodes. */
-function isTextLeaf(node: SerializedNode): boolean {
-  return (
-    node.kind === 'text' ||
-    (node.kind === 'element' && (node.type === 'Text' || node.type === 'Timer'))
-  );
-}
-
-/** A Timer's on-screen text is dynamic (the native view ticks it every second),
- *  so there is no static string to measure. Use a representative clock width so
- *  the Yoga leaf gets a sensible basis size (mirrors HH:MM:SS / M:SS digits). */
+// A timer has no static text. Reserve space for its ticking clock.
 const TIMER_PLACEHOLDER = '00:00:00';
 
 function textOf(node: SerializedNode): string {
   if (node.kind === 'text') return node.text;
-  if (node.kind === 'element' && node.type === 'Timer') return TIMER_PLACEHOLDER;
-  let out = '';
-  for (const child of node.children) out += textOf(child);
-  return out;
+  if (node.type === 'Timer') return TIMER_PLACEHOLDER;
+  let text = '';
+  for (const child of node.children) text += textOf(child);
+  return text;
 }
 
-function fontSizeOf(node: SerializedNode): number {
-  const fs = styleOf(node).fontSize;
-  return typeof fs === 'number' && Number.isFinite(fs) ? fs : DEFAULT_FONT_SIZE;
+function nativeTextMetrics(
+  text: string,
+  fontSize: number,
+  fontScale: number,
+  style: Style,
+  lineLimit: unknown
+): TextMeasureIR {
+  const metrics: TextMeasureIR = { text, fontSize };
+  const { fontWeight } = style;
+  if (typeof fontWeight === 'string' && fontWeight.length > 0) {
+    metrics.fontWeight = fontWeight;
+  } else if (finiteNumber(fontWeight) !== undefined) {
+    metrics.fontWeight = String(fontWeight);
+  }
+  const lineHeight = finiteNumber(style.lineHeight);
+  const numberOfLines = finiteNumber(lineLimit);
+  if (lineHeight !== undefined && lineHeight > 0) metrics.lineHeight = lineHeight;
+  if (numberOfLines !== undefined && numberOfLines > 0) {
+    metrics.numberOfLines = Math.floor(numberOfLines);
+  }
+  if (fontScale !== 1) metrics.fontScale = fontScale;
+  return metrics;
 }
 
-function fontWeightOf(node: SerializedNode): string | undefined {
-  const fw = styleOf(node).fontWeight;
-  if (typeof fw === 'string' && fw.length > 0) return fw;
-  if (typeof fw === 'number' && Number.isFinite(fw)) return String(fw);
-  return undefined;
-}
-
-function lineHeightOf(node: SerializedNode): number | undefined {
-  const lh = styleOf(node).lineHeight;
-  return typeof lh === 'number' && Number.isFinite(lh) && lh > 0 ? lh : undefined;
-}
-
-function numberOfLinesOf(node: SerializedNode): number | undefined {
-  if (node.kind !== 'element') return undefined;
-  const n = node.props.numberOfLines;
-  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
-}
-
-/** A measured image leaf: an `Image` element. Like a text leaf it has no Yoga
- *  children — its basis size is the image's display size (intrinsic px / scale,
- *  per RN convention), which an explicit `style.width`/`style.height` overrides. */
-function isImageLeaf(node: SerializedNode): boolean {
-  return node.kind === 'element' && node.type === 'Image';
-}
-
-/** Display size (dp) of an `Image`'s `source`, per RN: `width/scale` x
- *  `height/scale`. Returns `undefined` for a dimension when the source is a bare
- *  string or lacks finite intrinsic dims — then the style width/height (or 0)
- *  decides. */
-function imageDisplaySize(node: SerializedNode): {
-  width: number | undefined;
-  height: number | undefined;
-} {
-  const src =
-    node.kind === 'element' ? (node.props.source as unknown) : undefined;
-  if (!src || typeof src !== 'object') return { width: undefined, height: undefined };
-  const s = src as { width?: unknown; height?: unknown; scale?: unknown };
-  const scale =
-    typeof s.scale === 'number' && Number.isFinite(s.scale) && s.scale > 0
-      ? s.scale
-      : 1;
-  const dim = (v: unknown): number | undefined =>
-    typeof v === 'number' && Number.isFinite(v) ? v / scale : undefined;
-  return { width: dim(s.width), height: dim(s.height) };
+// Explicit style dimensions override the image's intrinsic size in dp.
+function applyImageSize(style: YogaStyleIR, source: unknown): void {
+  const image = asRecord(source);
+  if (!image) return;
+  const density = finiteNumber(image.scale);
+  const scale = density !== undefined && density > 0 ? density : 1;
+  const width = finiteNumber(image.width);
+  const height = finiteNumber(image.height);
+  if (width !== undefined) style.width ??= width / scale;
+  if (height !== undefined) style.height ??= height / scale;
 }
 
 let warnedNoEngine = false;
@@ -127,12 +92,8 @@ export function computeLayout(
   }
 
   const nativeTextMeasure = globalThis.__RNW_YOGA_TEXT_MEASURE === true;
-  const fontScale =
-    typeof options?.fontScale === 'number' &&
-    Number.isFinite(options.fontScale) &&
-    options.fontScale > 0
-      ? options.fontScale
-      : 1;
+  const scale = finiteNumber(options?.fontScale);
+  const fontScale = scale !== undefined && scale > 0 ? scale : 1;
 
   const irNodes: YogaNodeIR[] = [];
   const refs: (SerializedNode | null)[] = [];
@@ -146,55 +107,32 @@ export function computeLayout(
   });
   refs.push(null);
 
-  // Push a node and its subtree; returns its IR index.
+  // Reserve each frame's index before visiting children. Text and image
+  // leaves measure their own content and have no children in the Yoga tree.
   const visit = (node: SerializedNode): number => {
+    const props = node.kind === 'element' ? node.props : {};
+    const style = asRecord(props.style) ?? {};
+    const layout: YogaNodeIR = { style: styleToYoga(style), children: [] };
     const index = irNodes.length;
-    if (isTextLeaf(node)) {
-      const text = textOf(node);
-      const fontSize = fontSizeOf(node);
-      const style = styleToYoga(styleOf(node));
-      if (nativeTextMeasure) {
-        // Native Yoga installs YGNodeSetMeasureFunc backed by CoreText (iOS) or
-        // StaticLayout (Android). Do NOT stamp heuristic width/height — leaving
-        // unset axes auto lets Yoga invoke the native measure callback under the
-        // real width constraints (wrapping, alignment, numberOfLines, fontScale).
-        const tm: TextMeasureIR = { text, fontSize };
-        const fw = fontWeightOf(node);
-        if (fw !== undefined) tm.fontWeight = fw;
-        const lh = lineHeightOf(node);
-        if (lh !== undefined) tm.lineHeight = lh;
-        const nol = numberOfLinesOf(node);
-        if (nol !== undefined) tm.numberOfLines = nol;
-        if (fontScale !== 1) tm.fontScale = fontScale;
-        irNodes.push({ style, children: [], textMeasure: tm });
-      } else {
-        // Fallback when no native text measurer is installed (e.g. headless Node
-        // tests without a measure callback): use the portable heuristic.
-        const { width, height } = measureText(text, fontSize * fontScale);
-        if (style.width === undefined) style.width = width;
-        if (style.height === undefined) style.height = height;
-        irNodes.push({ style, children: [] });
-      }
-      refs.push(node);
-      return index;
-    }
-    if (isImageLeaf(node)) {
-      // An Image is a measured LEAF (no Yoga children): its basis is the source's
-      // display size (intrinsic px / scale), but an explicit <Image style> width/
-      // height wins. A bare-string source has no intrinsic dims, so basis stays
-      // undefined and the style (or 0) decides.
-      const { width, height } = imageDisplaySize(node);
-      const style = styleToYoga(styleOf(node));
-      if (style.width === undefined && width !== undefined) style.width = width;
-      if (style.height === undefined && height !== undefined) style.height = height;
-      irNodes.push({ style, children: [] });
-      refs.push(node);
-      return index;
-    }
-    const ir: YogaNodeIR = { style: styleToYoga(styleOf(node)), children: [] };
-    irNodes.push(ir);
+    irNodes.push(layout);
     refs.push(node);
-    ir.children = (node as SerializedElement).children.map(visit);
+
+    if (node.kind === 'text' || node.type === 'Text' || node.type === 'Timer') {
+      const text = textOf(node);
+      const fontSize = finiteNumber(style.fontSize) ?? DEFAULT_FONT_SIZE;
+      if (nativeTextMeasure) {
+        // Leave automatic dimensions open for the native measure callback.
+        layout.textMeasure = nativeTextMetrics(text, fontSize, fontScale, style, props.numberOfLines);
+      } else {
+        const size = measureText(text, fontSize * fontScale);
+        layout.style.width ??= size.width;
+        layout.style.height ??= size.height;
+      }
+    } else if (node.type === 'Image') {
+      applyImageSize(layout.style, props.source);
+    } else {
+      layout.children = node.children.map(visit);
+    }
     return index;
   };
 
