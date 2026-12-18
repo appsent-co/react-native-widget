@@ -1,6 +1,6 @@
 // Smoke test: the reconciler core produces a correct, plain-JSON serialized
 // widget tree in bare Node — no native code, no Hermes. Run: pnpm test
-import { createElement } from 'react';
+import { Component, createElement } from 'react';
 import { renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
 import type { SerializedElement, SerializedNode } from '../packages/react-native-widget/src/reconciler/types';
 
@@ -134,6 +134,34 @@ check('Image source.width is intrinsic 16', (img.props.source as any)?.width ===
 check('Image resizeMode preserved', (img.props as any).resizeMode === 'cover');
 check('Image style.width override preserved', (img.props.style as any)?.width === 48);
 check('Image is a leaf (no children)', img.children.length === 0);
+
+// A serialization error occurs after commit. The component must still unmount.
+let cleanupRan = false;
+class InvalidStyle extends Component {
+  componentWillUnmount() {
+    cleanupRan = true;
+  }
+
+  render() {
+    const style = {
+      get color(): string {
+        throw new Error('unreadable color');
+      },
+    };
+    return <View style={style} />;
+  }
+}
+
+let serializationError: unknown;
+try {
+  renderWidgetOnce(<InvalidStyle />);
+} catch (error) {
+  serializationError = error;
+}
+check(
+  'failed serialization preserves the error and unmounts the widget',
+  serializationError instanceof Error && serializationError.message === 'unreadable color' && cleanupRan
+);
 
 // Determinism: same input -> identical serialized output
 const a = renderWidgetOnce(<Counter count={1} />);

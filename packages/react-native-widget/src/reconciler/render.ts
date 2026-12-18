@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ConcurrentRoot } from 'react-reconciler/constants';
 import ReconcilerFactory from 'react-reconciler';
 
 import { createHostConfig } from './createHostConfig';
@@ -13,46 +14,15 @@ const Reconciler = (
 
 interface ReconcilerInstance {
   createContainer: (...args: unknown[]) => unknown;
-  updateContainer: (
-    element: ReactNode | null,
-    container: unknown,
-    parentComponent: unknown,
-    callback: unknown
-  ) => void;
-  updateContainerSync?: (
-    element: ReactNode | null,
-    container: unknown,
-    parentComponent: unknown,
-    callback: unknown
-  ) => void;
-  flushSyncWork?: () => void;
-  flushSync?: (fn: () => void) => void;
+  updateContainerSync: (element: ReactNode, root: unknown, parent: null, callback: null) => void;
+  flushSyncWork: () => void;
 }
 
-function reportError(label: string, error: unknown): void {
-  const e = error as { message?: unknown; stack?: unknown };
-  const message = typeof e?.message === 'string' ? e.message : String(error);
-  const stack = typeof e?.stack === 'string' ? `\n${e.stack}` : '';
-  // eslint-disable-next-line no-console
-  console.error(`[react-native-widget ${label}] ${message}${stack}`);
-}
-
-// Force a fully synchronous commit. A widget render must complete before we
-// serialize and exit — there's no live loop to flush later. React 19 exposes
-// updateContainerSync + flushSyncWork; older reconcilers expose flushSync.
-function commitSync(root: unknown, element: ReactNode | null): void {
-  if (typeof Reconciler.updateContainerSync === 'function') {
-    Reconciler.updateContainerSync(element, root, null, null);
-    Reconciler.flushSyncWork?.();
-    return;
-  }
-  if (typeof Reconciler.flushSync === 'function') {
-    Reconciler.flushSync(() =>
-      Reconciler.updateContainer(element, root, null, null)
-    );
-    return;
-  }
-  Reconciler.updateContainer(element, root, null, null);
+// The widget runtime has no event loop to finish pending React work after
+// the native call returns. Always complete the commit before serialization.
+function commitSync(root: unknown, element: ReactNode): void {
+  Reconciler.updateContainerSync(element, root, null, null);
+  Reconciler.flushSyncWork();
 }
 
 /**
@@ -68,7 +38,7 @@ export function renderWidgetOnce(element: ReactNode): SerializedNode[] {
   let hasUncaught = false;
   const root = Reconciler.createContainer(
     container,
-    1, // ConcurrentRoot
+    ConcurrentRoot,
     null, // hydrationCallbacks
     false, // isStrictMode
     null, // concurrentUpdatesByDefault
@@ -78,10 +48,10 @@ export function renderWidgetOnce(element: ReactNode): SerializedNode[] {
         hasUncaught = true;
         uncaughtError = e;
       }
-      reportError('uncaught', e);
+      console.error('[react-native-widget uncaught]', e);
     },
-    (e: unknown) => reportError('caught', e),
-    (e: unknown) => reportError('recoverable', e),
+    (e: unknown) => console.error('[react-native-widget caught]', e),
+    (e: unknown) => console.error('[react-native-widget recoverable]', e),
     null // transitionCallbacks
   );
 
@@ -94,7 +64,9 @@ export function renderWidgetOnce(element: ReactNode): SerializedNode[] {
     }
     throw uncaughtError;
   }
-  const tree = serializeTree(container);
-  commitSync(root, null); // unmount so effects/cleanup run, root is collectable
-  return tree;
+  try {
+    return serializeTree(container);
+  } finally {
+    commitSync(root, null);
+  }
 }

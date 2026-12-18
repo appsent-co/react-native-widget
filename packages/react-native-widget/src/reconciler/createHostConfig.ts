@@ -1,22 +1,11 @@
-// HostConfig for the widget renderer. The host tree is kept in plain JS: a
-// widget render is one-shot (props/state -> tree -> serialize -> exit), so
-// there's no live native registry to drive incrementally; we mutate JS objects
-// and serialize the result when the commit settles. This also makes the whole
-// reconciler unit testable in bare Node with zero native code.
-//
-// We deliberately don't import `HostConfig` from `react-reconciler`: the generic
-// signature rearranges params across minor versions. The reconciler only ever
-// calls these methods positionally, so a loose object is safer than chasing the
-// types.
-
+// React creates a fresh host tree for each widget render. Keep the loose
+// HostConfig type private because the reconciler and its types differ.
+import { createContext } from 'react';
+import { DefaultEventPriority } from 'react-reconciler/constants';
 import type { Container, ElementInstance, Instance, TextInstance } from './types';
 
-// Event priority lanes are bitmasks: NoEventPriority=0, DefaultEventPriority=32.
-// We don't dispatch real events during a one-shot render, so a single
-// module-level slot is enough — but resolveUpdatePriority MUST return a real
-// lane or requestUpdateLane throws "undefined is not a function".
+// The installed reconciler types omit NoEventPriority.
 const NoEventPriority = 0;
-const DefaultEventPriority = 32;
 let currentUpdatePriority = NoEventPriority;
 
 const g = globalThis as unknown as {
@@ -28,12 +17,8 @@ const g = globalThis as unknown as {
  *  via the reconciler's own append/insert calls — keeping it would duplicate
  *  the subtree and drag non-serializable React elements into props). */
 function cleanProps(props: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key in props) {
-    if (key === 'children') continue;
-    out[key] = props[key];
-  }
-  return out;
+  const { children, ...hostProps } = props;
+  return hostProps;
 }
 
 function detach(children: Instance[], child: Instance): void {
@@ -114,9 +99,6 @@ export function createHostConfig(): Record<string, unknown> {
       container.children.length = 0;
     },
 
-    // Signature is (instance, type, oldProps, newProps, internalHandle). Using
-    // the old 5-arg shape silently swaps oldProps<->newProps, so updates forward
-    // stale props and the widget never changes.
     commitUpdate(
       instance: ElementInstance,
       _type: string,
@@ -194,20 +176,8 @@ export function createHostConfig(): Record<string, unknown> {
       return null;
     },
 
-    // Form/transition plumbing. HostTransitionContext is read via readContext();
-    // the reconciler writes to its _currentValue slots, so it must be a real
-    // object. Any stable reference works as NotPendingTransition.
     NotPendingTransition: null,
-    HostTransitionContext: {
-      $$typeof: Symbol.for('react.context'),
-      Provider: null,
-      Consumer: null,
-      _currentValue: null,
-      _currentValue2: null,
-      _threadCount: 0,
-      _defaultValue: null,
-      _globalName: null,
-    },
+    HostTransitionContext: createContext(null),
     resetFormInstance() {},
 
     // Contract no-ops, irrelevant to a one-shot, non-interactive render.
