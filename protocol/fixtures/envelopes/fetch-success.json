@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "producer": "globalThis.fetch('https://example.test/api', { method:'POST', headers:{a:'b'}, body:'p' })  // packages/runtime/fetch.ts over a mocked __RNW_FETCH",
-    "description": "fetch success round-trip: the optsJson the JS polyfill SENDS to __RNW_FETCH ({method,headers,body}), and the derived Response (ok/status/headers) + res.json() of the canned body."
+    "producer": "globalThis.fetch('https://example.test/api', { method:'POST', headers:{a:'b'}, body:'p' })  // packages/runtime/fetch.ts over a mocked host.fetch",
+    "description": "fetch success round-trip: the optsJson the JS polyfill SENDS to host.fetch ({method,headers,body}), and the derived Response (ok/status/headers) + res.json() of the canned body."
   },
   "sentToNativeFetch": {
     "url": "https://example.test/api",

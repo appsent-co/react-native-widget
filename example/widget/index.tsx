@@ -1,6 +1,6 @@
 // Bundle entry for the example widget; the native Hermes host evaluates the
 // bundled IIFE. Importing `headless` installs the polyfills and exposes
-// `globalThis.__RNW_WIDGET_RENDER`; `registerWidget` selects which component
+// `__RNWidget.runtime.render`; `registerWidget` selects which component
 // that entry renders.
 import { registerWidget } from '@appsent-co/react-native-widget/headless';
 

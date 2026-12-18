@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_ACTIONS.invoke(\"does-not-exist\", \"{}\", \"{}\")",
+    "producer": "globalThis.__RNWidget.runtime.invokeAction(\"does-not-exist\", \"{}\", \"{}\")",
     "description": "Action failure path: unknown action name -> {ok:false, error} with no result/state."
   },
   "args": {

@@ -1,5 +1,5 @@
 // End-to-end verification for Tier 1 hardening:
-//   1. Native text measurement IR (`__RNW_YOGA_TEXT_MEASURE` + `textMeasure` +
+//   1. Native text measurement IR (`host.supportsTextMeasurement` + `textMeasure` +
 //      Yoga `setMeasureFunc` wrapping, `numberOfLines`, `fontWeight`, `textAlign`,
 //      `ellipsizeMode`, `lineHeight`, `fontScale`, explicit size overrides).
 //   2. Dark Mode (`colorScheme` via `useColorScheme()`, `useWidgetContext()`,
@@ -7,7 +7,7 @@
 //   3. Async `defineAction` (sync returns string; async `await fetch()` returns
 //      Promise<string> capturing post-await `setWidgetStorage`; rejections
 //      resolve cleanly to `{ ok: false, error }`).
-//   4. `__RNW_LAST_ERROR` signaling on render failures & reset on success.
+//   4. Render errors are scoped to the returned frame.
 //   5. Native release/security invariants (Android Gradle / ProGuard / Manifest /
 //      iOS heap caps & log redaction).
 //
@@ -18,7 +18,7 @@ import { build } from 'esbuild';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { runWidgetBundle } from './widgetSandbox.mjs';
 
 import { bundleOptions, patchHermesInterop } from '../scripts/build-widget-bundle.mjs';
 import { createYogaLayoutFn } from './yogaExecutorNode.mjs';
@@ -204,35 +204,19 @@ function mockNativeTextMeasurer(tm, width, widthMode, height, heightMode) {
 }
 
 const fetchCalls = [];
-const logs = [];
-const sandbox = {
-  __RNW_log: (level, message) => logs.push({ level, message }),
-  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
-  queueMicrotask: (fn) => queueMicrotask(fn),
-  setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-  clearTimeout: (id) => clearTimeout(id),
-  setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-  clearInterval: (id) => clearInterval(id),
-  __RNW_YOGA_TEXT_MEASURE: true,
-  __RNW_YOGA_LAYOUT: createYogaLayoutFn({ textMeasurer: mockNativeTextMeasurer }),
-  __RNW_FETCH: (url, optsJson) => {
+const { sandbox, runtime, logs } = runWidgetBundle(code, {
+  supportsTextMeasurement: true,
+  layout: createYogaLayoutFn({ textMeasurer: mockNativeTextMeasurer }),
+  fetch: (url, optsJson) => {
     fetchCalls.push({ url, optsJson });
-    return new Promise((resolvePromise) => {
-      queueMicrotask(() => {
-        resolvePromise(
-          JSON.stringify({
-            ok: true,
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ title: 'Fetched Widget Item' }),
-          })
-        );
-      });
-    });
+    return Promise.resolve(JSON.stringify({
+      ok: true,
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Fetched Widget Item' }),
+    }));
   },
-};
-vm.createContext(sandbox);
-vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
+}, 'tier1.bundle.js');
 
 // The same object can appear twice in a log without forming a cycle.
 {
@@ -256,7 +240,8 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
     colorScheme: 'dark',
     fontScale: 1.5,
   });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER('{}', optsDark, '{}'));
+  const dark = runtime.render('{}', optsDark, '{}');
+  const tree = JSON.parse(dark.treeJson);
   const rootNode = tree[0];
 
   check('dark mode background resolved (#111827)', rootNode.props.style.backgroundColor === 'rgba(17,24,39,1)');
@@ -285,13 +270,13 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   const fixed = rootNode.children[2];
   check('explicit style width/height overrides text measure (80x24)', fixed.layout.width === 80 && fixed.layout.height === 24);
 
-  check('__RNW_LAST_ERROR is null after valid render', sandbox.__RNW_LAST_ERROR === null);
+  check('valid render returns no error', dark.error === null);
 }
 
 {
   measureCalls.length = 0;
   const options = JSON.stringify({ widget: 'leaves', width: 200, height: 150 });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER('{}', options));
+  const tree = JSON.parse(runtime.render('{}', options).treeJson);
   const [timer, image, text] = tree[0].children;
   check('timer reserves clock text with normalized font weight',
     measureCalls.some(({ tm }) => tm.text === '00:00:00' && tm.fontWeight === '700'));
@@ -309,7 +294,7 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
     widget: 'themed',
     colorScheme: 'light',
   });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER('{}', optsLight, '{}'));
+  const tree = JSON.parse(runtime.render('{}', optsLight, '{}').treeJson);
   check('light mode background resolved (#FFFFFF)', tree[0].props.style.backgroundColor === 'rgba(255,255,255,1)');
   check(
     'light mode text confirms prop=light hook=light scale=1',
@@ -320,7 +305,7 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
 // Omitted colorScheme does not inject props.colorScheme, hook defaults to 'light'
 {
   const optsOmitted = JSON.stringify({ width: 300, height: 200, widget: 'themed' });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER('{}', optsOmitted, '{}'));
+  const tree = JSON.parse(runtime.render('{}', optsOmitted, '{}').treeJson);
   check(
     'omitted colorScheme keeps prop=none and hook=light',
     tree[0].children[1].children[0].text === 'prop=none hook=light scale=1 data=none'
@@ -331,7 +316,7 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   const props = JSON.stringify({ colorScheme: 'light', data: { schemeSeen: 'old' } });
   const options = JSON.stringify({ widget: 'themed', colorScheme: 'dark' });
   const data = JSON.stringify({ schemeSeen: 'fresh' });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(props, options, '{}', data));
+  const tree = JSON.parse(runtime.render(props, options, '{}', data).treeJson);
   check(
     'explicit props override appearance defaults and loader data replaces props.data',
     tree[0].children[1].children[0].text === 'prop=light hook=dark scale=1 data=fresh'
@@ -341,7 +326,7 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
 // ── 2. LoaderContext carries colorScheme & fontScale ────────────────────────
 {
   const loadEnv = JSON.parse(
-    await sandbox.__RNW_LOAD(
+    await runtime.load(
       'themed',
       JSON.stringify({ storage: {}, width: 300, height: 200, widget: 'themed', colorScheme: 'dark', fontScale: 1.25 })
     )
@@ -353,36 +338,36 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
 }
 
 {
-  const policy = JSON.parse(sandbox.__RNW_WIDGET_POLICY('replace'));
-  const load = JSON.parse(await sandbox.__RNW_LOAD('replace', '{}'));
-  sandbox.__RNW_WIDGET_RENDER('{}', '{"widget":"replace"}');
+  const policy = JSON.parse(runtime.getPolicy('replace'));
+  const load = JSON.parse(await runtime.load('replace', '{}'));
+  const replaced = runtime.render('{}', '{"widget":"replace"}');
   check(
     'registration replaces component, loader and policy together',
-    sandbox.__RNW_LAST_ERROR === null && load.ok && load.data === null && policy.kind === 'never'
+    replaced.error === null && load.ok && load.data === null && policy.kind === 'never'
   );
 }
 
 {
-  const snapshot = JSON.parse(await sandbox.__RNW_LOAD('snapshot', '{"storage":{"city":"Paris"}}'));
+  const snapshot = JSON.parse(await runtime.load('snapshot', '{"storage":{"city":"Paris"}}'));
   check(
     'loader and storage accessor read the same snapshot',
     snapshot.data.storage.city === 'Paris' && snapshot.data.city === 'Paris'
   );
-  const invalid = JSON.parse(await sandbox.__RNW_LOAD('snapshot', '{"props":[],"storage":[]}'));
+  const invalid = JSON.parse(await runtime.load('snapshot', '{"props":[],"storage":[]}'));
   assert.deepEqual(invalid.data, { props: {}, storage: {}, city: 'unset' });
 }
 
 // ── 3. Async & Sync defineAction ────────────────────────────────────────────
 {
-  const syncRet = sandbox.__RNW_ACTIONS.invoke('syncBump', '{"by":3}', '{"count":10}');
+  const syncRet = runtime.invokeAction('syncBump', '{"by":3}', '{"count":10}');
   check('sync action returns plain string (not Promise)', typeof syncRet === 'string');
   const syncEnv = JSON.parse(syncRet);
   check('sync action mutates storage (10 -> 13)', syncEnv.ok === true && syncEnv.state?.count === 13);
 
-  const invalidState = JSON.parse(sandbox.__RNW_ACTIONS.invoke('syncBump', '[]', '[]'));
+  const invalidState = JSON.parse(runtime.invokeAction('syncBump', '[]', '[]'));
   assert.deepEqual(invalidState.state, { count: 1 });
 
-  const asyncRet = sandbox.__RNW_ACTIONS.invoke('asyncFetchAction', '{"id":"42"}', '{"existing":true}');
+  const asyncRet = runtime.invokeAction('asyncFetchAction', '{"id":"42"}', '{"existing":true}');
   check('async action returns a Promise', asyncRet && typeof asyncRet.then === 'function');
   const asyncEnv = JSON.parse(await asyncRet);
   check('async action resolved ok after await fetch()', asyncEnv.ok === true && asyncEnv.result?.okTitle === 'Fetched Widget Item');
@@ -392,7 +377,7 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   );
   check('async action issued fetch for id=42', fetchCalls.some((c) => c.url.endsWith('/items/42')));
 
-  const failRet = sandbox.__RNW_ACTIONS.invoke('asyncFailingAction', '{}', '{}');
+  const failRet = runtime.invokeAction('asyncFailingAction', '{}', '{}');
   check('failing async action returns a Promise', failRet && typeof failRet.then === 'function');
   const failEnv = JSON.parse(await failRet);
   check('failing async action resolves (never rejects) to {ok:false, error}', failEnv.ok === false && failEnv.error === 'network boom');
@@ -400,32 +385,29 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
 
 // Serialization failures must resolve to the same envelope as a thrown error.
 for (const name of ['cyclicResult', 'cyclicState', 'emptyError']) {
-  const action = JSON.parse(await sandbox.__RNW_ACTIONS.invoke(name, '{}', '{}'));
+  const action = JSON.parse(await runtime.invokeAction(name, '{}', '{}'));
   check(name + ' returns an action error without state',
     action.ok === false && action.error?.length > 0 && !('state' in action));
 }
 for (const name of ['cycle', 'emptyLoader']) {
-  const load = JSON.parse(await sandbox.__RNW_LOAD(name, '{}'));
+  const load = JSON.parse(await runtime.load(name, '{}'));
   check(name + ' returns a loader error without data',
     load.ok === false && load.error?.length > 0 && !('data' in load));
 }
 
-// ── 4. __RNW_LAST_ERROR signaling for LKG fallback + error hooks ────────────
+// 4. A failure must only affect the frame that produced it.
 {
-  sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ widget: 'emptyError' }));
-  check('message-less Error triggers native fallback', sandbox.__RNW_LAST_ERROR?.length > 0);
+  const render = (widget) =>
+    runtime.render('{}', JSON.stringify({ width: 300, height: 200, widget }), '{}');
+  check('message-less Error triggers native fallback', render('emptyError').error?.length > 0);
 
-  const crashTree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ width: 300, height: 200, widget: 'crash' }), '{}')
-  );
-  check('crashing widget returns fallback error card tree', crashTree[0]?.children?.[0]?.children?.[0]?.text?.includes('intentional widget crash'));
-  check('__RNW_LAST_ERROR records crash message', sandbox.__RNW_LAST_ERROR === 'intentional widget crash');
-
-  sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ width: 300, height: 200, widget: 'missing' }), '{}');
-  check('__RNW_LAST_ERROR records unregistered widget error', typeof sandbox.__RNW_LAST_ERROR === 'string' && sandbox.__RNW_LAST_ERROR.includes('missing'));
-
-  sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ width: 300, height: 200, widget: 'themed' }), '{}');
-  check('__RNW_LAST_ERROR resets to null on next valid render', sandbox.__RNW_LAST_ERROR === null);
+  const crash = render('crash');
+  const crashTree = JSON.parse(crash.treeJson);
+  check('crashing widget returns fallback error card tree',
+    crashTree[0]?.children?.[0]?.children?.[0]?.text?.includes('intentional widget crash'));
+  check('unregistered widget error includes name', render('missing').error?.includes('missing'));
+  check('next valid render succeeds', render('themed').error === null);
+  check('crash message belongs to the original frame', crash.error === 'intentional widget crash');
 }
 
 // ── 5. Native release/security static contract checks ───────────────────────

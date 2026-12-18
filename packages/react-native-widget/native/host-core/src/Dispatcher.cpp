@@ -7,6 +7,7 @@
 #include "rnwcore/AsyncPump.h"
 #include "rnwcore/Errors.h"
 #include "rnwcore/Runtime.h"
+#include "rnwcore/HostGlobals.h"
 
 namespace rnwcore {
 
@@ -14,12 +15,12 @@ namespace {
 
 constexpr const char* kNeverPolicy = "{\"kind\":\"never\"}";
 
-// Read __RNW_WIDGET_POLICY(widgetName) from an already-live runtime so
+// Read runtime.getPolicy(widgetName) from an already-live runtime so
 // render/loadAndRender return (tree, policy) in ONE Hermes boot. Never throws.
 std::string readPolicyInRuntime(jsi::Runtime& rt,
                                 const std::string& widgetName) {
   try {
-    jsi::Value policyVal = rt.global().getProperty(rt, "__RNW_WIDGET_POLICY");
+    jsi::Value policyVal = widgetRuntime(rt).getProperty(rt, "getPolicy");
     if (!policyVal.isObject() || !policyVal.getObject(rt).isFunction(rt)) {
       return kNeverPolicy;
     }
@@ -34,21 +35,8 @@ std::string readPolicyInRuntime(jsi::Runtime& rt,
   }
 }
 
-// Check whether JS renderRegisteredWidget recorded a render failure in
-// globalThis.__RNW_LAST_ERROR. Returns empty string on success.
-std::string readLastRenderError(jsi::Runtime& rt) {
-  try {
-    jsi::Value errVal = rt.global().getProperty(rt, "__RNW_LAST_ERROR");
-    if (errVal.isString()) {
-      return errVal.getString(rt).utf8(rt);
-    }
-  } catch (...) {
-  }
-  return {};
-}
-
 // Attach onSettle/onErr handlers to a JS Promise<string> and drive pumpLoad to
-// settlement or deadlineMs. Shared by __RNW_LOAD and async __RNW_ACTIONS.invoke.
+// settlement or deadlineMs. Shared by runtime.load and async runtime.invokeAction.
 void pumpStringPromise(jsi::Runtime& rt, jsi::Object& promise, LoadState& state,
                        int deadlineMs, const char* nonStringErr,
                        const char* defaultRejectMsg) {
@@ -103,7 +91,7 @@ jsi::Value parseConfig(jsi::Runtime& rt, const std::string& json) {
 std::string loadInRuntime(jsi::Runtime& rt, LoadState& state,
                           const std::string& widgetName,
                           const std::string& context, int deadlineMs) {
-  auto load = rt.global().getProperty(rt, "__RNW_LOAD");
+  auto load = widgetRuntime(rt).getProperty(rt, "load");
   if (!load.isObject() || !load.getObject(rt).isFunction(rt)) return {};
 
   auto result = load.getObject(rt).getFunction(rt).call(
@@ -121,10 +109,10 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
                      const RenderOpts& opts, const std::string& props,
                      const std::string& storage,
                      const std::optional<std::string>& data) {
-  auto render = rt.global().getProperty(rt, "__RNW_WIDGET_RENDER");
+  auto render = widgetRuntime(rt).getProperty(rt, "render");
   if (!render.isObject() || !render.getObject(rt).isFunction(rt)) {
     result.ok = false;
-    result.error = "Bundle did not define __RNW_WIDGET_RENDER.";
+    result.error = "Bundle did not define runtime.render.";
     if (!data) result.error += " Did the entry call registerWidget()?";
     result.treeJson = errorCardJson(result.error);
     return;
@@ -163,14 +151,16 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
                      jsi::String::createFromUtf8(rt, *data))
         : entry.call(rt, propsJson, optionsJson, storageJson);
     rt.drainMicrotasks(kMicrotaskBudget);
-    if (!output.isString()) {
-      result.ok = false;
-      result.error = "__RNW_WIDGET_RENDER did not return a string";
-      return errorCardJson(result.error);
+    // A render can return an error card and still signal failure to the cache.
+    auto frame = output.asObject(rt);
+    auto tree = frame.getProperty(rt, "treeJson").asString(rt);
+    auto error = frame.getProperty(rt, "error");
+    result.ok = error.isNull();
+    if (!result.ok) {
+      result.error = error.isString() ? error.getString(rt).utf8(rt) : "";
+      if (result.error.empty()) result.error = "Unknown widget render error";
     }
-    result.error = readLastRenderError(rt);
-    result.ok = result.error.empty();
-    return output.getString(rt).utf8(rt);
+    return tree.utf8(rt);
   };
 
   if (!opts.sizes.empty()) {
@@ -256,8 +246,8 @@ std::string Dispatcher::render(const std::string& props, const RenderOpts& opts,
   return renderWithPolicy(props, opts, storage).treeJson;
 }
 
-// Boots a runtime (with __RNW_FETCH installed when host_.http != nullptr so
-// async actions can `await fetch()`), calls __RNW_ACTIONS.invoke(name, params,
+// Boots a runtime (with host.fetch installed when host_.http != nullptr so
+// async actions can `await fetch()`), calls runtime.invokeAction(name, params,
 // storage), pumps if it returns a Promise, drains, and returns the {ok,...}
 // envelope string.
 std::string Dispatcher::invokeAction(const std::string& name,
@@ -280,13 +270,9 @@ std::string Dispatcher::invokeAction(const std::string& name,
         host_.http ? &state : nullptr, host_.transport);
     jsi::Runtime& rt = cradle->rt();
 
-    jsi::Value actionsVal = rt.global().getProperty(rt, "__RNW_ACTIONS");
-    jsi::Value invokeVal =
-        actionsVal.isObject()
-            ? actionsVal.getObject(rt).getProperty(rt, "invoke")
-            : jsi::Value::undefined();
+    auto invokeVal = widgetRuntime(rt).getProperty(rt, "invokeAction");
     if (!invokeVal.isObject() || !invokeVal.getObject(rt).isFunction(rt)) {
-      return "{\"ok\":false,\"error\":\"bundle did not install __RNW_ACTIONS\"}";
+      return "{\"ok\":false,\"error\":\"bundle did not install runtime.invokeAction\"}";
     }
     jsi::Function invoke = invokeVal.getObject(rt).getFunction(rt);
 

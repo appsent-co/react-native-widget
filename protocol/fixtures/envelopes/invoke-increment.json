@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_ACTIONS.invoke(\"increment\", \"{\\\"amount\\\":5}\", \"{\\\"count\\\":9}\")",
+    "producer": "globalThis.__RNWidget.runtime.invokeAction(\"increment\", \"{\\\"amount\\\":5}\", \"{\\\"count\\\":9}\")",
     "description": "Action happy path: example 'increment' handler does current(9)+by(5)=14, writes storage -> dirty -> {ok:true, result:{count:14}, state:{count:14}}."
   },
   "args": {

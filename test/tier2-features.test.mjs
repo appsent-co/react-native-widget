@@ -38,7 +38,7 @@ import {
   devBundleOptions,
   patchHermesInterop,
 } from '../packages/react-native-widget/bundler.mjs';
-import { createYogaLayoutFn } from './yogaExecutorNode.mjs';
+import { runWidgetBundle } from './widgetSandbox.mjs';
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -242,19 +242,13 @@ function walkFiles(dir, prefix = '') {
       })
     );
     const consumerCode = unpackedBundler.patchHermesInterop(consumerBuilt.outputFiles[0].text);
-    const ctx = vm.createContext({
-      console: { log() {}, warn() {}, error() {}, info() {} },
-      setTimeout,
-      clearTimeout,
-      __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-    });
-    vm.runInContext(consumerCode, ctx);
+    const { runtime } = runWidgetBundle(consumerCode);
     const tree = JSON.parse(
-      ctx.__RNW_WIDGET_RENDER(
+      runtime.render(
         '{}',
         JSON.stringify({ width: 160, height: 160, widget: 'card', family: 'systemSmall', config: { city: 'Lyon' } }),
         '{}'
-      )
+      ).treeJson
     );
     check(
       'unpacked tarball bundler (dist-only, minified) builds & renders widget cleanly',
@@ -394,16 +388,10 @@ function walkFiles(dir, prefix = '') {
 
     const built = await build(bundleOptions({ entry, projectRoot: root, write: false }));
     const code = patchHermesInterop(built.outputFiles[0].text);
-    const ctx = vm.createContext({
-      console: { log() {}, warn() {}, error() {}, info() {} },
-      setTimeout,
-      clearTimeout,
-      __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-    });
-    vm.runInContext(code, ctx);
+    const { runtime } = runWidgetBundle(code);
 
     // Loader receives ctx.config and ctx.family
-    const loadJson = await ctx.__RNW_LOAD(
+    const loadJson = await runtime.load(
       'configurable',
       JSON.stringify({
         width: 320,
@@ -426,7 +414,7 @@ function walkFiles(dir, prefix = '') {
 
     // Render threads family + config to hooks AND props, and preserves accentable + file:// Image
     const rendered = JSON.parse(
-      ctx.__RNW_WIDGET_RENDER(
+      runtime.render(
         '{}',
         JSON.stringify({
           width: 320,
@@ -438,7 +426,7 @@ function walkFiles(dir, prefix = '') {
         }),
         '{}',
         JSON.stringify(loaded.data)
-      )
+      ).treeJson
     );
     const rootNode = rendered[0];
     const line1 = rootNode?.children?.[0];
@@ -479,11 +467,11 @@ function walkFiles(dir, prefix = '') {
 
     // Unconfigured render resets context (no stale family/config leak from prior render)
     const unconfigured = JSON.parse(
-      ctx.__RNW_WIDGET_RENDER(
+      runtime.render(
         '{}',
         JSON.stringify({ width: 160, height: 160, widget: 'configurable' }),
         '{}'
-      )
+      ).treeJson
     );
     check(
       'omitted family/config clears prior render context (no leak)',

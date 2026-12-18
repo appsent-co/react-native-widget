@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout",
     "description": "Column root 200x100 -> a flex:1 Row container -> two fixed 40x40 children, justifyContent:center(1), alignItems:center(2). Nesting depth >1 + enum mapping + relative child frames."
   },
   "input": {

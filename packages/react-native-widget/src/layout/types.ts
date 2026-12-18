@@ -99,10 +99,3 @@ export interface Frame {
 /** The single primitive the JS driver calls. Backed by native Yoga (JSI) in
  *  Hermes and by `yoga-layout` in Node tests — same numeric enums, same result. */
 export type YogaLayoutFn = (input: YogaLayoutInput) => Frame[];
-
-declare global {
-  // eslint-disable-next-line no-var
-  var __RNW_YOGA_LAYOUT: YogaLayoutFn | undefined;
-  // eslint-disable-next-line no-var
-  var __RNW_YOGA_TEXT_MEASURE: boolean | undefined;
-}

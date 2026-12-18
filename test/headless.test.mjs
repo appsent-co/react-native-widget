@@ -1,15 +1,7 @@
-// Proves the bundled widget runs end-to-end the way the native Hermes host
-// runs it: bundle with esbuild, then evaluate the output in a bare `vm` context
-// that mimics Hermes — only the globals the native host installs (`__RNW_log`,
-// timers, `queueMicrotask`) plus ECMAScript built-ins; NO Node/DOM globals
-// (`process`, `require`, `console`, `MessageChannel`, `performance`, `window`).
-// If the bundle accidentally depends on a Node/browser global, it fails here
-// instead of on-device.
-
+// Exercise the embedded render and action paths in a bare VM.
 import { build } from 'esbuild';
-import vm from 'node:vm';
 import { bundleOptions, patchHermesInterop } from '../scripts/build-widget-bundle.mjs';
-import { createYogaLayoutFn } from './yogaExecutorNode.mjs';
+import { runWidgetBundle } from './widgetSandbox.mjs';
 
 let failures = 0;
 function check(label, cond) {
@@ -22,54 +14,28 @@ function check(label, cond) {
 const result = await build(bundleOptions({ write: false }));
 const code = patchHermesInterop(result.outputFiles[0].text);
 
-// 2. Build a Hermes-like sandbox. `vm.createContext({})` gives ECMAScript
-//    built-ins only — we add exactly what RNWHermesHost installs before eval.
-const logs = [];
-const sandbox = {
-  // String-only console bootstrap, mirroring the host's kBootstrap snippet.
-  // The bundle's setupConsole.ts overrides this with rich formatting.
-  __RNW_log: (level, message) => logs.push({ level, message }),
-  console: {
-    log: (m) => logs.push({ level: 'log', message: String(m) }),
-    warn: (m) => logs.push({ level: 'warn', message: String(m) }),
-    error: (m) => logs.push({ level: 'error', message: String(m) }),
-    info: (m) => logs.push({ level: 'info', message: String(m) }),
-  },
-  // Hermes (withMicrotaskQueue) provides queueMicrotask; the host installs
-  // setTimeout. Provide both. The render path is synchronous, so these should
-  // not actually need to fire for a result to be produced.
-  queueMicrotask: (fn) => queueMicrotask(fn),
-  setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-  clearTimeout: (id) => clearTimeout(id),
-  setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-  clearInterval: (id) => clearInterval(id),
-  // The layout engine the bundle calls. On-device this is a native Yoga JSI
-  // host fn; here it's the yoga-layout-backed equivalent (same IR contract).
-  __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-};
-vm.createContext(sandbox);
+const { sandbox, runtime, logs } = runWidgetBundle(code);
+const bridgeKeys = Object.keys(sandbox).filter((key) => key.startsWith('__RNW'));
+check('only one widget global', bridgeKeys.length === 1 && bridgeKeys[0] === '__RNWidget');
+check('runtime.render installed', typeof runtime.render === 'function');
+check('no fetch polyfill without a transport', typeof sandbox.fetch === 'undefined');
 
-// 3. Evaluate the bundle (installs globalThis.__RNW_WIDGET_RENDER).
-vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
+sandbox.console.log('options', { width: 300 });
+check('console forwards object arguments', logs.at(-1)?.message === 'options {"width":300}');
 
-check('bundle eval did not error', true); // reaching here means no throw
-check(
-  '__RNW_WIDGET_RENDER installed on global',
-  typeof sandbox.__RNW_WIDGET_RENDER === 'function'
-);
-
-// 4. Call the render entry with props + cell size + storage, like the host.
+// 2. Call the render entry with props + cell size + storage, like the host.
 //    The count comes from WidgetStorage, not props.
-const json = sandbox.__RNW_WIDGET_RENDER(
+const { treeJson, error } = runtime.render(
   '{"greeting":"Hi widget"}',
   JSON.stringify({ width: 300, height: 200, widget: 'sample' }),
   '{"count":9}'
 );
-check('render returned a string', typeof json === 'string');
+check('render succeeded', error === null);
+check('treeJson is a string', typeof treeJson === 'string');
 
 let tree;
 try {
-  tree = JSON.parse(json);
+  tree = JSON.parse(treeJson);
 } catch (e) {
   check(`render output is valid JSON (${String(e)})`, false);
   tree = [];
@@ -134,10 +100,10 @@ check(
 const buttonF = frameOf(button, 'Button');
 check('Button laid out below the row', buttonF.top > rowF.top + rowF.height - 1);
 
-// --- __RNW_ACTIONS.invoke runs the handler + mutates storage ----------------
-check('__RNW_ACTIONS.invoke installed', typeof sandbox.__RNW_ACTIONS?.invoke === 'function');
+// --- runtime.invokeAction runs the handler + mutates storage ----------------
+check('runtime.invokeAction installed', typeof runtime.invokeAction === 'function');
 // increment(amount:5) over storage {count:9} -> 14, returned in `state` to persist.
-const actionJson = sandbox.__RNW_ACTIONS.invoke('increment', '{"amount":5}', '{"count":9}');
+const actionJson = runtime.invokeAction('increment', '{"amount":5}', '{"count":9}');
 const actionRes = JSON.parse(actionJson);
 check(
   'invoke increments storage (result.count=14 + state.count=14)',
@@ -146,18 +112,19 @@ check(
 // Snapshot error count BEFORE the deliberate unknown-action call (which logs an
 // expected error) so the "no error logs" check below only covers render/invoke.
 const errorsBeforeNegativeTest = logs.filter((l) => l.level === 'error').length;
-const missing = JSON.parse(sandbox.__RNW_ACTIONS.invoke('nope', '{}'));
+const missing = JSON.parse(runtime.invokeAction('nope', '{}'));
 check('invoke of unknown action returns {ok:false}', missing.ok === false);
 
-// 5. No-args / default props path also renders (mirrors host calling with "{}").
-const defJson = sandbox.__RNW_WIDGET_RENDER('{}', JSON.stringify({ widget: 'sample' }));
-const defTree = JSON.parse(defJson);
+// 3. No-args / default props path also renders (mirrors host calling with "{}").
+const def = runtime.render('{}', JSON.stringify({ widget: 'sample' }));
+check('default render succeeded', def.error === null);
+const defTree = JSON.parse(def.treeJson);
 const defGreeting = defTree?.[0]?.children?.[0]?.children?.[0]?.text;
 check('defaults render when props empty', defGreeting === 'Hello from React 👋');
 const defCount = defTree?.[0]?.children?.[1]?.children?.[1]?.children?.[0]?.text;
 check('count defaults to 0 with no storage', defCount === '0');
 
-// 6. Sanity: nothing logged an error during render or the valid invoke (the
+// 4. Sanity: nothing logged an error during render or the valid invoke (the
 //    deliberate unknown-action call afterwards is excluded via the snapshot).
 check(
   `no error logs during render/invoke (${errorsBeforeNegativeTest} errors)`,

@@ -45,6 +45,9 @@ public struct RNWidgetRenderOutput: Sendable {
 }
 
 public enum RNWidgetRuntime {
+  // Ignore hot reloads staged by older hosts with an incompatible bridge.
+  static let devBundleDirectory = "rnw-dev-v2"
+
   static let log = Logger(subsystem: "com.appsent.widget", category: "runtime")
 
   /// Optional production error hook invoked whenever a widget render fails (JS
@@ -69,7 +72,7 @@ public enum RNWidgetRuntime {
     if let container = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: RNWidgetStorage.appGroup) {
       let staged = container
-        .appendingPathComponent("rnw-dev", isDirectory: true)
+        .appendingPathComponent(devBundleDirectory, isDirectory: true)
         .appendingPathComponent("widget.bundle.js")
       if FileManager.default.fileExists(atPath: staged.path) {
         log.info("bundleURL: using staged dev bundle \(staged.path, privacy: .public)")

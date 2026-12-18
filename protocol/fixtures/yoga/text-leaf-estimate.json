@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout",
     "description": "Column root 200x100 containing one Text leaf whose basis size came from measureText('Hello',14)={width:39,height:19}. The measured estimate becomes width/height in the IR."
   },
   "input": {

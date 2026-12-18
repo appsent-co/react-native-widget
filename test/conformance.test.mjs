@@ -3,7 +3,7 @@
 // producer and deep-equals the live output against the committed file.
 //
 // Setup mirrors the fixture generator: same esbuild bundle, same yoga-layout
-// engine wired as __RNW_YOGA_LAYOUT, same mocked __RNW_FETCH, same TS helpers
+// engine wired as host.layout, same mocked host.fetch, same TS helpers
 // (styleToYoga / measureText / actions / loader). The order of operations is
 // load-bearing: defineAction / defineLoader mutate global registry state.
 //
@@ -11,13 +11,13 @@
 // is a human-readable description string, not executable code. Every key except
 // _meta is compared.
 //
-// If a fixture does not match current code, regenerate it (`pnpm fixtures`)
+// If a fixture does not match current code, regenerate it (`pnpm exec tsx scripts/generate-fixtures.mjs`)
 // after confirming the source change was intended.
 //
-// Run: node test/conformance.test.mjs   (or: pnpm conformance)
+// Run: pnpm conformance
 
 import { build } from 'esbuild';
-import vm from 'node:vm';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -26,6 +26,7 @@ import { bundleOptions, patchHermesInterop } from '../scripts/build-widget-bundl
 import { buildTimerTree } from '../scripts/timerFixture.mjs';
 import { buildImageTree } from '../scripts/imageFixture.mjs';
 import { createYogaLayoutFn } from './yogaExecutorNode.mjs';
+import { runWidgetBundle } from './widgetSandbox.mjs';
 
 import { styleToYoga } from '../packages/react-native-widget/src/layout/style.ts';
 import { measureText } from '../packages/react-native-widget/src/layout/measureText.ts';
@@ -39,25 +40,6 @@ const FIX = resolve(root, 'protocol/fixtures');
 let pass = 0;
 let fail = 0;
 
-function deepEqual(a, b) {
-  if (a === b) return true;
-  if (typeof a !== typeof b) return false;
-  if (a === null || b === null) return a === b;
-  if (typeof a !== 'object') {
-    // NaN is not equal to itself.
-    return a !== a && b !== b;
-  }
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  for (const k of ka) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
-    if (!deepEqual(a[k], b[k])) return false;
-  }
-  return true;
-}
-
 function readFixture(relPath) {
   return JSON.parse(readFileSync(resolve(FIX, relPath), 'utf8'));
 }
@@ -69,44 +51,22 @@ function withoutMeta(obj) {
   return rest;
 }
 
-/** Find the first differing path between live & expected (best-effort hint). */
-function diffPath(a, b, path = '') {
-  if (deepEqual(a, b)) return null;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
-    return `${path || '(root)'}: live=${JSON.stringify(a)} expected=${JSON.stringify(b)}`;
-  }
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of keys) {
-    const d = diffPath(a?.[k], b?.[k], path ? `${path}.${k}` : k);
-    if (d) return d;
-  }
-  return `${path || '(root)'}: shape mismatch`;
-}
-
 /**
  * Compare the live producer output against the committed fixture (minus _meta).
  * `relPath` is the fixture path; `live` is the freshly-produced object.
  */
 function conform(relPath, live) {
-  let expected;
   try {
-    expected = withoutMeta(readFixture(relPath));
-  } catch (e) {
-    fail++;
-    console.log(`FAIL  ${relPath}  (could not read fixture: ${e.message})`);
-    return;
-  }
-  // Round-trip the live value through JSON to match how the fixture was
-  // written: this drops `undefined`-valued keys exactly as the committed file
-  // does, so the compare reflects the on-disk wire shape.
-  const got = JSON.parse(JSON.stringify(withoutMeta(live)));
-  if (deepEqual(got, expected)) {
+    const expected = withoutMeta(readFixture(relPath));
+    // Round-trip to compare the JSON wire format without undefined keys or
+    // foreign prototypes from the VM context.
+    const got = JSON.parse(JSON.stringify(withoutMeta(live)));
+    assert.deepStrictEqual(got, expected);
     pass++;
     console.log(`PASS  ${relPath}`);
-  } else {
+  } catch (e) {
     fail++;
-    console.log(`FAIL  ${relPath}`);
-    console.log(`      first diff -> ${diffPath(got, expected)}`);
+    console.log(`FAIL  ${relPath}\n${e.message}`);
   }
 }
 
@@ -119,38 +79,26 @@ const FETCH_BODY = JSON.stringify({
 });
 const fetchCalls = [];
 
-const sandbox = {
-  __RNW_log: () => {},
-  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
-  queueMicrotask: (fn) => queueMicrotask(fn),
-  setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-  clearTimeout: (id) => clearTimeout(id),
-  setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-  clearInterval: (id) => clearInterval(id),
-  __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-  __RNW_FETCH: (url, optsJson) => {
+const { sandbox, runtime } = runWidgetBundle(code, {
+  async fetch(url, optsJson) {
     fetchCalls.push({ url, optsJson });
-    return Promise.resolve(
-      JSON.stringify({ ok: true, status: 200, headers: {}, body: FETCH_BODY })
-    );
+    return JSON.stringify({ ok: true, status: 200, headers: {}, body: FETCH_BODY });
   },
-};
-vm.createContext(sandbox);
-vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
+});
 
-// 2. nodes/*.json — __RNW_WIDGET_RENDER output (including Yoga frames).
+// 2. nodes/*.json — runtime.render output (including Yoga frames).
 {
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200 });
   const storageJson = '{}';
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson));
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   conform('nodes/sample.json', { args: { propsJson, optsJson, storageJson }, tree });
 }
 {
   const propsJson = '{}';
   const optsJson = '{}';
   const storageJson = '{}';
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson));
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   conform('nodes/sample-no-layout.json', { args: { propsJson, optsJson, storageJson }, tree });
 }
 {
@@ -158,21 +106,21 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'weather' });
   const storageJson = '{}';
   const dataJson = JSON.stringify({ city: 'Paris', tempF: 68, summary: 'Sunny' });
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson, dataJson));
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson, dataJson).treeJson);
   conform('nodes/weather.json', { args: { propsJson, optsJson, storageJson, dataJson }, tree });
 }
 {
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'weather' });
   const storageJson = '{}';
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson));
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   conform('nodes/weather-placeholder.json', { args: { propsJson, optsJson, storageJson }, tree });
 }
 {
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'does-not-exist' });
   const storageJson = '{}';
-  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson));
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   conform('nodes/error-unknown-widget.json', { args: { propsJson, optsJson, storageJson }, tree });
 }
 // Timer node: the self-ticking clock leaf. Its wire shape is type:'Timer'
@@ -321,21 +269,21 @@ for (const c of styleCases) {
   conform('styles/border-radius-passthrough.json', { input, resolved: resolveStyle(input) });
 }
 
-// 6. envelopes/*.json — invokeAction / __RNW_LOAD / fetch round-trips.
+// 6. envelopes/*.json — invokeAction / runtime.load / fetch round-trips.
 //    Order matters: defineAction/defineLoader mutate global registry state, so
 //    these cases must run in this exact sequence.
 {
   const name = 'increment';
   const paramsJson = '{"amount":5}';
   const storageJson = '{"count":9}';
-  const envelope = JSON.parse(sandbox.__RNW_ACTIONS.invoke(name, paramsJson, storageJson));
+  const envelope = JSON.parse(runtime.invokeAction(name, paramsJson, storageJson));
   conform('envelopes/invoke-increment.json', { args: { name, paramsJson, storageJson }, envelope });
 }
 {
   const name = 'does-not-exist';
   const paramsJson = '{}';
   const storageJson = '{}';
-  const envelope = JSON.parse(sandbox.__RNW_ACTIONS.invoke(name, paramsJson, storageJson));
+  const envelope = JSON.parse(runtime.invokeAction(name, paramsJson, storageJson));
   conform('envelopes/invoke-unknown.json', { args: { name, paramsJson, storageJson }, envelope });
 }
 {
@@ -356,7 +304,7 @@ for (const c of styleCases) {
     widget: 'weather',
   });
   const before = fetchCalls.length;
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   const fetchCall = fetchCalls[before];
   conform('envelopes/load-weather.json', {
     args: { widgetName, ctxJson },
@@ -368,13 +316,13 @@ for (const c of styleCases) {
 {
   const widgetName = 'default';
   const ctxJson = '{}';
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   conform('envelopes/load-no-loader.json', { args: { widgetName, ctxJson }, envelope });
 }
 {
   const widgetName = 'nope-not-a-widget';
   const ctxJson = '{}';
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   conform('envelopes/load-unknown-widget.json', { args: { widgetName, ctxJson }, envelope });
 }
 {
@@ -386,7 +334,7 @@ for (const c of styleCases) {
   conform('envelopes/load-unknown-loader.json', { args: { name, ctxJson: undefined }, envelope });
 }
 {
-  // fetch success: drive globalThis.fetch over the mocked __RNW_FETCH.
+  // fetch success: drive globalThis.fetch over the mocked host.fetch.
   const before = fetchCalls.length;
   const res = await sandbox.fetch('https://example.test/api', {
     method: 'POST',
@@ -403,20 +351,10 @@ for (const c of styleCases) {
   });
 }
 {
-  // fetch failure: a separate sandbox whose __RNW_FETCH returns {ok:false}.
-  const failSandbox = {
-    __RNW_log: () => {},
-    console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
-    queueMicrotask: (fn) => queueMicrotask(fn),
-    setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-    clearTimeout: (id) => clearTimeout(id),
-    setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-    clearInterval: (id) => clearInterval(id),
-    __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-    __RNW_FETCH: () => Promise.resolve(JSON.stringify({ ok: false, error: 'boom' })),
-  };
-  vm.createContext(failSandbox);
-  vm.runInContext(code, failSandbox, { filename: 'widget.bundle.js' });
+  // fetch failure: a separate sandbox whose host.fetch returns {ok:false}.
+  const { sandbox: failSandbox } = runWidgetBundle(code, {
+    fetch: async () => JSON.stringify({ ok: false, error: 'boom' }),
+  });
   let rejectedWith = null;
   try {
     await failSandbox.fetch('https://example.test/fail', { method: 'GET', headers: {} });
@@ -433,13 +371,12 @@ for (const c of styleCases) {
 // 7. abi/*.json — the call+return shapes from the ABI spec (round-trips).
 {
   const args = ['{"greeting":"On-device 👋"}', JSON.stringify({ width: 300, height: 200 }), '{"count":9}'];
-  const ret = JSON.parse(sandbox.__RNW_WIDGET_RENDER(...args));
+  const ret = runtime.render(...args);
   conform('abi/render-default-basic.json', {
-    fn: '__RNW_WIDGET_RENDER',
+    fn: '__RNWidget.runtime.render',
     direction: 'outbound (native calls JS)',
     argOrder: ['propsJson', 'optsJson', 'storageJson', 'dataJson?'],
     args,
-    returnIsBareArray: Array.isArray(ret),
     return: ret,
   });
 }
@@ -450,21 +387,20 @@ for (const c of styleCases) {
     '{}',
     JSON.stringify({ city: 'Paris', tempF: 68, summary: 'Sunny' }),
   ];
-  const ret = JSON.parse(sandbox.__RNW_WIDGET_RENDER(...args));
+  const ret = runtime.render(...args);
   conform('abi/render-with-data-4arg.json', {
-    fn: '__RNW_WIDGET_RENDER',
+    fn: '__RNWidget.runtime.render',
     direction: 'outbound (native calls JS)',
     argOrder: ['propsJson', 'optsJson', 'storageJson', 'dataJson'],
     args,
-    returnIsBareArray: Array.isArray(ret),
     return: ret,
   });
 }
 {
   const args = ['increment', '{"amount":7}', '{"count":0}'];
-  const ret = JSON.parse(sandbox.__RNW_ACTIONS.invoke(...args));
+  const ret = JSON.parse(runtime.invokeAction(...args));
   conform('abi/invoke-with-state.json', {
-    fn: '__RNW_ACTIONS.invoke',
+    fn: '__RNWidget.runtime.invokeAction',
     direction: 'outbound (native calls JS)',
     argOrder: ['name', 'paramsJson', 'storageJson'],
     args,
@@ -474,9 +410,9 @@ for (const c of styleCases) {
 }
 {
   const args = ['weather', JSON.stringify({ storage: { city: 'Paris' }, width: 300, height: 200, widget: 'weather' })];
-  const ret = JSON.parse(await sandbox.__RNW_LOAD(...args));
+  const ret = JSON.parse(await runtime.load(...args));
   conform('abi/load-weather.json', {
-    fn: '__RNW_LOAD',
+    fn: '__RNWidget.runtime.load',
     direction: 'outbound (native calls JS), async',
     argOrder: ['widgetName', 'ctxJson'],
     args,
@@ -485,11 +421,11 @@ for (const c of styleCases) {
   });
 }
 {
-  const weather = JSON.parse(sandbox.__RNW_WIDGET_POLICY('weather'));
-  const def = JSON.parse(sandbox.__RNW_WIDGET_POLICY('default'));
+  const weather = JSON.parse(runtime.getPolicy('weather'));
+  const def = JSON.parse(runtime.getPolicy('default'));
   conform('abi/policy.json', {
-    fn: '__RNW_WIDGET_POLICY',
-    direction: 'outbound (native calls JS) — but NO native caller exists yet',
+    fn: '__RNWidget.runtime.getPolicy',
+    direction: 'outbound (native calls JS)',
     argOrder: ['widgetName'],
     cases: [
       { args: ['weather'], return: weather },
@@ -518,7 +454,7 @@ for (const c of styleCases) {
     if (ok) {
       for (const e of entries) {
         const live = resolveColor(e.input) ?? null;
-        if (!deepEqual(live, e.expected)) {
+        if (live !== e.expected) {
           ok = false;
           console.log(
             `FAIL  ${relPath}  (${e.id}: resolveColor(${JSON.stringify(e.input)}) -> ` +
@@ -544,8 +480,7 @@ for (const c of styleCases) {
 console.log(`\n${pass} passed, ${fail} failed (${pass + fail} fixtures checked)`);
 if (fail > 0) {
   console.error('\nConformance FAILED: live code no longer reproduces the golden fixtures.');
-  console.error('By the conformance contract the FIXTURE/GENERATOR is wrong, never src/.');
-  console.error('Regenerate with `pnpm fixtures` after confirming the source change is intended.');
+  console.error('Regenerate with `pnpm exec tsx scripts/generate-fixtures.mjs` after confirming the source change is intended.');
   process.exit(1);
 } else {
   console.log('\nAll conformance fixtures reproduced by current code ✅');

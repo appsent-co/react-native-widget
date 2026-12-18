@@ -131,7 +131,7 @@ object ReactWidgetCenterEngine {
      * never triggers a reload (JS calls [reloadWidget] separately, mirroring iOS).
      *
      * The bundle is written to the single shared dev path
-     * `<filesDir>/rnw-dev/widget.bundle.js` ([devBundleFile]); the render path
+     * `<filesDir>/rnw-dev-v2/widget.bundle.js` ([devBundleFile]); the render path
      * ([HermesWidgetHost.bundleBytes]) prefers it under the same debuggable gate.
      * Full Hermes (hermes-android) compiles `.js` SOURCE directly, so the default
      * hot-reload path stages plain JS (no hermesc / `.hbc`); the host mmaps/reads
@@ -208,11 +208,11 @@ object ReactWidgetCenterEngine {
         parseObject(json, debuggable).toString()
 
     /** The single shared dev-bundle path the staged source is written to and the
-     *  render path reads from: `<filesDir>/rnw-dev/widget.bundle.js`. Mirrors the
-     *  iOS App-Group `rnw-dev/widget.bundle.js`. `internal` so [HermesWidgetHost]
+     *  render path reads from: `<filesDir>/rnw-dev-v2/widget.bundle.js`. Mirrors the
+     *  iOS App-Group `rnw-dev-v2/widget.bundle.js`. `internal` so [HermesWidgetHost]
      *  resolves the SAME path (one source of truth, no duplicated string). */
     internal fun devBundleFile(context: Context): File =
-        File(File(context.applicationContext.filesDir, "rnw-dev"), "widget.bundle.js")
+        File(File(context.applicationContext.filesDir, "rnw-dev-v2"), "widget.bundle.js")
 
     /** True only when the host app is debuggable (`FLAG_DEBUGGABLE`). The dev-bundle
      *  write AND read are gated on this — NOT a library `BuildConfig.DEBUG`, which

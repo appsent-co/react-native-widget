@@ -1,8 +1,5 @@
-// Node-test implementation of the `__RNW_YOGA_LAYOUT` engine primitive, backed
-// by the `yoga-layout` npm package. The native (Hermes) implementation in
-// HermesWidgetHost.cpp must mirror this IR -> Yoga mapping exactly — same
-// numeric enums, same setter precedence — so on-device layout matches what the
-// Node test asserts.
+// Implements host.layout with the yoga-layout npm package. Keep the mapping
+// and setter precedence aligned with native/host-core/src/YogaLayout.cpp.
 
 import Yoga from 'yoga-layout';
 

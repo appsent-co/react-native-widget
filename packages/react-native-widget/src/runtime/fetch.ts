@@ -1,7 +1,7 @@
 // Loaders and async actions can fetch through the native HTTP bridge.
-// Install this subset of fetch only when the host provides __RNW_FETCH.
+// Install this subset of fetch only when the host provides host.fetch.
 
-/** The JSON envelope `__RNW_FETCH` resolves to (the native side serializes the
+/** The JSON envelope `host.fetch` resolves to (the native side serializes the
  *  response into this). `body` is the response text; a non-2xx with `ok:false`
  *  or an `error` string is surfaced as a rejected fetch. */
 interface FetchEnvelope {
@@ -47,18 +47,11 @@ function makeResponse(env: FetchEnvelope): RNWResponse {
 
 type FetchFn = (url: string, init?: RNWFetchInit) => Promise<RNWResponse>;
 
-/** The globals this module reads/writes (its own typed view — avoids depending
- *  on the DOM lib's `fetch`/`Response` types, which the tsconfig doesn't load). */
-export interface FetchGlobals {
-  __RNW_FETCH?: (url: string, optsJson: string) => Promise<string> | string;
-  fetch?: FetchFn;
-}
+export type NativeFetch = (url: string, optsJson: string) => Promise<string> | string;
 
-/** Install `globalThis.fetch` backed by `__RNW_FETCH`, if the host provided the
- *  primitive and nothing else already defined `fetch`. No-op otherwise. */
-export function installFetch(g: FetchGlobals): void {
-  if (typeof g.__RNW_FETCH !== 'function' || typeof g.fetch === 'function') return;
-  const nativeFetch = g.__RNW_FETCH;
+export function installFetch(nativeFetch?: NativeFetch): void {
+  const g = globalThis as unknown as { fetch?: FetchFn };
+  if (!nativeFetch || typeof g.fetch === 'function') return;
 
   g.fetch = (url: string, init?: RNWFetchInit): Promise<RNWResponse> => {
     const optsJson = JSON.stringify({
@@ -73,7 +66,7 @@ export function installFetch(g: FetchGlobals): void {
       try {
         env = JSON.parse(envJson) as FetchEnvelope;
       } catch (e) {
-        throw new Error(`__RNW_FETCH returned non-JSON: ${String(e)}`);
+        throw new Error(`host.fetch returned non-JSON: ${String(e)}`);
       }
       if (env.ok === false || typeof env.error === 'string') {
         throw new Error(env.error ?? `fetch failed (HTTP ${env.status ?? '?'})`);

@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"does-not-exist\\\"}\", \"{}\")",
-    "description": "Requesting an unregistered widget name yields the fixed errorTree array (tags 1/2/3, View {padding:12,backgroundColor:#7F1D1D} > Text {color:#FECACA,fontSize:12} > text). Built WITHOUT a layout pass -> NO `layout` fields even though a cell size was provided. Still a bare array."
+    "producer": "globalThis.__RNWidget.runtime.render(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"does-not-exist\\\"}\", \"{}\").treeJson",
+    "description": "Requesting an unregistered widget name yields the fixed errorTree array (tags 1/2/3, View {padding:12,backgroundColor:#7F1D1D} > Text {color:#FECACA,fontSize:12} > text). Built WITHOUT a layout pass -> NO `layout` fields even though a cell size was provided. The treeJson field contains the error card."
   },
   "args": {
     "propsJson": "{}",

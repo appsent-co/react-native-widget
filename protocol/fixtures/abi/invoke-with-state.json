@@ -1,9 +1,9 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_ACTIONS.invoke(\"increment\", \"{\\\"amount\\\":7}\", \"{\\\"count\\\":0}\")",
-    "description": "__RNW_ACTIONS.invoke ABI: 0+7=7, handler writes storage -> {ok, result, state}. __RNW_ACTIONS is an OBJECT with an .invoke method; return is an ENVELOPE (not a bare array)."
+    "producer": "globalThis.__RNWidget.runtime.invokeAction(\"increment\", \"{\\\"amount\\\":7}\", \"{\\\"count\\\":0}\")",
+    "description": "runtime.invokeAction increments the count by 7 and returns {ok, result, state} as JSON."
   },
-  "fn": "__RNW_ACTIONS.invoke",
+  "fn": "__RNWidget.runtime.invokeAction",
   "direction": "outbound (native calls JS)",
   "argOrder": [
     "name",

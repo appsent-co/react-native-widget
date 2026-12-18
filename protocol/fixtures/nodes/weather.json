@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\", \"{}\", \"{\\\"city\\\":\\\"Paris\\\",\\\"tempF\\\":68,\\\"summary\\\":\\\"Sunny\\\"}\")",
+    "producer": "globalThis.__RNWidget.runtime.render(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\", \"{}\", \"{\\\"city\\\":\\\"Paris\\\",\\\"tempF\\\":68,\\\"summary\\\":\\\"Sunny\\\"}\").treeJson",
     "description": "WeatherWidget (registered as 'weather') at 300x200 dp WITH fixed loaded data {city:'Paris',tempF:68,summary:'Sunny'} injected as the `data` prop. Temperature text = '68°'. Captures styles + Yoga frames."
   },
   "args": {

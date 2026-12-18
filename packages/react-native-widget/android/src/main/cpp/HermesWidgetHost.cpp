@@ -205,7 +205,7 @@ bool ensureTextMeasurer(JNIEnv *env) {
 }
 
 // Owner-thread-only: YGNodeCalculateLayout invokes measure() synchronously
-// during __RNW_WIDGET_RENDER on the exact thread that entered JNI.
+// during runtime.render on the exact thread that entered JNI.
 struct AndroidTextMeasurer : rnwcore::TextMeasurer {
   JNIEnv *ownerEnv = nullptr;
 

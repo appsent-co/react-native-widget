@@ -3,7 +3,7 @@
 import { Component, createElement } from 'react';
 import { resolveColor } from '../packages/react-native-widget/src/reconciler/resolveStyle';
 import { styleToYoga } from '../packages/react-native-widget/src/layout/style';
-import { renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
+import { registerWidget, renderRegisteredWidget, renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
 import type { SerializedElement, SerializedNode } from '../packages/react-native-widget/src/reconciler/types';
 
 let failures = 0;
@@ -32,6 +32,15 @@ function Counter({ count }: { count: number }) {
     </View>
   );
 }
+
+// A standalone caller can supply layout without installing a Hermes host.
+registerWidget(() => <View />, 'standalone');
+const standalone = renderRegisteredWidget(
+  '{}', '{"widget":"standalone","width":90,"height":60}', undefined, undefined,
+  { engine: ({ nodes, width, height }) => nodes.map(() => ({ left: 0, top: 0, width: Number(width), height: Number(height) })) }
+);
+check('standalone layout uses the caller’s engine', JSON.parse(standalone)[0].layout.width === 90);
+check('standalone render creates no widget global', !('__RNWidget' in globalThis));
 
 const tree = renderWidgetOnce(<Counter count={3} />);
 // eslint-disable-next-line no-console

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200}\", \"{}\")",
+    "producer": "globalThis.__RNWidget.runtime.render(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200}\", \"{}\").treeJson",
     "description": "SampleWidget (the 'default' widget) at a 300x200 dp cell, default greeting, empty storage (count falls back to 0). Captures the nested View>Text/View(row)>Text+Text/Button>Text tree, the Button's action descriptor, style passthrough, and Yoga `layout` frames on every element node."
   },
   "args": {

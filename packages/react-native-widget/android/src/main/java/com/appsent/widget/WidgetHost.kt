@@ -12,7 +12,7 @@ data class WidgetSizeSpec(
 
 /**
  * Structured result of a single-boot render (+ policy read), eliminating the
- * second Hermes boot previously required to read `__RNW_WIDGET_POLICY` and
+ * second Hermes boot previously required to read `runtime.getPolicy` and
  * surfacing error status for last-known-good (LKG) fallback + error hooks.
  * When responsive multi-size rendering is requested, [sizeTrees] holds one
  * serialized tree JSON per requested [WidgetSizeSpec] in matching order.

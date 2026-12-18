@@ -1,7 +1,6 @@
-// Headless Hermes skips React Native's InitializeCore. Install the console
-// first so the scheduler, fetch and error handlers can report failures.
+// Install scheduling and error reporting before loading the reconciler.
 import './setupConsole';
-
+import { bridge } from './bridge';
 import { installFetch } from './fetch';
 
 interface HermesInternalShape {
@@ -105,6 +104,4 @@ g.HermesInternal?.enablePromiseRejectionTracker?.({
   },
 });
 
-installFetch(globalThis as unknown as Parameters<typeof installFetch>[0]);
-
-export {};
+installFetch(bridge?.host.fetch);

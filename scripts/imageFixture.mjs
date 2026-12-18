@@ -9,8 +9,7 @@
 // fixture is self-contained and does NOT depend on the esbuild image-asset import
 // (that import path is exercised by the bundle builds, not here). Everything is
 // fixed constants — no Date, no random — so the wire shape is byte-stable across
-// runs. The yoga engine is installed lazily inside the producer, so importing
-// this module has no side effects.
+// runs.
 
 import { createElement } from 'react';
 
@@ -32,15 +31,7 @@ export const IMAGE_SOURCE = {
 /** The cell the Image tree is laid out for. */
 export const IMAGE_CELL = { width: 300, height: 200 };
 
-/**
- * Produce the serialized Image tree (with Yoga frames). Installs the Node yoga
- * engine as `globalThis.__RNW_YOGA_LAYOUT` if none is present (computeLayout
- * reads it), leaving an already-installed engine untouched.
- */
 export function buildImageTree() {
-  if (typeof globalThis.__RNW_YOGA_LAYOUT !== 'function') {
-    globalThis.__RNW_YOGA_LAYOUT = createYogaLayoutFn();
-  }
   const element = createElement(
     View,
     { style: { padding: 8, backgroundColor: '#0F172A' } },
@@ -53,6 +44,6 @@ export function buildImageTree() {
     })
   );
   const tree = renderWidgetOnce(element);
-  computeLayout(tree, IMAGE_CELL.width, IMAGE_CELL.height);
+  computeLayout(tree, IMAGE_CELL.width, IMAGE_CELL.height, { engine: createYogaLayoutFn() });
   return tree;
 }

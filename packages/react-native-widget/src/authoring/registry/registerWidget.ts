@@ -8,7 +8,7 @@ export type WidgetComponent = ComponentType<Record<string, unknown>>;
 export const DEFAULT_WIDGET = 'default';
 
 /** Declarative refresh cadence. The native scheduler reads this (via
- *  `__RNW_WIDGET_POLICY`) and maps it to iOS TimelineReloadPolicy /
+ *  `runtime.getPolicy`) and maps it to iOS TimelineReloadPolicy /
  *  Android WorkManager. Omitted defaults to `{ kind: 'never' }`
  *  (tap/app-push-only). */
 export type RefreshPolicy =

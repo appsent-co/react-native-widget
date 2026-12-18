@@ -1,6 +1,6 @@
 // The layout pass. Walks a serialized widget tree, builds the neutral Yoga IR
-// (mapping RN styles + estimating text sizes), calls the engine primitive
-// `globalThis.__RNW_YOGA_LAYOUT` (native Yoga via JSI on-device, `yoga-layout`
+// (mapping RN styles + estimating text sizes), calls the supplied layout
+// engine (native Yoga via JSI on-device, `yoga-layout`
 // in Node tests), and annotates each node with its computed `layout` frame.
 //
 // Mutates the nodes in place. If no engine is installed it no-ops (logs once)
@@ -11,7 +11,7 @@ import { asRecord } from '../runtime/jsonSafe';
 import { DEFAULT_FONT_SIZE, measureText } from './measureText';
 import { finiteNumber, styleToYoga } from './style';
 import { FlexDirection } from './yogaEnums';
-import type { TextMeasureIR, YogaLayoutInput, YogaNodeIR, YogaStyleIR } from './types';
+import type { TextMeasureIR, YogaLayoutFn, YogaLayoutInput, YogaNodeIR, YogaStyleIR } from './types';
 
 // A timer has no static text. Reserve space for its ticking clock.
 const TIMER_PLACEHOLDER = '00:00:00';
@@ -63,6 +63,8 @@ function applyImageSize(style: YogaStyleIR, source: unknown): void {
 let warnedNoEngine = false;
 
 export interface ComputeLayoutOptions {
+  engine?: YogaLayoutFn;
+  supportsTextMeasurement?: boolean;
   /** System text scale factor (Dynamic Type on iOS / configuration.fontScale on
    *  Android). Defaults to 1. */
   fontScale?: number;
@@ -78,20 +80,20 @@ export function computeLayout(
   cellHeight: number,
   options?: ComputeLayoutOptions
 ): void {
-  const engine = globalThis.__RNW_YOGA_LAYOUT;
+  const engine = options?.engine;
   if (typeof engine !== 'function') {
     if (!warnedNoEngine) {
       warnedNoEngine = true;
       // eslint-disable-next-line no-console
       console.warn(
-        '[react-native-widget] no __RNW_YOGA_LAYOUT engine installed — ' +
+        '[react-native-widget] no layout engine supplied — ' +
           'skipping layout pass (native adapter uses style sizes).'
       );
     }
     return;
   }
 
-  const nativeTextMeasure = globalThis.__RNW_YOGA_TEXT_MEASURE === true;
+  const nativeTextMeasure = options?.supportsTextMeasurement === true;
   const scale = finiteNumber(options?.fontScale);
   const fontScale = scale !== undefined && scale > 0 ? scale : 1;
 

@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "producer": "await globalThis.__RNW_LOAD(\"nope-not-a-widget\", \"{}\")",
-    "description": "Unknown widget name has no loader binding -> treated as no-loader -> {ok:true, data:null} (NOT a hard error). Subtle branch in headless.ts __RNW_LOAD."
+    "producer": "await globalThis.__RNWidget.runtime.load(\"nope-not-a-widget\", \"{}\")",
+    "description": "Unknown widget name has no loader binding -> treated as no-loader -> {ok:true, data:null} (NOT a hard error). This is the no-loader branch in runtime.load."
   },
   "args": {
     "widgetName": "nope-not-a-widget",

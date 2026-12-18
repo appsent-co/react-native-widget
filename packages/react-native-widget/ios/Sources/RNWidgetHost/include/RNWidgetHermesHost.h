@@ -1,6 +1,6 @@
 // Objective-C facade over the one-shot Hermes widget host. Every call boots a
 // fresh Hermes runtime, installs the host globals (console, scheduling,
-// `__RNW_YOGA_LAYOUT` with CoreText text measurement), evaluates the widget
+// `host.layout` with CoreText text measurement), evaluates the widget
 // bundle, calls the registered JS entry, and discards the runtime. The contract
 // is a plain `string -> string`, and the JS bundle references no host API.
 // Swift talks to this via the bridging header.
@@ -10,7 +10,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Structured result from a single-boot render (+ policy read), eliminating the
-/// second Hermes boot previously required to read `__RNW_WIDGET_POLICY` and
+/// second Hermes boot previously required to read `runtime.getPolicy` and
 /// surfacing structured error status for last-known-good (LKG) fallback + error
 /// hooks in production.
 @interface RNWRenderResult : NSObject
@@ -116,7 +116,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// Data-driven render: run the widget's async `defineLoader` (which may
 /// `await fetch(...)`, backed natively by NSURLSession + an async pump), then
 /// render with the loaded data injected as the 4th `data` arg of
-/// `__RNW_WIDGET_RENDER`.
+/// `runtime.render`.
 + (NSString *)loadAndRenderWithBundlePath:(NSString *)bundlePath
                                     props:(nullable NSString *)propsJson
                                widgetName:(nullable NSString *)widgetName

@@ -33,24 +33,23 @@ struct TestHttp : HttpClient {
 
 // Echo the render arguments across JSI, including the optional loader result.
 constexpr auto kBundle = R"JS(
+  globalThis.__RNWidget.runtime = {};
   var loads = 0;
-  globalThis.__RNW_ACTIONS = {
-    invoke: function(name, params, storage) {
-      if (name === "sync") return JSON.stringify([params, storage]);
-      return globalThis.__RNW_FETCH(name, "{}");
-    }
+  globalThis.__RNWidget.runtime.invokeAction = function(name, params, storage) {
+    if (name === "sync") return JSON.stringify([params, storage]);
+    return globalThis.__RNWidget.host.fetch(name, "{}");
   };
-  globalThis.__RNW_LOAD = function(name, ctx) {
+  globalThis.__RNWidget.runtime.load = function(name, ctx) {
     ++loads;
     return Promise.resolve(JSON.stringify({ok:true, data:JSON.parse(ctx)}));
   };
-  globalThis.__RNW_WIDGET_RENDER = function(props, options, storage, data) {
+  globalThis.__RNWidget.runtime.render = function(props, options, storage, data) {
     var o = JSON.parse(options);
-    globalThis.__RNW_LAST_ERROR = o.width === 404 ? "bad size" : null;
-    return JSON.stringify([o.width, o.height, o.widget, o.family, o.colorScheme,
-                           o.fontScale, o.config, arguments.length, data && JSON.parse(data)]);
+    var error = o.width === 404 ? "bad size" : null;
+    return {error: error, treeJson: JSON.stringify([o.width, o.height, o.widget, o.family, o.colorScheme,
+                           o.fontScale, o.config, arguments.length, data && JSON.parse(data)])};
   };
-  globalThis.__RNW_WIDGET_POLICY = function(name) {
+  globalThis.__RNWidget.runtime.getPolicy = function(name) {
     return JSON.stringify([name, loads]);
   };
 )JS";
@@ -59,6 +58,20 @@ int main() {
   TestLogger logger;
   PlatformHost host;
   host.logger = &logger;
+  // Exercise the production JS bundle and native Yoga together. A mock alone
+  // cannot catch drift between the bundled entry points and the dispatcher.
+  auto example = mmapFile("../../../../example/android/app/src/main/assets/widget.bundle.js");
+  assert(example);
+  RenderOpts sample;
+  sample.width = 300;
+  sample.height = 200;
+  sample.widgetName = "sample";
+  auto rendered = Dispatcher(example, host).renderWithPolicy("{}", sample, "{}");
+  assert(rendered.ok && rendered.treeJson.find("\"layout\"") != std::string::npos);
+
+  auto legacy = Dispatcher(bufferFromBytes("void 0;"), host).renderWithPolicy("", sample, "");
+  assert(!legacy.ok && legacy.error.find("Rebuild the widget bundle") != std::string::npos);
+
   Dispatcher dispatcher(bufferFromBytes(kBundle), host);
   RenderOpts opts;
   opts.width = 150.9;

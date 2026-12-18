@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\", \"{}\")",
+    "producer": "globalThis.__RNWidget.runtime.render(\"{}\", \"{\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\", \"{}\").treeJson",
     "description": "WeatherWidget with NO data (4th arg omitted) -> first-display placeholder: View>Text('Loading weather…'), plus Yoga frames at 300x200."
   },
   "args": {

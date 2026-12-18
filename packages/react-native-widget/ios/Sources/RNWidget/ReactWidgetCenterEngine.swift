@@ -75,7 +75,7 @@ public enum ReactWidgetCenterEngine {
         "stageDevBundle: App Group '\(RNWidgetStorage.appGroup, privacy: .public)' container unavailable; cannot stage dev bundle")
       return
     }
-    let devDir = container.appendingPathComponent("rnw-dev", isDirectory: true)
+    let devDir = container.appendingPathComponent(RNWidgetRuntime.devBundleDirectory, isDirectory: true)
     let bundleURL = devDir.appendingPathComponent("widget.bundle.js")
     do {
       try FileManager.default.createDirectory(

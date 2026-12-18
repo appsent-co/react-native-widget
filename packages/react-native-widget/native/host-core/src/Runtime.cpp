@@ -53,6 +53,7 @@ std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
   jsi::Runtime& rt = *runtime;
 
   // Pure JSI host-global installers, safe on the lean VM.
+  installWidgetBridge(rt);
   installConsole(rt, logger);
   installScheduling(rt);
   installYogaLayout(rt, textMeasurer);

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "await globalThis.__RNW_LOAD(\"default\", \"{}\")",
+    "producer": "await globalThis.__RNWidget.runtime.load(\"default\", \"{}\")",
     "description": "No-op load: the default widget declares no loader -> {ok:true, data:null} (NOT an error)."
   },
   "args": {

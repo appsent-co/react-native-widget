@@ -1,6 +1,7 @@
 // Host function mapping a Yoga node IR to computed Frame[] via the Yoga C API.
 
 #include "rnwcore/Yoga.h"
+#include "rnwcore/HostGlobals.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -179,11 +180,11 @@ YGSize rnwMeasureTextFunc(YGNodeConstRef node, float width,
 
 void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer) {
   if (textMeasurer != nullptr) {
-    rt.global().setProperty(rt, "__RNW_YOGA_TEXT_MEASURE", jsi::Value(true));
+    widgetHost(rt).setProperty(rt, "supportsTextMeasurement", jsi::Value(true));
   }
 
   auto fn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_YOGA_LAYOUT"), 1,
+      rt, jsi::PropNameID::forAscii(rt, "host.layout"), 1,
       [textMeasurer](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
                      size_t count) -> jsi::Value {
         if (count < 1 || !args[0].isObject()) return jsi::Array(rt, 0);
@@ -281,7 +282,7 @@ void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer) {
         }
         return result;  // ~NodeBag frees every node exactly once.
       });
-  rt.global().setProperty(rt, "__RNW_YOGA_LAYOUT", fn);
+  widgetHost(rt).setProperty(rt, "layout", fn);
 }
 
 }  // namespace rnwcore

@@ -1,10 +1,33 @@
 #include "rnwcore/HostGlobals.h"
 
+#include <stdexcept>
 #include <string>
 
 #include "rnwcore/AsyncPump.h"  // LoadState / Pending / Mailbox / kFetchBudget…
 
 namespace rnwcore {
+
+namespace {
+constexpr char kBridgeName[] = "__RNWidget";
+}  // namespace
+
+void installWidgetBridge(jsi::Runtime& rt) {
+  jsi::Object bridge(rt);
+  bridge.setProperty(rt, "host", jsi::Object(rt));
+  rt.global().setProperty(rt, kBridgeName, bridge);
+}
+
+jsi::Object widgetHost(jsi::Runtime& rt) {
+  return rt.global().getPropertyAsObject(rt, kBridgeName).getPropertyAsObject(rt, "host");
+}
+
+jsi::Object widgetRuntime(jsi::Runtime& rt) {
+  auto runtime = rt.global().getPropertyAsObject(rt, kBridgeName).getProperty(rt, "runtime");
+  if (!runtime.isObject()) {
+    throw std::runtime_error("Missing widget runtime. Rebuild the widget bundle with this version of react-native-widget.");
+  }
+  return runtime.asObject(rt);
+}
 
 // Build globalThis.console through the JSI API rather than evaluating a source
 // snippet: a lean (compiler-stripped) Hermes VM cannot compile JS source, so
@@ -13,32 +36,12 @@ namespace rnwcore {
 void installConsole(jsi::Runtime& rt, Logger& logger) {
   Logger* loggerPtr = &logger;
 
-  auto logFn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_log"), 2,
-      [loggerPtr](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
-                  size_t count) -> jsi::Value {
-        if (count < 2 || !args[0].isString() || !args[1].isString()) {
-          return jsi::Value::undefined();
-        }
-        const std::string level = args[0].getString(rt).utf8(rt);
-        const std::string message = args[1].getString(rt).utf8(rt);
-        Logger::Level lvl = Logger::Level::Info;
-        if (level == "warn") {
-          lvl = Logger::Level::Warn;
-        } else if (level == "error") {
-          lvl = Logger::Level::Error;
-        }
-        loggerPtr->log(lvl, message);
-        return jsi::Value::undefined();
-      });
-  rt.global().setProperty(rt, "__RNW_log", logFn);
-
   // console.log/info -> Info/Log, warn -> Warn, error -> Error.
   auto makeLevel = [loggerPtr](jsi::Runtime& rt, const char* level,
                                Logger::Level lvl) -> jsi::Function {
     return jsi::Function::createFromHostFunction(
         rt, jsi::PropNameID::forAscii(rt, level), 1,
-        [loggerPtr, lvl, name = std::string(level)](
+        [loggerPtr, lvl](
             jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
             size_t count) -> jsi::Value {
           std::string msg;
@@ -117,12 +120,12 @@ void installScheduling(jsi::Runtime& rt) {
              size_t) -> jsi::Value { return jsi::Value(0); }));
 }
 
-// __RNW_FETCH async fetch transport seam.
+// host.fetch async fetch transport seam.
 
 namespace {
 
 // Build a resolved Promise of the given envelope JSON (early-return paths). The
-// JS fetch polyfill Promise.resolve()s the __RNW_FETCH result either way, so a
+// JS fetch polyfill Promise.resolve()s the host.fetch result either way, so a
 // pre-resolved Promise<string> is indistinguishable from the async path.
 jsi::Value resolvedEnvelope(jsi::Runtime& rt, const char* envelope) {
   jsi::Object promiseCtor = rt.global().getPropertyAsObject(rt, "Promise");
@@ -141,7 +144,7 @@ void installFetch(jsi::Runtime& rt, LoadState& loadState, HttpClient& http,
   HttpClient* httpPtr = &http;
 
   auto fn = jsi::Function::createFromHostFunction(
-      rt, jsi::PropNameID::forAscii(rt, "__RNW_FETCH"), 2,
+      rt, jsi::PropNameID::forAscii(rt, "host.fetch"), 2,
       [state, httpPtr](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
                        size_t count) -> jsi::Value {
         if (count < 1 || !args[0].isString())
@@ -183,7 +186,7 @@ void installFetch(jsi::Runtime& rt, LoadState& loadState, HttpClient& http,
         httpPtr->start(id, url, opts, state->mailbox);
         return promise;
       });
-  rt.global().setProperty(rt, "__RNW_FETCH", fn);
+  widgetHost(rt).setProperty(rt, "fetch", fn);
 }
 
 }  // namespace rnwcore

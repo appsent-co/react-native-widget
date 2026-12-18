@@ -36,8 +36,8 @@ struct NodeBag {
   }
 };
 
-// Install globalThis.__RNW_YOGA_LAYOUT(ir) -> Frame[]. When `textMeasurer` is
-// non-null, also sets `globalThis.__RNW_YOGA_TEXT_MEASURE = true` and attaches
+// Install globalThis.__RNWidget.host.layout(ir) -> Frame[]. When `textMeasurer` is
+// non-null, also sets `globalThis.__RNWidget.host.supportsTextMeasurement = true` and attaches
 // `YGNodeSetMeasureFunc` on every leaf node carrying `textMeasure`, delegating
 // to CoreText (iOS) or StaticLayout (Android).
 void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer = nullptr);

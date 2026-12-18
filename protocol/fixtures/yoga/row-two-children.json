@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout",
     "description": "Row root cell 200x100 with a fixed 50x40 box + a flex:1 box. Exercises FlexDirection.Row=2 and flex shorthand expansion (grow1/shrink1/basis0)."
   },
   "input": {

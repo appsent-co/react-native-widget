@@ -1,9 +1,9 @@
 {
   "_meta": {
-    "producer": "await globalThis.__RNW_LOAD(\"weather\", \"{\\\"storage\\\":{\\\"city\\\":\\\"Paris\\\"},\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\")  // with a FIXED mocked __RNW_FETCH",
-    "description": "__RNW_LOAD ABI: async, Promise<string> resolving a LoadResult ENVELOPE {ok, data}. ctxJson as native builds it (storage/width/height/widget; NO props — see divergence). Never rejects."
+    "producer": "await globalThis.__RNWidget.runtime.load(\"weather\", \"{\\\"storage\\\":{\\\"city\\\":\\\"Paris\\\"},\\\"width\\\":300,\\\"height\\\":200,\\\"widget\\\":\\\"weather\\\"}\")  // with a FIXED mocked host.fetch",
+    "description": "runtime.load ABI: async, Promise<string> resolving a LoadResult ENVELOPE {ok, data}. ctxJson as native builds it (storage/width/height/widget; NO props — see divergence). Never rejects."
   },
-  "fn": "__RNW_LOAD",
+  "fn": "__RNWidget.runtime.load",
   "direction": "outbound (native calls JS), async",
   "argOrder": [
     "widgetName",

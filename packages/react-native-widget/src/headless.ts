@@ -6,7 +6,7 @@
 //   registerWidget(MyWidget);
 //
 // Importing this module (a) installs the runtime polyfills as a side effect and
-// (b) installs the `globalThis.__RNW_*` entries the native Hermes host calls
+// (b) installs the `__RNWidget.runtime` entries the native Hermes host calls
 // after evaluating the bundle.
 
 import './runtime/polyfills';

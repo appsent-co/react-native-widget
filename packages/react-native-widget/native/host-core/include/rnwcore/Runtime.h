@@ -22,7 +22,7 @@ class RuntimeCradle {
   static std::unique_ptr<RuntimeCradle> boot(
       std::shared_ptr<const jsi::Buffer> buffer, const char* sourceURL,
       const VmConfig& vm, Logger& logger,
-      HttpClient* http = nullptr,        // nullptr => no __RNW_FETCH installed
+      HttpClient* http = nullptr,        // nullptr => no host.fetch installed
       LoadState* loadState = nullptr,    // nullptr unless async fetch enabled
       const TransportTimeouts& transport = TransportTimeouts{},
       TextMeasurer* textMeasurer = nullptr);

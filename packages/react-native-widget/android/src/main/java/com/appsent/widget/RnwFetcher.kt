@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * HTTP backend for the widget fetch pump. The C++ host's `__RNW_FETCH` up-calls
+ * HTTP backend for the widget fetch pump. The C++ host's `host.fetch` up-calls
  * [start]; OkHttp runs the request on its own dispatcher threads and the callback
  * down-calls [nativeFetchComplete] with the response envelope. This object is the
  * only place a network thread touches Kotlin/JNI.
@@ -57,7 +57,7 @@ object RnwFetcher {
     @JvmStatic
     external fun nativeFetchComplete(token: Long, id: Long, envelope: ByteArray)
 
-    /** Start a request (up-called from C++ `__RNW_FETCH` on the owner thread). */
+    /** Start a request (up-called from C++ `host.fetch` on the owner thread). */
     @JvmStatic
     fun start(token: Long, id: Long, url: String, optsJson: String) {
         try {

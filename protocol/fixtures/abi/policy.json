@@ -1,10 +1,10 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_POLICY('weather') / ('default')",
-    "description": "__RNW_WIDGET_POLICY ABI: returns a RefreshPolicy JSON. weather=periodic 30m (1800000ms), default=never. NOTE: this entry has ZERO native callers today (grep across android/ ios/ finds none) — the scheduler that would consume it is unbuilt. Fixture documents the JS surface only."
+    "producer": "globalThis.__RNWidget.runtime.getPolicy('weather') / ('default')",
+    "description": "runtime.getPolicy returns a refresh policy as JSON. Weather refreshes every 30 minutes and the default widget never refreshes automatically."
   },
-  "fn": "__RNW_WIDGET_POLICY",
-  "direction": "outbound (native calls JS) — but NO native caller exists yet",
+  "fn": "__RNWidget.runtime.getPolicy",
+  "direction": "outbound (native calls JS)",
   "argOrder": [
     "widgetName"
   ],

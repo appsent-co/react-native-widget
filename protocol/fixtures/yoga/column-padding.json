@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout",
     "description": "Column root 200x100 with padding:{all:10} and one flex:1 child. Verifies Yoga bakes parent padding into the child border-box origin."
   },
   "input": {

@@ -1,21 +1,20 @@
 // Golden fixture generator. Every fixture is produced by executing the real
 // code via two paths:
 //   (1) The esbuild widget bundle, evaluated in a bare `vm` context that mimics
-//       Hermes (same globals, the yoga-layout engine wired as __RNW_YOGA_LAYOUT,
-//       a fixed mocked __RNW_FETCH). Drives the native ABI: __RNW_WIDGET_RENDER /
-//       __RNW_ACTIONS.invoke / __RNW_LOAD / __RNW_WIDGET_POLICY / globalThis.fetch.
+//       Hermes (same globals, the yoga-layout engine wired as host.layout,
+//       a fixed mocked host.fetch). Drives the native ABI: runtime.render /
+//       runtime.invokeAction / runtime.load / runtime.getPolicy / globalThis.fetch.
 //   (2) The TS modules imported directly (this file runs under `tsx`) for the
 //       pure helpers: styleToYoga, measureText, defineAction/invokeAction,
 //       defineLoader/runLoader, and the raw yoga-layout engine for layout cases.
 //
-// Determinism: no Date, no Math.random, no network; __RNW_FETCH is a fixed mock.
+// Determinism: no Date, no Math.random, no network; host.fetch is a fixed mock.
 // Object keys in every captured value are preserved in insertion order so the
 // pretty-printed JSON is byte-stable across runs.
 //
-// Run: pnpm fixtures   (or: node_modules/.bin/tsx scripts/generate-fixtures.mjs)
+// Run: pnpm exec tsx scripts/generate-fixtures.mjs
 
 import { build } from 'esbuild';
-import vm from 'node:vm';
 import { mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, relative } from 'node:path';
@@ -24,6 +23,7 @@ import { bundleOptions, patchHermesInterop } from './build-widget-bundle.mjs';
 import { buildTimerTree } from './timerFixture.mjs';
 import { buildImageTree } from './imageFixture.mjs';
 import { createYogaLayoutFn } from '../test/yogaExecutorNode.mjs';
+import { runWidgetBundle } from '../test/widgetSandbox.mjs';
 
 // Real TS modules (this file is executed by tsx, so .ts imports resolve).
 import { styleToYoga } from '../packages/react-native-widget/src/layout/style.ts';
@@ -55,38 +55,24 @@ const FETCH_BODY = JSON.stringify({
 });
 const fetchCalls = [];
 
-const sandbox = {
-  __RNW_log: () => {},
-  console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
-  queueMicrotask: (fn) => queueMicrotask(fn),
-  setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-  clearTimeout: (id) => clearTimeout(id),
-  setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-  clearInterval: (id) => clearInterval(id),
-  __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-  __RNW_FETCH: (url, optsJson) => {
+const { sandbox, runtime } = runWidgetBundle(code, {
+  async fetch(url, optsJson) {
     fetchCalls.push({ url, optsJson });
-    return Promise.resolve(
-      JSON.stringify({ ok: true, status: 200, headers: {}, body: FETCH_BODY })
-    );
+    return JSON.stringify({ ok: true, status: 200, headers: {}, body: FETCH_BODY });
   },
-};
-vm.createContext(sandbox);
-vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
+});
 
 // ---------------------------------------------------------------------------
-// 2. nodes/*.json — real __RNW_WIDGET_RENDER output (incl. attached Yoga frames)
+// 2. nodes/*.json — real runtime.render output (incl. attached Yoga frames)
 // ---------------------------------------------------------------------------
 {
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200 });
   const storageJson = '{}';
-  const tree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson)
-  );
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   writeFixture('nodes/sample.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.render(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}).treeJson`,
       description:
         "SampleWidget (the 'default' widget) at a 300x200 dp cell, default greeting, empty storage (count falls back to 0). Captures the nested View>Text/View(row)>Text+Text/Button>Text tree, the Button's action descriptor, style passthrough, and Yoga `layout` frames on every element node.",
     },
@@ -99,12 +85,10 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   const propsJson = '{}';
   const optsJson = '{}';
   const storageJson = '{}';
-  const tree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson)
-  );
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   writeFixture('nodes/sample-no-layout.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.render(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}).treeJson`,
       description:
         'Same SampleWidget but opts omit width/height -> computeLayout is skipped, so every node lacks the `layout` field. Proves layout is an additive post-pass, not part of serialization.',
     },
@@ -118,12 +102,10 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'weather' });
   const storageJson = '{}';
   const dataJson = JSON.stringify({ city: 'Paris', tempF: 68, summary: 'Sunny' });
-  const tree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson, dataJson)
-  );
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson, dataJson).treeJson);
   writeFixture('nodes/weather.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}, ${JSON.stringify(dataJson)})`,
+      producer: `globalThis.__RNWidget.runtime.render(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}, ${JSON.stringify(dataJson)}).treeJson`,
       description:
         "WeatherWidget (registered as 'weather') at 300x200 dp WITH fixed loaded data {city:'Paris',tempF:68,summary:'Sunny'} injected as the `data` prop. Temperature text = '68°'. Captures styles + Yoga frames.",
     },
@@ -136,12 +118,10 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'weather' });
   const storageJson = '{}';
-  const tree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson)
-  );
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   writeFixture('nodes/weather-placeholder.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.render(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}).treeJson`,
       description:
         "WeatherWidget with NO data (4th arg omitted) -> first-display placeholder: View>Text('Loading weather…'), plus Yoga frames at 300x200.",
     },
@@ -154,22 +134,19 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   const propsJson = '{}';
   const optsJson = JSON.stringify({ width: 300, height: 200, widget: 'does-not-exist' });
   const storageJson = '{}';
-  const tree = JSON.parse(
-    sandbox.__RNW_WIDGET_RENDER(propsJson, optsJson, storageJson)
-  );
+  const tree = JSON.parse(runtime.render(propsJson, optsJson, storageJson).treeJson);
   writeFixture('nodes/error-unknown-widget.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.render(${JSON.stringify(propsJson)}, ${JSON.stringify(optsJson)}, ${JSON.stringify(storageJson)}).treeJson`,
       description:
-        'Requesting an unregistered widget name yields the fixed errorTree array (tags 1/2/3, View {padding:12,backgroundColor:#7F1D1D} > Text {color:#FECACA,fontSize:12} > text). Built WITHOUT a layout pass -> NO `layout` fields even though a cell size was provided. Still a bare array.',
+        'Requesting an unregistered widget name yields the fixed errorTree array (tags 1/2/3, View {padding:12,backgroundColor:#7F1D1D} > Text {color:#FECACA,fontSize:12} > text). Built WITHOUT a layout pass -> NO `layout` fields even though a cell size was provided. The treeJson field contains the error card.',
     },
     args: { propsJson, optsJson, storageJson },
     tree,
   });
 }
 // Timer nodes: self-ticking clock leaves. Produced by the reconciler and the
-// same yoga engine the bundle uses (installed on globalThis as __RNW_YOGA_LAYOUT
-// for computeLayout). Records the wire shape both natives map to a self-updating
+// same Yoga engine the bundle uses. Both platforms map these to a self-updating
 // view — iOS Text(timerInterval:)/.timer, Android Chronometer — with no reload,
 // timeline entry, or refresh budget.
 {
@@ -177,7 +154,7 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   writeFixture('nodes/timer.json', {
     _meta: {
       producer:
-        'renderWidgetOnce(<View><Timer to=…/><Timer from=…/></View>); computeLayout(tree, 300, 200)  // packages/reconciler + packages/layout, same yoga engine as the bundle',
+        'renderWidgetOnce(<View><Timer to=…/><Timer from=…/></View>); computeLayout(tree, 300, 200, { engine: createYogaLayoutFn() })',
       description:
         "A View containing two self-ticking Timer leaves at a 300x200 dp cell: a COUNTDOWN (type:'Timer', props.to=1750000060000 epoch ms) and a COUNT-UP (props.from=1750000000000). Timer is a PURE data node — no callbacks, only {to?|from?, style?}. Both natives map it to a view that updates itself every second with NO Hermes reload / new timeline entry / refresh budget: iOS Text(timerInterval:countsDown:)/Text(_,style:.timer), Android Chronometer (+setChronometerCountDown for `to`). A Timer is laid out as a measured text-leaf (placeholder '00:00:00'), so it carries a `layout` frame like Text.",
     },
@@ -186,8 +163,7 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   });
 }
 // Image node: a static image leaf. Produced by the reconciler and the same yoga
-// engine the bundle uses (installed on globalThis as __RNW_YOGA_LAYOUT for
-// computeLayout). The source is an INLINE data-URI object (the canonical 16x16
+// engine the bundle uses. The source is an inline data-URI object (the canonical 16x16
 // PNG) so the fixture is self-contained and never depends on the esbuild
 // image-asset import. Records the wire shape both natives paint into the
 // Yoga-computed frame: iOS SwiftUI Image, Android ImageView in the RemoteViews.
@@ -196,7 +172,7 @@ vm.runInContext(code, sandbox, { filename: 'widget.bundle.js' });
   writeFixture('nodes/image.json', {
     _meta: {
       producer:
-        "renderWidgetOnce(<View><Image source={{uri:'data:…',width:16,height:16,scale:1}} resizeMode='cover' style={{width:48,height:48}}/></View>); computeLayout(tree, 300, 200)  // packages/reconciler + packages/layout, same yoga engine as the bundle",
+        "renderWidgetOnce(<View><Image source={{uri:'data:…',width:16,height:16,scale:1}} resizeMode='cover' style={{width:48,height:48}}/></View>); computeLayout(tree, 300, 200, { engine: createYogaLayoutFn() })",
       description:
         "A View containing one static Image leaf at a 300x200 dp cell. type:'Image' is a PURE data node — no callbacks, only {source, resizeMode?, style?}. `source` is the LOCKED object shape {uri (data:image/png;base64 of the canonical 16x16 PNG), width:16, height:16, scale:1}; resizeMode:'cover' (the RN default). The Image is a MEASURED LEAF: its basis would be the source display size (width/scale x height/scale = 16x16 dp), but the explicit style {width:48,height:48} OVERRIDES it, so the `layout` frame is 48x48. Both natives paint the decoded bytes into that frame as the view's EXPLICIT size (not wrap_content): iOS SwiftUI Image, Android ImageView in the RemoteViews. source/resizeMode pass through serialization untouched (not color keys, not functions).",
     },
@@ -307,7 +283,7 @@ for (const c of yogaCases) {
   const frames = yogaEngine(c.input);
   writeFixture(`yoga/${c.file}.json`, {
     _meta: {
-      producer: 'createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT',
+      producer: 'createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout',
       description: c.description,
     },
     input: c.input,
@@ -421,17 +397,17 @@ for (const c of styleCases) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. envelopes/*.json — real invokeAction / __RNW_LOAD / fetch round-trips.
+// 6. envelopes/*.json — real invokeAction / runtime.load / fetch round-trips.
 // ---------------------------------------------------------------------------
-// invoke: increment over storage (via the bundle's __RNW_ACTIONS.invoke).
+// invoke: increment over storage (via the bundle's runtime.invokeAction).
 {
   const name = 'increment';
   const paramsJson = '{"amount":5}';
   const storageJson = '{"count":9}';
-  const envelope = JSON.parse(sandbox.__RNW_ACTIONS.invoke(name, paramsJson, storageJson));
+  const envelope = JSON.parse(runtime.invokeAction(name, paramsJson, storageJson));
   writeFixture('envelopes/invoke-increment.json', {
     _meta: {
-      producer: `globalThis.__RNW_ACTIONS.invoke(${JSON.stringify(name)}, ${JSON.stringify(paramsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.invokeAction(${JSON.stringify(name)}, ${JSON.stringify(paramsJson)}, ${JSON.stringify(storageJson)})`,
       description:
         "Action happy path: example 'increment' handler does current(9)+by(5)=14, writes storage -> dirty -> {ok:true, result:{count:14}, state:{count:14}}.",
     },
@@ -444,10 +420,10 @@ for (const c of styleCases) {
   const name = 'does-not-exist';
   const paramsJson = '{}';
   const storageJson = '{}';
-  const envelope = JSON.parse(sandbox.__RNW_ACTIONS.invoke(name, paramsJson, storageJson));
+  const envelope = JSON.parse(runtime.invokeAction(name, paramsJson, storageJson));
   writeFixture('envelopes/invoke-unknown.json', {
     _meta: {
-      producer: `globalThis.__RNW_ACTIONS.invoke(${JSON.stringify(name)}, ${JSON.stringify(paramsJson)}, ${JSON.stringify(storageJson)})`,
+      producer: `globalThis.__RNWidget.runtime.invokeAction(${JSON.stringify(name)}, ${JSON.stringify(paramsJson)}, ${JSON.stringify(storageJson)})`,
       description: 'Action failure path: unknown action name -> {ok:false, error} with no result/state.',
     },
     args: { name, paramsJson, storageJson },
@@ -483,13 +459,13 @@ for (const c of styleCases) {
     widget: 'weather',
   });
   const before = fetchCalls.length;
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   const fetchCall = fetchCalls[before]; // the call this load triggered
   writeFixture('envelopes/load-weather.json', {
     _meta: {
-      producer: `await globalThis.__RNW_LOAD(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})  // with a FIXED mocked __RNW_FETCH`,
+      producer: `await globalThis.__RNWidget.runtime.load(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})  // with a FIXED mocked host.fetch`,
       description:
-        "Loader happy path: reads city 'Paris' from storage, awaits the mocked fetch (canned wttr.in j1 body), parses -> {ok:true, data:{city,tempF:68,summary:'Sunny'}}. Also records the URL + optsJson the fetch polyfill SENT to __RNW_FETCH.",
+        "Loader happy path: reads city 'Paris' from storage, awaits the mocked fetch (canned wttr.in j1 body), parses -> {ok:true, data:{city,tempF:68,summary:'Sunny'}}. Also records the URL + optsJson the fetch polyfill SENT to host.fetch.",
     },
     args: { widgetName, ctxJson },
     mockedFetchEnvelope: { ok: true, status: 200, headers: {}, body: FETCH_BODY },
@@ -501,10 +477,10 @@ for (const c of styleCases) {
 {
   const widgetName = 'default';
   const ctxJson = '{}';
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   writeFixture('envelopes/load-no-loader.json', {
     _meta: {
-      producer: `await globalThis.__RNW_LOAD(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})`,
+      producer: `await globalThis.__RNWidget.runtime.load(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})`,
       description:
         "No-op load: the default widget declares no loader -> {ok:true, data:null} (NOT an error).",
     },
@@ -516,19 +492,19 @@ for (const c of styleCases) {
 {
   const widgetName = 'nope-not-a-widget';
   const ctxJson = '{}';
-  const envelope = JSON.parse(await sandbox.__RNW_LOAD(widgetName, ctxJson));
+  const envelope = JSON.parse(await runtime.load(widgetName, ctxJson));
   writeFixture('envelopes/load-unknown-widget.json', {
     _meta: {
-      producer: `await globalThis.__RNW_LOAD(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})`,
+      producer: `await globalThis.__RNWidget.runtime.load(${JSON.stringify(widgetName)}, ${JSON.stringify(ctxJson)})`,
       description:
-        "Unknown widget name has no loader binding -> treated as no-loader -> {ok:true, data:null} (NOT a hard error). Subtle branch in headless.ts __RNW_LOAD.",
+        "Unknown widget name has no loader binding -> treated as no-loader -> {ok:true, data:null} (NOT a hard error). This is the no-loader branch in runtime.load.",
     },
     args: { widgetName, ctxJson },
     envelope,
   });
 }
 // load: UNREGISTERED loader name via the REAL TS runLoader -> {ok:false, error}.
-// (Reachable only via runLoader directly; __RNW_LOAD maps unknown widgets to the
+// (Reachable only via runLoader directly; runtime.load maps unknown widgets to the
 // no-op case instead. We register one loader first so the "Registered:" list is
 // deterministic.)
 {
@@ -538,9 +514,9 @@ for (const c of styleCases) {
   writeFixture('envelopes/load-unknown-loader.json', {
     _meta: {
       producer:
-        "defineLoader('weather', ...); await runLoader('ghost')  // packages/authoring/registry/loader.ts (direct; NOT reachable via __RNW_LOAD)",
+        "defineLoader('weather', ...); await runLoader('ghost')  // packages/authoring/registry/loader.ts (direct; NOT reachable via runtime.load)",
       description:
-        'Loader HARD error: runLoader called with an unregistered LOADER name -> {ok:false, error:\"no loader \\\"ghost\\\". Registered: weather.\"}. This branch is unreachable from __RNW_LOAD (which maps unknown widgets to ok/null) — only direct runLoader callers hit it.',
+        'Loader HARD error: runLoader called with an unregistered LOADER name -> {ok:false, error:\"no loader \\\"ghost\\\". Registered: weather.\"}. This branch is unreachable from runtime.load (which maps unknown widgets to ok/null) — only direct runLoader callers hit it.',
     },
     args: { name, ctxJson: undefined },
     envelope,
@@ -549,7 +525,7 @@ for (const c of styleCases) {
 // fetch: the optsJson the polyfill SENDS + a success envelope round-trip
 // (res.ok/res.status/res.json()) and a failure (ok:false) -> rejected fetch.
 {
-  // Success: drive the REAL globalThis.fetch the bundle installed over __RNW_FETCH.
+  // Success: drive the REAL globalThis.fetch the bundle installed over host.fetch.
   const before = fetchCalls.length;
   const res = await sandbox.fetch('https://example.test/api', {
     method: 'POST',
@@ -561,9 +537,9 @@ for (const c of styleCases) {
   writeFixture('envelopes/fetch-success.json', {
     _meta: {
       producer:
-        "globalThis.fetch('https://example.test/api', { method:'POST', headers:{a:'b'}, body:'p' })  // packages/runtime/fetch.ts over a mocked __RNW_FETCH",
+        "globalThis.fetch('https://example.test/api', { method:'POST', headers:{a:'b'}, body:'p' })  // packages/runtime/fetch.ts over a mocked host.fetch",
       description:
-        'fetch success round-trip: the optsJson the JS polyfill SENDS to __RNW_FETCH ({method,headers,body}), and the derived Response (ok/status/headers) + res.json() of the canned body.',
+        'fetch success round-trip: the optsJson the JS polyfill SENDS to host.fetch ({method,headers,body}), and the derived Response (ok/status/headers) + res.json() of the canned body.',
     },
     sentToNativeFetch: { url: sent.url, optsJson: sent.optsJson },
     mockedFetchEnvelope: { ok: true, status: 200, headers: {}, body: FETCH_BODY },
@@ -572,21 +548,11 @@ for (const c of styleCases) {
   });
 }
 {
-  // Failure: a separate sandbox whose __RNW_FETCH returns {ok:false,error}, so
+  // Failure: a separate sandbox whose host.fetch returns {ok:false,error}, so
   // we can prove the polyfill turns ok:false/error into a rejected fetch.
-  const failSandbox = {
-    __RNW_log: () => {},
-    console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {} },
-    queueMicrotask: (fn) => queueMicrotask(fn),
-    setTimeout: (fn, ms, ...a) => setTimeout(fn, ms, ...a),
-    clearTimeout: (id) => clearTimeout(id),
-    setInterval: (fn, ms, ...a) => setInterval(fn, ms, ...a),
-    clearInterval: (id) => clearInterval(id),
-    __RNW_YOGA_LAYOUT: createYogaLayoutFn(),
-    __RNW_FETCH: () => Promise.resolve(JSON.stringify({ ok: false, error: 'boom' })),
-  };
-  vm.createContext(failSandbox);
-  vm.runInContext(code, failSandbox, { filename: 'widget.bundle.js' });
+  const { sandbox: failSandbox } = runWidgetBundle(code, {
+    fetch: async () => JSON.stringify({ ok: false, error: 'boom' }),
+  });
   let rejectedWith = null;
   try {
     await failSandbox.fetch('https://example.test/fail', { method: 'GET', headers: {} });
@@ -596,7 +562,7 @@ for (const c of styleCases) {
   writeFixture('envelopes/fetch-error.json', {
     _meta: {
       producer:
-        "globalThis.fetch(...) where __RNW_FETCH resolves {ok:false, error:'boom'}  // packages/runtime/fetch.ts",
+        "globalThis.fetch(...) where host.fetch resolves {ok:false, error:'boom'}  // packages/runtime/fetch.ts",
       description:
         'fetch failure: an envelope with ok:false (or a string `error`) is surfaced as a REJECTED fetch (thrown Error). Captures the thrown message.',
     },
@@ -609,25 +575,24 @@ for (const c of styleCases) {
 // ---------------------------------------------------------------------------
 // 7. abi/*.json — the call+return shapes from the ABI spec (round-trips).
 // ---------------------------------------------------------------------------
-// __RNW_WIDGET_RENDER (3-arg) with a non-default greeting + storage count.
+// runtime.render (3-arg) with a non-default greeting + storage count.
 {
   const args = ['{"greeting":"On-device 👋"}', JSON.stringify({ width: 300, height: 200 }), '{"count":9}'];
-  const ret = JSON.parse(sandbox.__RNW_WIDGET_RENDER(...args));
+  const ret = runtime.render(...args);
   writeFixture('abi/render-default-basic.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${args.map((a) => JSON.stringify(a)).join(', ')})`,
+      producer: `globalThis.__RNWidget.runtime.render(${args.map((a) => JSON.stringify(a)).join(', ')})`,
       description:
-        '__RNW_WIDGET_RENDER 3-arg round-trip: [propsJson, optsJson, storageJson] -> a BARE SerializedNode[] array (NOT an envelope) with Yoga frames. greeting threads through; count read from storage (9).',
+        'runtime.render returns {treeJson, error}. The tree includes Yoga frames, the greeting prop and the count read from storage (9).',
     },
-    fn: '__RNW_WIDGET_RENDER',
+    fn: '__RNWidget.runtime.render',
     direction: 'outbound (native calls JS)',
     argOrder: ['propsJson', 'optsJson', 'storageJson', 'dataJson?'],
     args,
-    returnIsBareArray: Array.isArray(ret),
     return: ret,
   });
 }
-// __RNW_WIDGET_RENDER (4-arg) load+render with injected data.
+// runtime.render (4-arg) load+render with injected data.
 {
   const args = [
     '{}',
@@ -635,32 +600,31 @@ for (const c of styleCases) {
     '{}',
     JSON.stringify({ city: 'Paris', tempF: 68, summary: 'Sunny' }),
   ];
-  const ret = JSON.parse(sandbox.__RNW_WIDGET_RENDER(...args));
+  const ret = runtime.render(...args);
   writeFixture('abi/render-with-data-4arg.json', {
     _meta: {
-      producer: `globalThis.__RNW_WIDGET_RENDER(${args.map((a) => JSON.stringify(a)).join(', ')})`,
+      producer: `globalThis.__RNWidget.runtime.render(${args.map((a) => JSON.stringify(a)).join(', ')})`,
       description:
-        '__RNW_WIDGET_RENDER 4-arg (load+render) path: dataJson injected as the `data` prop. Bare array return with Yoga frames.',
+        'runtime.render takes dataJson as the fourth argument and injects it as the data prop. The result includes a treeJson string and a null error.',
     },
-    fn: '__RNW_WIDGET_RENDER',
+    fn: '__RNWidget.runtime.render',
     direction: 'outbound (native calls JS)',
     argOrder: ['propsJson', 'optsJson', 'storageJson', 'dataJson'],
     args,
-    returnIsBareArray: Array.isArray(ret),
     return: ret,
   });
 }
-// __RNW_ACTIONS.invoke ABI (envelope, with state write-back).
+// runtime.invokeAction ABI (envelope, with state write-back).
 {
   const args = ['increment', '{"amount":7}', '{"count":0}'];
-  const ret = JSON.parse(sandbox.__RNW_ACTIONS.invoke(...args));
+  const ret = JSON.parse(runtime.invokeAction(...args));
   writeFixture('abi/invoke-with-state.json', {
     _meta: {
-      producer: `globalThis.__RNW_ACTIONS.invoke(${args.map((a) => JSON.stringify(a)).join(', ')})`,
+      producer: `globalThis.__RNWidget.runtime.invokeAction(${args.map((a) => JSON.stringify(a)).join(', ')})`,
       description:
-        '__RNW_ACTIONS.invoke ABI: 0+7=7, handler writes storage -> {ok, result, state}. __RNW_ACTIONS is an OBJECT with an .invoke method; return is an ENVELOPE (not a bare array).',
+        'runtime.invokeAction increments the count by 7 and returns {ok, result, state} as JSON.',
     },
-    fn: '__RNW_ACTIONS.invoke',
+    fn: '__RNWidget.runtime.invokeAction',
     direction: 'outbound (native calls JS)',
     argOrder: ['name', 'paramsJson', 'storageJson'],
     args,
@@ -668,17 +632,17 @@ for (const c of styleCases) {
     return: ret,
   });
 }
-// __RNW_LOAD ABI (Promise<envelope>, with fixed fetch).
+// runtime.load ABI (Promise<envelope>, with fixed fetch).
 {
   const args = ['weather', JSON.stringify({ storage: { city: 'Paris' }, width: 300, height: 200, widget: 'weather' })];
-  const ret = JSON.parse(await sandbox.__RNW_LOAD(...args));
+  const ret = JSON.parse(await runtime.load(...args));
   writeFixture('abi/load-weather.json', {
     _meta: {
-      producer: `await globalThis.__RNW_LOAD(${args.map((a) => JSON.stringify(a)).join(', ')})  // with a FIXED mocked __RNW_FETCH`,
+      producer: `await globalThis.__RNWidget.runtime.load(${args.map((a) => JSON.stringify(a)).join(', ')})  // with a FIXED mocked host.fetch`,
       description:
-        '__RNW_LOAD ABI: async, Promise<string> resolving a LoadResult ENVELOPE {ok, data}. ctxJson as native builds it (storage/width/height/widget; NO props — see divergence). Never rejects.',
+        'runtime.load ABI: async, Promise<string> resolving a LoadResult ENVELOPE {ok, data}. ctxJson as native builds it (storage/width/height/widget; NO props — see divergence). Never rejects.',
     },
-    fn: '__RNW_LOAD',
+    fn: '__RNWidget.runtime.load',
     direction: 'outbound (native calls JS), async',
     argOrder: ['widgetName', 'ctxJson'],
     args,
@@ -686,18 +650,18 @@ for (const c of styleCases) {
     return: ret,
   });
 }
-// __RNW_WIDGET_POLICY ABI (NO native caller today — JS surface only).
+// The native scheduler reads the widget policy from the same runtime.
 {
-  const weather = JSON.parse(sandbox.__RNW_WIDGET_POLICY('weather'));
-  const def = JSON.parse(sandbox.__RNW_WIDGET_POLICY('default'));
+  const weather = JSON.parse(runtime.getPolicy('weather'));
+  const def = JSON.parse(runtime.getPolicy('default'));
   writeFixture('abi/policy.json', {
     _meta: {
-      producer: "globalThis.__RNW_WIDGET_POLICY('weather') / ('default')",
+      producer: "globalThis.__RNWidget.runtime.getPolicy('weather') / ('default')",
       description:
-        "__RNW_WIDGET_POLICY ABI: returns a RefreshPolicy JSON. weather=periodic 30m (1800000ms), default=never. NOTE: this entry has ZERO native callers today (grep across android/ ios/ finds none) — the scheduler that would consume it is unbuilt. Fixture documents the JS surface only.",
+        "runtime.getPolicy returns a refresh policy as JSON. Weather refreshes every 30 minutes and the default widget never refreshes automatically.",
     },
-    fn: '__RNW_WIDGET_POLICY',
-    direction: 'outbound (native calls JS) — but NO native caller exists yet',
+    fn: '__RNWidget.runtime.getPolicy',
+    direction: 'outbound (native calls JS)',
     argOrder: ['widgetName'],
     cases: [
       { args: ['weather'], return: weather },

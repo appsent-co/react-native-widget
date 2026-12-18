@@ -21,9 +21,12 @@ namespace jsi = facebook::jsi;
 // internals.
 struct LoadState;
 
-// Install __RNW_log(level, message) plus globalThis.console with
-// {log, info, warn, error}, routing into the injected Logger. Level mapping:
-// console.log/info -> Logger::Level::{Log,Info}, warn -> Warn, error -> Error.
+// Native supplies host capabilities, the evaluated bundle supplies runtime methods.
+void installWidgetBridge(jsi::Runtime& rt);
+jsi::Object widgetHost(jsi::Runtime& rt);
+jsi::Object widgetRuntime(jsi::Runtime& rt);
+
+// Bootstrap logging before the first widget module runs.
 void installConsole(jsi::Runtime& rt, Logger& logger);
 
 // Install the scheduling globals a bare Hermes runtime lacks: Hermes powers
@@ -34,9 +37,9 @@ void installConsole(jsi::Runtime& rt, Logger& logger);
 // clearTimeout/clearInterval are no-ops.
 void installScheduling(jsi::Runtime& rt);
 
-// Install globalThis.__RNW_FETCH(url, optsJson) -> Promise<string> as a JSI host
+// Install globalThis.__RNWidget.host.fetch(url, optsJson) -> Promise<string> as a JSI host
 // fn. Must be installed BEFORE evaluating the JS bundle, because the `fetch`
-// polyfill gates on the presence of __RNW_FETCH. The executor's resolve/reject
+// polyfill gates on the presence of host.fetch. The executor's resolve/reject
 // are captured into `loadState.pendings` (owner-thread-only); per-render budget
 // (kFetchBudget) and concurrency (kMaxConcurrent) are enforced; the transport
 // call goes through the injected HttpClient, which on completion pushes the

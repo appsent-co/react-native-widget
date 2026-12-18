@@ -190,7 +190,7 @@ class HermesWidgetHost(
 
     /**
      * Resolve the bundle bytes in order:
-     *   1. DEV staged dev bundle (`<filesDir>/rnw-dev/widget.bundle.js`) when debuggable.
+     *   1. DEV staged dev bundle (`<filesDir>/rnw-dev-v2/widget.bundle.js`) when debuggable.
      *   2. Embedded Hermes bytecode asset (`widget.hbc`).
      *   3. Embedded JS asset ([bundleAssetName]).
      */

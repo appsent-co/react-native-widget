@@ -6,8 +6,7 @@
 // Renders a View containing a countdown Timer (`to`) and a count-up Timer
 // (`from`) through the reconciler, then lays it out with the same yoga engine
 // the bundle uses. The epoch endpoints are fixed constants (no Date, no random)
-// so the wire shape is byte-stable across runs. The yoga engine is installed
-// lazily inside the producer, so importing this module has no side effects.
+// so the wire shape is byte-stable across runs.
 
 import { createElement } from 'react';
 
@@ -24,15 +23,7 @@ export const TIMER_FROM = 1_750_000_000_000;
 /** The cell the Timer tree is laid out for. */
 export const TIMER_CELL = { width: 300, height: 200 };
 
-/**
- * Produce the serialized Timer tree (with Yoga frames). Installs the Node yoga
- * engine as `globalThis.__RNW_YOGA_LAYOUT` if none is present (computeLayout
- * reads it), leaving an already-installed engine untouched.
- */
 export function buildTimerTree() {
-  if (typeof globalThis.__RNW_YOGA_LAYOUT !== 'function') {
-    globalThis.__RNW_YOGA_LAYOUT = createYogaLayoutFn();
-  }
   const element = createElement(
     View,
     { style: { padding: 8, backgroundColor: '#0F172A' } },
@@ -46,6 +37,6 @@ export function buildTimerTree() {
     })
   );
   const tree = renderWidgetOnce(element);
-  computeLayout(tree, TIMER_CELL.width, TIMER_CELL.height);
+  computeLayout(tree, TIMER_CELL.width, TIMER_CELL.height, { engine: createYogaLayoutFn() });
   return tree;
 }

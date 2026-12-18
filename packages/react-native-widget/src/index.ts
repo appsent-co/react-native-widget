@@ -1,5 +1,5 @@
 // Public API for the widget renderer core. The headless Hermes bootstrap
-// (polyfills, console) and the `registerWidget` / `__RNW_WIDGET_RENDER` entry
+// (polyfills, console) and the `registerWidget` / `runtime.render` entry
 // the native host calls live in `./headless`: a widget app imports component
 // primitives from here and the registration entry from there.
 
@@ -52,6 +52,7 @@ export {
   type RefreshPolicy,
   type RegisterWidgetOptions,
 } from './authoring/registry/registerWidget';
+export type { ComputeLayoutOptions } from './layout';
 export { renderRegisteredWidget } from './authoring/registry/renderRegisteredWidget';
 
 export type {

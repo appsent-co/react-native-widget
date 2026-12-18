@@ -1,4 +1,4 @@
-// Decodes the `RefreshPolicy` JSON returned by `__RNW_WIDGET_POLICY(widgetName)`
+// Decodes the `RefreshPolicy` JSON returned by `runtime.getPolicy(widgetName)`
 // and maps it to a WidgetKit `TimelineReloadPolicy` plus the timeline entry dates:
 //
 //   {kind:'never'}                         -> TimelineReloadPolicy.never
@@ -16,7 +16,7 @@
 import Foundation
 import WidgetKit
 
-/// The author-declared refresh cadence, decoded from `__RNW_WIDGET_POLICY`.
+/// The author-declared refresh cadence, decoded from `runtime.getPolicy`.
 /// Mirrors the JS `RefreshPolicy` discriminated union.
 public enum RefreshPolicy: Equatable, Sendable {
   /// No auto-refresh; re-renders are driven by action reloads / app push.

@@ -46,7 +46,7 @@ struct RenderOpts {
 };
 
 // Result of a single-boot render (+ policy read). Eliminates the second Hermes
-// boot previously needed to read __RNW_WIDGET_POLICY, and carries structured
+// boot previously needed to read runtime.getPolicy, and carries structured
 // success/error metadata so production native hosts can substitute a
 // last-known-good (LKG) snapshot and invoke their error hook.
 struct RenderResult {
@@ -72,37 +72,37 @@ class Dispatcher {
       : bundle_(std::move(bundle)), host_(host) {}
 
   // Single-boot render + policy read: boots ONE Hermes runtime, invokes
-  // __RNW_WIDGET_RENDER(props, opts, storage), then reads
-  // __RNW_WIDGET_POLICY(widgetName) from the same runtime before teardown.
-  // Sets `ok = false` + `error` if JS set `__RNW_LAST_ERROR` or if a native/JS
+  // runtime.render(props, opts, storage), then reads
+  // runtime.getPolicy(widgetName) from the same runtime before teardown.
+  // Sets `ok = false` + `error` if JS set `render.error` or if a native/JS
   // exception occurred.
   RenderResult renderWithPolicy(const std::string& propsJson,
                                 const RenderOpts& opts,
                                 const std::string& storageJson);
 
-  // __RNW_WIDGET_RENDER(props, opts, storage) — convenience wrapper returning
+  // runtime.render(props, opts, storage) — convenience wrapper returning
   // just the serialized tree string.
   std::string render(const std::string& propsJson, const RenderOpts& opts,
                      const std::string& storageJson);
 
-  // __RNW_ACTIONS.invoke(name, params, storage) -> {ok,result|error,state?}.
-  // Boots a runtime (with __RNW_FETCH installed when host_.http != nullptr so
+  // runtime.invokeAction(name, params, storage) -> {ok,result|error,state?}.
+  // Boots a runtime (with host.fetch installed when host_.http != nullptr so
   // async actions can `await fetch()`), calls invoke, pumps to deadlineMs if
   // the action returns a Promise, drains, and returns the envelope string.
   std::string invokeAction(const std::string& name, const std::string& paramsJson,
                            const std::string& storageJson,
                            int deadlineMs = kDefaultActionDeadlineMs);
 
-  // Single-boot load + render + policy read: ONE Hermes boot for __RNW_LOAD
-  // (pumped to deadlineMs), __RNW_WIDGET_RENDER(props, opts, storage, data),
-  // and __RNW_WIDGET_POLICY(widgetName).
+  // Single-boot load + render + policy read: ONE Hermes boot for runtime.load
+  // (pumped to deadlineMs), runtime.render(props, opts, storage, data),
+  // and runtime.getPolicy(widgetName).
   RenderResult loadAndRenderWithPolicy(const std::string& propsJson,
                                        const RenderOpts& opts,
                                        const std::string& storageJson,
                                        const std::string& ctxJson,
                                        int deadlineMs);
 
-  // __RNW_LOAD + __RNW_WIDGET_RENDER convenience wrapper returning just treeJson.
+  // runtime.load + runtime.render convenience wrapper returning just treeJson.
   std::string loadAndRender(const std::string& propsJson, const RenderOpts& opts,
                             const std::string& storageJson,
                             const std::string& ctxJson, int deadlineMs);

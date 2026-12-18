@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{}\", \"{}\", \"{}\")",
+    "producer": "globalThis.__RNWidget.runtime.render(\"{}\", \"{}\", \"{}\").treeJson",
     "description": "Same SampleWidget but opts omit width/height -> computeLayout is skipped, so every node lacks the `layout` field. Proves layout is an additive post-pass, not part of serialization."
   },
   "args": {

@@ -1,10 +1,9 @@
+import { bridge } from './bridge';
+
 // Native logging takes one string. Format each console argument independently.
 type LogLevel = 'log' | 'warn' | 'error' | 'info';
 
-const g = globalThis as unknown as {
-  __RNW_log?: (level: LogLevel, message: string) => void;
-  console?: Record<LogLevel, (...args: unknown[]) => void>;
-};
+const nativeConsole = globalThis.console;
 
 function formatArgument(value: unknown): string {
   if (value === null || typeof value !== 'object') return String(value);
@@ -28,18 +27,16 @@ function formatArgument(value: unknown): string {
   }
 }
 
-if (typeof g.__RNW_log === 'function') {
-  const bridge = g.__RNW_log;
+// Only wrap the console installed by the widget host. Keep Node's console intact.
+if (bridge && nativeConsole) {
   const logger = (level: LogLevel) => (...args: unknown[]) => {
-    bridge(level, args.map(formatArgument).join(' '));
+    nativeConsole[level](args.map(formatArgument).join(' '));
   };
-
-  g.console = {
+  globalThis.console = {
+    ...nativeConsole,
     log: logger('log'),
     warn: logger('warn'),
     error: logger('error'),
     info: logger('info'),
   };
 }
-
-export {};

@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "renderWidgetOnce(<View><Timer to=…/><Timer from=…/></View>); computeLayout(tree, 300, 200)  // packages/reconciler + packages/layout, same yoga engine as the bundle",
+    "producer": "renderWidgetOnce(<View><Timer to=…/><Timer from=…/></View>); computeLayout(tree, 300, 200, { engine: createYogaLayoutFn() })",
     "description": "A View containing two self-ticking Timer leaves at a 300x200 dp cell: a COUNTDOWN (type:'Timer', props.to=1750000060000 epoch ms) and a COUNT-UP (props.from=1750000000000). Timer is a PURE data node — no callbacks, only {to?|from?, style?}. Both natives map it to a view that updates itself every second with NO Hermes reload / new timeline entry / refresh budget: iOS Text(timerInterval:countsDown:)/Text(_,style:.timer), Android Chronometer (+setChronometerCountDown for `to`). A Timer is laid out as a measured text-leaf (placeholder '00:00:00'), so it carries a `layout` frame like Text."
   },
   "cell": {

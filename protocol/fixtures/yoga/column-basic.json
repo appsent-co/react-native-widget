@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors __RNW_YOGA_LAYOUT",
+    "producer": "createYogaLayoutFn()(input)  // yoga-layout npm, mirrors host.layout",
     "description": "Column root cell 200x100 with two stacked equal flex:1 children. FlexDirection.Column=0 default-axis stacking."
   },
   "input": {

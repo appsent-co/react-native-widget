@@ -1,9 +1,9 @@
 {
   "_meta": {
-    "producer": "globalThis.__RNW_WIDGET_RENDER(\"{\\\"greeting\\\":\\\"On-device 👋\\\"}\", \"{\\\"width\\\":300,\\\"height\\\":200}\", \"{\\\"count\\\":9}\")",
-    "description": "__RNW_WIDGET_RENDER 3-arg round-trip: [propsJson, optsJson, storageJson] -> a BARE SerializedNode[] array (NOT an envelope) with Yoga frames. greeting threads through; count read from storage (9)."
+    "producer": "globalThis.__RNWidget.runtime.render(\"{\\\"greeting\\\":\\\"On-device 👋\\\"}\", \"{\\\"width\\\":300,\\\"height\\\":200}\", \"{\\\"count\\\":9}\")",
+    "description": "runtime.render returns {treeJson, error}. The tree includes Yoga frames, the greeting prop and the count read from storage (9)."
   },
-  "fn": "__RNW_WIDGET_RENDER",
+  "fn": "__RNWidget.runtime.render",
   "direction": "outbound (native calls JS)",
   "argOrder": [
     "propsJson",
@@ -16,38 +16,8 @@
     "{\"width\":300,\"height\":200}",
     "{\"count\":9}"
   ],
-  "returnIsBareArray": true,
-  "return": [
-    {
-      "tag": 1,
-      "kind": "element",
-      "type": "View",
-      "props": {
-        "style": {
-          "padding": 12,
-          "backgroundColor": "rgba(127,29,29,1)"
-        }
-      },
-      "children": [
-        {
-          "tag": 2,
-          "kind": "element",
-          "type": "Text",
-          "props": {
-            "style": {
-              "color": "rgba(254,202,202,1)",
-              "fontSize": 12
-            }
-          },
-          "children": [
-            {
-              "tag": 3,
-              "kind": "text",
-              "text": "No widget registered for \"default\". Registered: sample, logo, weather. Call registerWidget(Component) in your bundle entry."
-            }
-          ]
-        }
-      ]
-    }
-  ]
+  "return": {
+    "treeJson": "[{\"tag\":1,\"kind\":\"element\",\"type\":\"View\",\"props\":{\"style\":{\"padding\":12,\"backgroundColor\":\"rgba(127,29,29,1)\"}},\"children\":[{\"tag\":2,\"kind\":\"element\",\"type\":\"Text\",\"props\":{\"style\":{\"color\":\"rgba(254,202,202,1)\",\"fontSize\":12}},\"children\":[{\"tag\":3,\"kind\":\"text\",\"text\":\"No widget registered for \\\"default\\\". Registered: sample, logo, weather. Call registerWidget(Component) in your bundle entry.\"}]}]}]",
+    "error": "No widget registered for \"default\". Registered: sample, logo, weather. Call registerWidget(Component) in your bundle entry."
+  }
 }

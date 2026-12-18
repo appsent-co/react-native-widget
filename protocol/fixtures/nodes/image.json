@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "producer": "renderWidgetOnce(<View><Image source={{uri:'data:…',width:16,height:16,scale:1}} resizeMode='cover' style={{width:48,height:48}}/></View>); computeLayout(tree, 300, 200)  // packages/reconciler + packages/layout, same yoga engine as the bundle",
+    "producer": "renderWidgetOnce(<View><Image source={{uri:'data:…',width:16,height:16,scale:1}} resizeMode='cover' style={{width:48,height:48}}/></View>); computeLayout(tree, 300, 200, { engine: createYogaLayoutFn() })",
     "description": "A View containing one static Image leaf at a 300x200 dp cell. type:'Image' is a PURE data node — no callbacks, only {source, resizeMode?, style?}. `source` is the LOCKED object shape {uri (data:image/png;base64 of the canonical 16x16 PNG), width:16, height:16, scale:1}; resizeMode:'cover' (the RN default). The Image is a MEASURED LEAF: its basis would be the source display size (width/scale x height/scale = 16x16 dp), but the explicit style {width:48,height:48} OVERRIDES it, so the `layout` frame is 48x48. Both natives paint the decoded bytes into that frame as the view's EXPLICIT size (not wrap_content): iOS SwiftUI Image, Android ImageView in the RemoteViews. source/resizeMode pass through serialization untouched (not color keys, not functions)."
   },
   "cell": {
