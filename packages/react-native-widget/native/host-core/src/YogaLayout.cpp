@@ -142,7 +142,7 @@ void applyYogaStyle(jsi::Runtime& rt, YGNodeRef node, const jsi::Object& style) 
   }
 }
 
-float availableSize(jsi::Runtime& rt, const jsi::Value& v) {
+float availableSize(const jsi::Value& v) {
   return v.isNumber() ? static_cast<float>(v.getNumber()) : YGUndefined;
 }
 
@@ -267,8 +267,8 @@ void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer) {
           return jsi::Array(rt, 0);
         }
         YGNodeCalculateLayout(
-            y[root], availableSize(rt, input.getProperty(rt, "width")),
-            availableSize(rt, input.getProperty(rt, "height")), YGDirectionLTR);
+            y[root], availableSize(input.getProperty(rt, "width")),
+            availableSize(input.getProperty(rt, "height")), YGDirectionLTR);
 
         jsi::Array result(rt, n);
         for (size_t i = 0; i < n; i++) {

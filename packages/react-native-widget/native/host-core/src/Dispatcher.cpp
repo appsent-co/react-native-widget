@@ -1,7 +1,3 @@
-// Orchestration cores for the render / invokeAction / loadAndRender / policy
-// pipelines. Platform log sinks on the catch paths route through the injected
-// Logger; the returned JSON is identical across platforms.
-
 #include "rnwcore/Dispatcher.h"
 
 #include <cmath>
@@ -53,38 +49,37 @@ std::string readLastRenderError(jsi::Runtime& rt) {
 
 // Attach onSettle/onErr handlers to a JS Promise<string> and drive pumpLoad to
 // settlement or deadlineMs. Shared by __RNW_LOAD and async __RNW_ACTIONS.invoke.
-void pumpStringPromise(jsi::Runtime& rt, jsi::Object& p, LoadState& st,
+void pumpStringPromise(jsi::Runtime& rt, jsi::Object& promise, LoadState& state,
                        int deadlineMs, const char* nonStringErr,
                        const char* defaultRejectMsg) {
   auto onSettle = jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "onSettle"), 1,
-      [&st, nonStringErr](jsi::Runtime& rt, const jsi::Value&,
-                          const jsi::Value* a, size_t c) -> jsi::Value {
-        st.settled = true;
-        st.loadResult = (c >= 1 && a[0].isString())
-                            ? a[0].getString(rt).utf8(rt)
-                            : actionErrorJson(nonStringErr);
+      [&state, nonStringErr](jsi::Runtime& rt, const jsi::Value&,
+                             const jsi::Value* args, size_t count) -> jsi::Value {
+        state.settled = true;
+        state.loadResult = count && args[0].isString()
+                               ? args[0].getString(rt).utf8(rt)
+                               : actionErrorJson(nonStringErr);
         return jsi::Value::undefined();
       });
   auto onErr = jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "onErr"), 1,
-      [&st, defaultRejectMsg](jsi::Runtime& rt, const jsi::Value&,
-                              const jsi::Value* a, size_t c) -> jsi::Value {
-        st.settled = true;
-        std::string m = defaultRejectMsg;
-        if (c >= 1) {
+      [&state, defaultRejectMsg](jsi::Runtime& rt, const jsi::Value&,
+                                 const jsi::Value* args, size_t count) -> jsi::Value {
+        state.settled = true;
+        std::string message = defaultRejectMsg;
+        if (count) {
           try {
-            m = a[0].isString() ? a[0].getString(rt).utf8(rt)
-                                : a[0].toString(rt).utf8(rt);
+            message = args[0].toString(rt).utf8(rt);
           } catch (...) {
           }
         }
-        st.loadResult = actionErrorJson(m);
+        state.loadResult = actionErrorJson(message);
         return jsi::Value::undefined();
       });
-  jsi::Function thenFn = p.getPropertyAsFunction(rt, "then");
-  thenFn.callWithThis(rt, p, onSettle, onErr);
-  pumpLoad(rt, st, deadlineMs);
+  jsi::Function thenFn = promise.getPropertyAsFunction(rt, "then");
+  thenFn.callWithThis(rt, promise, onSettle, onErr);
+  pumpLoad(rt, state, deadlineMs);
 }
 
 // Ignore malformed or empty configuration without losing the other options.
@@ -219,10 +214,7 @@ RenderResult Dispatcher::runRender(const std::string& props, const RenderOpts& o
   try {
     // The cradle tears down pending requests and must die before their state.
     std::optional<LoadState> state;
-    if (context) {
-      state.emplace();
-      state->mbx = std::make_shared<Mailbox>();
-    }
+    if (context) state.emplace();
     auto cradle = RuntimeCradle::boot(
         bundle_, "widget.bundle.js", host_.vm, logger,
         context ? host_.http : nullptr, state ? &*state : nullptr,
@@ -278,21 +270,14 @@ std::string Dispatcher::invokeAction(const std::string& name,
     return actionErrorJson("bundle file not found");
   }
 
-  const int dl = deadlineMs > 0 ? deadlineMs : kDefaultActionDeadlineMs;
+  const int actionDeadline = deadlineMs > 0 ? deadlineMs : kDefaultActionDeadlineMs;
 
-  // Declared before cradle so LoadState outlives ~RuntimeCradle when http is
-  // wired (the cradle's dtor runs ordered teardown through loadState_).
-  LoadState st;
-  st.mbx = std::make_shared<Mailbox>();
-  HttpClient* http = host_.http;
-  LoadState* loadStatePtr = http ? &st : nullptr;
-
-  std::unique_ptr<RuntimeCradle> cradle;
-
+  // The cradle's destructor still needs the pending requests.
+  LoadState state;
   try {
-    cradle = RuntimeCradle::boot(bundle_, "widget.bundle.js", host_.vm,
-                                 *host_.logger, http, loadStatePtr,
-                                 host_.transport);
+    auto cradle = RuntimeCradle::boot(
+        bundle_, "widget.bundle.js", host_.vm, *host_.logger, host_.http,
+        host_.http ? &state : nullptr, host_.transport);
     jsi::Runtime& rt = cradle->rt();
 
     jsi::Value actionsVal = rt.global().getProperty(rt, "__RNW_ACTIONS");
@@ -313,13 +298,13 @@ std::string Dispatcher::invokeAction(const std::string& name,
     // Async action: handler returned a Promise<string>. Pump fetch completions
     // + microtasks to settlement or deadline.
     if (out.isObject() && out.getObject(rt).hasProperty(rt, "then")) {
-      jsi::Object p = out.getObject(rt);
-      pumpStringPromise(rt, p, st, dl, "non-string action result",
-                        "action rejected");
+      jsi::Object promise = out.getObject(rt);
+      pumpStringPromise(rt, promise, state, actionDeadline,
+                        "non-string action result", "action rejected");
       rt.drainMicrotasks(kMicrotaskBudget);
       host_.logger->mark("after-invoke");
-      return st.loadResult ? st.loadResult.value()
-                           : actionErrorJson("action timed out");
+      if (!state.loadResult) return actionErrorJson("action timed out");
+      return std::move(*state.loadResult);
     }
 
     // Sync action: drain any microtask work and return directly.
@@ -358,7 +343,7 @@ std::string Dispatcher::loadAndRender(const std::string& props,
 }
 
 std::string Dispatcher::policy(const std::string& widgetName) {
-  GateGuard gate{host_.gate};  // all boots are gated, not just load
+  GateGuard gate{host_.gate};
 
   if (!bundle_) {
     return kNeverPolicy;

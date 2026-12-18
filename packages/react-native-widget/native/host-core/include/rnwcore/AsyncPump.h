@@ -43,7 +43,7 @@ struct Mailbox {
   // alive (teardown in flight).
   void deliver(uint64_t id, std::string payload) {
     {
-      std::lock_guard<std::mutex> lk(mtx);
+      std::lock_guard<std::mutex> lock(mtx);
       if (!alive) return;
       jobs.push_back(Job{id, std::move(payload)});
     }
@@ -61,7 +61,7 @@ struct Pending {
 struct LoadState {
   std::unordered_map<uint64_t, Pending> pendings;  // jsi::Functions live ONLY here
   uint64_t nextLocalId = 1;
-  std::shared_ptr<Mailbox> mbx;
+  std::shared_ptr<Mailbox> mailbox = std::make_shared<Mailbox>();
   bool settled = false;
   bool tearingDown = false;
   std::optional<std::string> loadResult;
@@ -76,19 +76,10 @@ constexpr int kMaxConcurrent = 2;   // max in-flight at once
 // Owner-thread-only. Drain completed HTTP jobs; resolve matching Pending; dec
 // inFlight. Always resolves (even {ok:false}) — the JS fetch polyfill maps
 // env.ok===false to a thrown Error.
-void settlePass(jsi::Runtime& rt, LoadState& st);
+void settlePass(jsi::Runtime& rt, LoadState& state);
 
-// Bounded-wait pump to a deadline. Invariants:
-//   (A) drainMicrotasks(kMicrotaskBudget) in a bounded loop, so a re-arming
-//       microtask can't trap us past the deadline
-//   (B) settlePass (reactions run on next (A))
-//   (C) break on settled or deadline
-//   (D) read jobs under the same mutex the completion writes, to avoid a lost
-//       wakeup; a non-empty queue is always drained before honoring the deadline
-//   (E) cv.wait_for in predicate form, sliced to 50ms (GC safepoint cadence),
-//       woken by jobs/!alive/shuttingDown
-//   plus a noProgress fixed-point bail (>=64) for a bare unresolved promise.
-void pumpLoad(jsi::Runtime& rt, LoadState& st, int deadlineMs);
+// Pump JS microtasks and native completions until settlement or timeout.
+void pumpLoad(jsi::Runtime& rt, LoadState& state, int deadlineMs);
 
 // JSON.parse the {ok,data} envelope via the runtime's own JSON, re-stringify
 // data. Returns "" when ok:false or data is null.

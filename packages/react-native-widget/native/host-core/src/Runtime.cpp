@@ -57,10 +57,7 @@ std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
   installScheduling(rt);
   installYogaLayout(rt, textMeasurer);
 
-  // __RNW_FETCH must be installed before eval, since the JS `fetch` polyfill
-  // gates on it. The fetch transport is only wired for the load path (both http
-  // and loadState non-null); render/invoke leave fetch uninstalled, and the dtor
-  // takes its simple branch.
+  // Install fetch before bundle evaluation so loaders and actions can await it.
   if (http && loadState) {
     installFetch(rt, *loadState, *http, transport);
   }
@@ -77,46 +74,24 @@ std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
 }
 
 RuntimeCradle::~RuntimeCradle() {
-  // Render / invoke case: loadState_ == nullptr, so teardown is simply dropping
-  // the runtime.
-  if (loadState_ == nullptr) {
-    runtime_.reset();
-    return;
+  if (!loadState_) return;
+
+  // Refuse new requests and close the mailbox before cancelling. Late HTTP
+  // completions still own the mailbox and can safely discard their payload.
+  LoadState& state = *loadState_;
+  state.tearingDown = true;
+  {
+    std::lock_guard<std::mutex> lock(state.mailbox->mtx);
+    state.mailbox->alive = false;
+    state.mailbox->shuttingDown = true;
   }
+  if (http_) http_->cancelAll();
 
-  // Load path: this teardown ORDER is load-bearing — any reordering reintroduces
-  // a use-after-free or a lost-wakeup / late-completion race.
-  LoadState& st = *loadState_;
-
-  // 1. Mark tearing down so any in-flight __RNW_FETCH host fn returns the
-  //    "shutting down" envelope instead of starting a new request.
-  st.tearingDown = true;
-
-  // 2. Make the mailbox dead under its own lock so an HTTP completion racing
-  //    teardown (on an arbitrary thread) writes into valid memory and is dropped
-  //    (Mailbox::deliver checks `alive`). The mailbox is shared_ptr-held by the
-  //    transport, so it outlives this runtime.
-  if (st.mbx) {
-    std::lock_guard<std::mutex> lk(st.mbx->mtx);
-    st.mbx->alive = false;
-    st.mbx->shuttingDown = true;
-  }
-
-  // 3. Cancel all in-flight transport requests (owner thread, per the HttpClient
-  //    contract). Async — late completions after this are harmless no-ops
-  //    because the mailbox is already !alive.
-  if (http_) {
-    http_->cancelAll();
-  }
-
-  // 4. Resolve every remaining pending with the timeout envelope and drain, so
-  //    no JS Promise is left dangling and any reaction runs WHILE the VM is
-  //    still alive. (We resolve, never reject — the JS fetch polyfill maps
-  //    ok:false to a thrown Error; the loader's try/catch is the single error
-  //    route.) Guarded by try/catch so a JS throw here can't escape the dtor.
-  if (runtime_ && !st.pendings.empty()) {
+  // Resolve remaining fetches as timeouts while the VM can run reactions.
+  // Exceptions from user code must not escape the destructor.
+  if (runtime_ && !state.pendings.empty()) {
     jsi::Runtime& rt = *runtime_;
-    for (auto& kv : st.pendings) {
+    for (auto& kv : state.pendings) {
       try {
         kv.second.resolve.call(
             rt, jsi::String::createFromUtf8(
@@ -130,13 +105,8 @@ RuntimeCradle::~RuntimeCradle() {
     }
   }
 
-  // 5. Release the jsi::Functions held in pendings WHILE THE VM IS ALIVE. A
-  //    jsi::Function holds a pointer into the runtime; freeing them after
-  //    runtime_.reset() is UB. This MUST precede step 6.
-  st.pendings.clear();
-
-  // 6. Destroy the VM, now that no jsi::Function references it.
-  runtime_.reset();
+  // These JSI handles must be destroyed before the runtime member.
+  state.pendings.clear();
 }
 
 }  // namespace rnwcore

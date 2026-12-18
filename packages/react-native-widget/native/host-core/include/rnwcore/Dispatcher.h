@@ -1,13 +1,3 @@
-// The orchestration core shared by both platform hosts: the render /
-// invokeAction / loadAndRender / policy pipelines (build deps ->
-// RuntimeCradle::boot -> call the __RNW_* global -> drain -> marshal result /
-// error card). Each platform host is a thin shim that implements Logger /
-// HttpClient / ConcurrencyGate and bridges its native entry points to a
-// Dispatcher method.
-//
-// Pure jsi/hermes — zero platform bits (no #import, no <jni.h>, no os_log). Every
-// platform-specific capability is reached through the injected PlatformHost.
-
 #pragma once
 
 #include <memory>
@@ -22,9 +12,7 @@ namespace rnwcore {
 
 namespace jsi = facebook::jsi;
 
-// Fallback used only for the C++ `dl ? dl : kDefaultDeadlineMs` default. The
-// deadlines that actually reach the pump are decided by the Swift / Kotlin
-// callers.
+// Used when platform callers omit their deadline.
 constexpr int kDefaultDeadlineMs = 12000;
 constexpr int kDefaultActionDeadlineMs = 8000;
 
@@ -119,16 +107,7 @@ class Dispatcher {
                             const std::string& storageJson,
                             const std::string& ctxJson, int deadlineMs);
 
-  // __RNW_WIDGET_POLICY(name) -> RefreshPolicy JSON string. Boots a render-style
-  // runtime (no http / loadState — reading the policy registry is a pure,
-  // synchronous call), calls the global, drains, and returns the RefreshPolicy
-  // JSON verbatim. Emits the "after-policy" memory mark.
-  //
-  // On any failure (missing global, non-string return, JS/native throw) it
-  // returns the conservative default `{"kind":"never"}` so the scheduler simply
-  // does not schedule a refresh — a bundle that never declared a policy returns
-  // that same shape from getWidgetPolicy, so the failure case is
-  // indistinguishable from "no policy declared" and never crashes the host.
+  // Read the refresh policy alone. On failure, default to no refresh.
   std::string policy(const std::string& widgetName);
 
  private:

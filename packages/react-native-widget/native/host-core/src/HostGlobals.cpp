@@ -137,36 +137,36 @@ void installFetch(jsi::Runtime& rt, LoadState& loadState, HttpClient& http,
                   const TransportTimeouts& transport) {
   (void)transport;  // the adapter has already applied the bounded timeouts to
                     // its session/client; accepted only to fix the seam shape.
-  LoadState* st = &loadState;
+  LoadState* state = &loadState;
   HttpClient* httpPtr = &http;
 
   auto fn = jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forAscii(rt, "__RNW_FETCH"), 2,
-      [st, httpPtr](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
-                    size_t count) -> jsi::Value {
+      [state, httpPtr](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args,
+                       size_t count) -> jsi::Value {
         if (count < 1 || !args[0].isString())
           return resolvedEnvelope(rt, "{\"ok\":false,\"error\":\"bad url\"}");
         std::string url = args[0].getString(rt).utf8(rt);
         std::string opts = (count >= 2 && args[1].isString())
                                ? args[1].getString(rt).utf8(rt)
                                : "{}";
-        if (st->tearingDown)
+        if (state->tearingDown)
           return resolvedEnvelope(rt,
                                   "{\"ok\":false,\"error\":\"shutting down\"}");
-        if (++st->fetchCount > kFetchBudget)
+        if (++state->fetchCount > kFetchBudget)
           return resolvedEnvelope(
               rt, "{\"ok\":false,\"error\":\"fetch budget exceeded\"}");
-        if (st->inFlight >= kMaxConcurrent)
+        if (state->inFlight >= kMaxConcurrent)
           return resolvedEnvelope(
               rt, "{\"ok\":false,\"error\":\"too many concurrent requests\"}");
-        uint64_t id = st->nextLocalId++;
+        uint64_t id = state->nextLocalId++;
         auto executor = jsi::Function::createFromHostFunction(
             rt, jsi::PropNameID::forAscii(rt, "exec"), 2,
-            [st, id](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* a,
-                     size_t c) -> jsi::Value {
+            [state, id](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* a,
+                        size_t c) -> jsi::Value {
               if (c >= 2 && a[0].isObject() && a[0].getObject(rt).isFunction(rt) &&
                   a[1].isObject() && a[1].getObject(rt).isFunction(rt)) {
-                st->pendings.emplace(
+                state->pendings.emplace(
                     id, Pending{a[0].getObject(rt).getFunction(rt),
                                 a[1].getObject(rt).getFunction(rt)});
               }
@@ -175,14 +175,12 @@ void installFetch(jsi::Runtime& rt, LoadState& loadState, HttpClient& http,
         jsi::Function promiseCtor =
             rt.global().getPropertyAsFunction(rt, "Promise");
         jsi::Value promise = promiseCtor.callAsConstructor(rt, executor);
-        if (st->pendings.find(id) == st->pendings.end())
+        if (state->pendings.find(id) == state->pendings.end())
           return resolvedEnvelope(
               rt, "{\"ok\":false,\"error\":\"promise init failed\"}");
-        st->inFlight++;
-        // The completion (any HTTP thread) pushes FetchEnvelope::toJson() into
-        // st->mbx via Mailbox::deliver — POD-only, never JSI. start() must run on
-        // the owner thread; we are inside the __RNW_FETCH host fn, so we are.
-        httpPtr->start(id, url, opts, st->mbx);
+        state->inFlight++;
+        // Completions use only the mailbox. JSI stays on the owner thread.
+        httpPtr->start(id, url, opts, state->mailbox);
         return promise;
       });
   rt.global().setProperty(rt, "__RNW_FETCH", fn);
