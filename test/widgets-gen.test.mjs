@@ -105,6 +105,13 @@ check('Android provider: escapes Kotlin `$` in widgetName() when androidClassNam
   assert.ok(kt.includes('HermesWidgetHost(context, "widget.bundle.js", "usd\\$rate")'));
   assert.ok(kt.includes('override fun widgetName(): String = "usd\\$rate"'));
 });
+check('Android provider: parameter-like tokens inside props remain literal', () => {
+  const props = { text: '<widgetNameOverride> <defaultConfigOverride> $& $1' };
+  const { androidWidgets } = normalizeOpts({ widgets: [{ name: 'a', props }] }, config);
+  const generated = renderAndroidWidgetProvider(androidWidgets[0]);
+  assert.ok(generated.includes(kotlinString(JSON.stringify(props))));
+  assert.equal(generated.match(/override fun widgetName/g).length, 1);
+});
 check('idempotent: renderAndroidWidgetProvider is deterministic', () => {
   assert.equal(
     renderAndroidWidgetProvider(opts.androidWidgets[0]),

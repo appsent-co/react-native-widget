@@ -42,7 +42,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-  BUNDLE_FILE_NAME, normalizeOpts,
+  normalizeOpts,
   type ResolvedAndroidWidget, type ResolvedConfigParam, type ResolvedIosWidget,
   type ResolvedOpts, type WithWidgetProps,
 } from './options';
@@ -51,7 +51,7 @@ export {
   type WidgetSpec, type WithWidgetProps,
 } from './options';
 
-const HBC_FILE_NAME = 'widget.hbc';
+import { renderTemplate, stageBundle, writeIfMissing } from './files';
 /** The shared loading-layout placeholder string. */
 const WIDGET_LOADING = 'Loading…';
 
@@ -229,47 +229,6 @@ ${structs}
 `;
 }
 
-/** Resolve the bundle source path, relative to the project root if not absolute. */
-function resolveBundleSource(projectRoot: string, bundlePath: string): string {
-  return path.isAbsolute(bundlePath)
-    ? bundlePath
-    : path.join(projectRoot, bundlePath);
-}
-
-/**
- * Resolve the directory holding the file templates. `tsc` compiles `src/*.ts`
- * into `plugin/build/`, so at runtime `__dirname` is `plugin/build` and the
- * templates ship one level up at `plugin/templates/`. When running straight from
- * `src` (e.g. ts-node), they sit next to the source instead. Try both.
- */
-function templatesDir(...segments: string[]): string {
-  const candidates = [
-    path.join(__dirname, '..', 'templates'),
-    path.join(__dirname, 'templates'),
-  ];
-  const base = candidates.find((dir) => fs.existsSync(dir)) ?? candidates[0];
-  return path.join(base, ...segments);
-}
-
-/** Read a template, substitute `<placeholder>` tokens, return the result. */
-function renderTemplate(
-  templatePath: string,
-  replacements: Record<string, string>
-): string {
-  let contents = fs.readFileSync(templatePath, 'utf8');
-  for (const [token, value] of Object.entries(replacements)) {
-    contents = contents.split(`<${token}>`).join(value);
-  }
-  return contents;
-}
-
-/** Write a file only if it does not already exist (idempotent scaffolding). */
-function writeIfMissing(dest: string, contents: string): void {
-  if (fs.existsSync(dest)) return;
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, contents);
-}
-
 // ---------------------------------------------------------------------------
 // iOS — App Group.
 //
@@ -325,7 +284,7 @@ function ensureIosWidgetTargetScaffold(
 
   writeIfMissing(
     path.join(targetDir, 'expo-target.config.js'),
-    renderTemplate(templatesDir('ios-widget', 'expo-target.config.js'), {
+    renderTemplate('ios-widget/expo-target.config.js', {
       // The apple-targets target name must equal the directory name so its
       // Podfile loader (`target '<dir>' do`) attaches pods.rb to this target.
       targetName: opts.iosWidgetTargetName,
@@ -350,12 +309,12 @@ function ensureIosWidgetTargetScaffold(
   // extension — it statically links the RNWidget pod's Yoga/host-core C++.
   writeIfMissing(
     path.join(targetDir, 'RNWidgetLink.mm'),
-    renderTemplate(templatesDir('ios-widget', 'RNWidgetLink.mm'), {})
+    renderTemplate('ios-widget/RNWidgetLink.mm', {})
   );
 
   writeIfMissing(
     path.join(targetDir, 'pods.rb'),
-    renderTemplate(templatesDir('ios-widget', 'pods.rb'), {
+    renderTemplate('ios-widget/pods.rb', {
       nativePodPath: opts.nativePodPath,
     })
   );
@@ -365,9 +324,9 @@ function ensureIosWidgetTargetScaffold(
   // generates an Info.plist when one is absent, so ours wins.
   writeIfMissing(
     path.join(targetDir, 'Info.plist'),
-    renderTemplate(templatesDir('ios-widget', 'Info.plist'), {
-      appGroup: opts.appGroup,
-      displayName: opts.iosWidgetDisplayName,
+    renderTemplate('ios-widget/Info.plist', {
+      appGroup: xmlEscape(opts.appGroup),
+      displayName: xmlEscape(opts.iosWidgetDisplayName),
     })
   );
 
@@ -393,27 +352,8 @@ function withWidgetBundleIOS(
   return withDangerousMod(config, [
     'ios',
     async (cfg) => {
-      const src = resolveBundleSource(
-        cfg.modRequest.projectRoot,
-        opts.bundlePath
-      );
-      const destDir = path.join(
-        cfg.modRequest.projectRoot,
-        'targets',
-        opts.iosWidgetTargetName
-      );
-      const dest = path.join(destDir, BUNDLE_FILE_NAME);
-      if (fs.existsSync(src)) {
-        fs.mkdirSync(destDir, { recursive: true });
-        fs.copyFileSync(src, dest);
-      }
-      // Also ship the precompiled bytecode sibling when it exists; the runtime
-      // prefers widget.hbc and falls back to widget.bundle.js.
-      const hbcSrc = path.join(path.dirname(src), HBC_FILE_NAME);
-      if (fs.existsSync(hbcSrc)) {
-        fs.mkdirSync(destDir, { recursive: true });
-        fs.copyFileSync(hbcSrc, path.join(destDir, HBC_FILE_NAME));
-      }
+      const root = cfg.modRequest.projectRoot;
+      stageBundle(root, opts.bundlePath, path.join(root, 'targets', opts.iosWidgetTargetName));
       return cfg;
     },
   ]);
@@ -785,7 +725,7 @@ export function renderAndroidWidgetProvider(
     defaultConfigOverride,
   } = providerTemplateValues(widget);
   return renderTemplate(
-    templatesDir('android-widget', 'RnwWidgetProvider.kt.tmpl'),
+    'android-widget/RnwWidgetProvider.kt.tmpl',
     {
       package: pkg,
       className: widget.className,
@@ -832,7 +772,7 @@ function withWidgetGeneratedAndroid(
         );
         writeIfMissing(
           infoXmlPath,
-          renderTemplate(templatesDir('android-widget', 'rnw_widget_info.xml'), {
+          renderTemplate('android-widget/rnw_widget_info.xml', {
             descriptionResource: widget.descriptionStringName,
           })
         );
@@ -879,7 +819,7 @@ function withWidgetGeneratedAndroid(
       writeIfMissing(
         path.join(mainRoot, 'res', 'layout', 'rnw_widget_loading.xml'),
         renderTemplate(
-          templatesDir('android-widget', 'rnw_widget_loading.xml'),
+          'android-widget/rnw_widget_loading.xml',
           {}
         )
       );
@@ -889,24 +829,7 @@ function withWidgetGeneratedAndroid(
         WIDGET_LOADING
       );
 
-      // Copy the bundle into assets once (all providers share it). The
-      // precompiled widget.hbc sibling ships alongside it when present; the host
-      // prefers the bytecode and falls back to widget.bundle.js.
-      const src = resolveBundleSource(
-        cfg.modRequest.projectRoot,
-        opts.bundlePath
-      );
-      const assetsDir = path.join(mainRoot, 'assets');
-      if (fs.existsSync(src)) {
-        fs.mkdirSync(assetsDir, { recursive: true });
-        fs.copyFileSync(src, path.join(assetsDir, BUNDLE_FILE_NAME));
-      }
-      const hbcSrc = path.join(path.dirname(src), HBC_FILE_NAME);
-      if (fs.existsSync(hbcSrc)) {
-        fs.mkdirSync(assetsDir, { recursive: true });
-        fs.copyFileSync(hbcSrc, path.join(assetsDir, HBC_FILE_NAME));
-      }
-
+      stageBundle(cfg.modRequest.projectRoot, opts.bundlePath, path.join(mainRoot, 'assets'));
       return cfg;
     },
   ]);

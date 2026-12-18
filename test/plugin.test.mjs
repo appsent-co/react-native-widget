@@ -75,7 +75,11 @@ function makeProject() {
 // 1) Primary invocation with the in-repo nativePodPath override.
 // ───────────────────────────────────────────────────────────────────────────
 const { config, tmpDir } = makeProject();
-const out = withWidget(config, { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
+const out = withWidget(config, {
+  nativePodPath: NATIVE_POD_PATH,
+  iosWidgetDisplayName: 'News & <Weather>',
+  widgets: WIDGETS,
+});
 
 assert.ok(out, 'plugin must return a config');
 assert.equal(out.name, 'RN Widget Example', 'plugin must preserve config fields');
@@ -92,6 +96,8 @@ const podsRbPath = path.join(targetDir, 'pods.rb');
 assert.ok(existsSync(expoTargetConfigPath), 'scaffold: targets/widget/expo-target.config.js must exist');
 assert.ok(existsSync(indexSwiftPath), 'scaffold: targets/widget/index.swift must exist');
 assert.ok(existsSync(podsRbPath), 'scaffold: targets/widget/pods.rb must exist');
+
+assert.ok(readFileSync(path.join(targetDir, 'Info.plist'), 'utf8').includes('News &amp; &lt;Weather&gt;'));
 
 // pods.rb attaches the RNWidget pod at the resolved nativePodPath.
 const podsRb = readFileSync(podsRbPath, 'utf8');
@@ -297,6 +303,21 @@ const outDefault = withWidget({ ...config3, mods: {} }, { widgets: WIDGETS });
 assert.ok(outDefault, 'default invocation must return a config');
 assert.ok(outDefault.mods.ios, 'default invocation must register iOS mods');
 assert.ok(outDefault.mods.android, 'default invocation must register Android mods');
+
+// After an opt-in bytecode build, both platforms must pick up a JS-only update.
+const { stageBundle } = require('../packages/react-native-widget/plugin/build/files.js');
+const bundlePath = 'widget/dist/widget.bundle.js';
+const hbcPath = path.join(tmpDir, 'widget/dist/widget.hbc');
+for (const destination of [targetDir, path.join(tmpDir, 'android/app/src/main/assets')]) {
+  writeFileSync(hbcPath, 'compiled');
+  stageBundle(tmpDir, bundlePath, destination);
+  assert.equal(readFileSync(path.join(destination, 'widget.hbc'), 'utf8'), 'compiled');
+  rmSync(hbcPath);
+  writeFileSync(path.join(tmpDir, bundlePath), 'fresh source');
+  stageBundle(tmpDir, bundlePath, destination);
+  assert.equal(readFileSync(path.join(destination, 'widget.bundle.js'), 'utf8'), 'fresh source');
+  assert.ok(!existsSync(path.join(destination, 'widget.hbc')));
+}
 
 // ── cleanup ──────────────────────────────────────────────────────────────────
 for (const dir of [tmpDir, tmpDir2, tmpDir3]) {
