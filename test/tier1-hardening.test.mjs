@@ -380,10 +380,19 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
     providerKt.includes('pending?.finish()') && !/[^?]pending\.finish\(\)/.test(providerKt) && (providerKt.match(/runCatching\s*\{\s*WidgetTree\.parse/g) || []).length >= 4
   );
 
-  const providerTmpl = readFileSync(resolve(pkgRoot, 'plugin/templates/android-widget/RnwWidgetProvider.kt.tmpl'), 'utf8');
-  const pluginSrc = readFileSync(resolve(pkgRoot, 'plugin/src/withWidget.ts'), 'utf8');
-  check('Android provider template includes <widgetNameOverride>', providerTmpl.includes('<widgetNameOverride>'));
-  check('Config plugin emits widgetName() for all named Android providers', pluginSrc.includes('const widgetNameOverride = widget.name'));
+  const { normalizeOpts, renderAndroidWidgetProvider } = await import(
+    '../packages/react-native-widget/plugin/build/withWidget.js'
+  );
+  const { androidWidgets } = normalizeOpts(
+    { widgets: [{ name: 'sample' }, { name: 'weather', dataDriven: true }] },
+    {}
+  );
+  check(
+    'Config plugin emits widgetName() for static and data-driven Android providers',
+    androidWidgets.every(widget => renderAndroidWidgetProvider(widget).includes(
+      `override fun widgetName(): String = "${widget.name}"`
+    ))
+  );
   const logoProviderPath = resolve(root, 'example/android/app/src/main/java/com/appsent/widgetexample/RnwLogoWidgetProvider.kt');
   const sampleProviderPath = resolve(root, 'example/android/app/src/main/java/com/appsent/widgetexample/RnwSampleWidgetProvider.kt');
   if (existsSync(logoProviderPath) && existsSync(sampleProviderPath)) {

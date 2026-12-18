@@ -138,6 +138,12 @@ function walkFiles(dir, prefix = '') {
       'metroDevServer.mjs',
       'plugin/app.plugin.js',
       'plugin/build/withWidget.js',
+      'plugin/build/android.js',
+      'plugin/build/androidLinking.js',
+      'plugin/build/files.js',
+      'plugin/build/ios.js',
+      'plugin/build/options.js',
+      'plugin/build/swift.js',
       'plugin/build/withWidget.d.ts',
       'plugin/templates/android-widget/RnwWidgetProvider.kt.tmpl',
       'plugin/templates/ios-widget/expo-target.config.js',
@@ -565,13 +571,13 @@ function walkFiles(dir, prefix = '') {
       infoXml,
       '<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"\n    android:initialLayout="@layout/rnw_widget_loading" />\n'
     );
-    reconcileConfigureActivity(infoXml, 'com.appsent.test.WeatherConfigureActivity');
+    await reconcileConfigureActivity(infoXml, 'com.appsent.test.WeatherConfigureActivity');
     const afterAdd = readFileSync(infoXml, 'utf8');
     check(
       'reconcileConfigureActivity stamps android:configure into appwidget-info.xml',
       afterAdd.includes('android:configure="com.appsent.test.WeatherConfigureActivity"')
     );
-    reconcileConfigureActivity(infoXml, undefined);
+    await reconcileConfigureActivity(infoXml, undefined);
     const afterRemove = readFileSync(infoXml, 'utf8');
     check(
       'reconcileConfigureActivity removes stale android:configure when omitted',

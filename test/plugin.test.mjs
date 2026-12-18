@@ -193,6 +193,68 @@ assert.equal(
   'Android scaffold/bundle-copy dangerous mod must be registered'
 );
 
+// Expo parses and writes resource strings. Preserve app-provided values and
+// pass raw text to Expo, which escapes both XML and Android string literals.
+const { XML } = require('@expo/config-plugins');
+const local = withWidget(freshConfig(tmpDir), {
+  manageAppleTarget: false,
+  widgets: [{ name: 'clock', displayName: 'Clock', description: "Today’s <weather> & Tom's $& $1" }],
+});
+const runAndroidMod = async (name, modResults) => {
+  const result = await local.mods.android[name]({
+    ...local, modResults,
+    modRequest: { projectRoot: tmpDir, platformProjectRoot: path.join(tmpDir, 'android') },
+  });
+  return result.modResults;
+};
+const custom = 'rnw_clock_widget_provider_info_label';
+const strings = await runAndroidMod('strings', {
+  resources: { string: [{ $: { name: custom }, _: 'Custom title' }] },
+});
+await runAndroidMod('strings', strings);
+assert.equal(strings.resources.string.length, 3);
+assert.equal(strings.resources.string.find(item => item.$.name === custom)._, 'Custom title');
+const serialized = XML.format(strings);
+assert.ok(serialized.includes('&lt;weather&gt; &amp;'));
+assert.ok(serialized.includes("Tom\\'s $&amp; $1"));
+assert.ok(!serialized.includes('&amp;amp;'));
+
+const appNode = {
+  $: { 'android:name': '.MainApplication' },
+  receiver: [
+    { $: { 'android:name': 'com.appsent.widgetexample.RnwOldWidgetProvider' } },
+    { $: { 'android:name': 'com.example.AlarmReceiver' } },
+  ],
+};
+const manifest = { manifest: { application: [appNode] } };
+await runAndroidMod('manifest', manifest);
+await runAndroidMod('manifest', manifest);
+assert.deepEqual(appNode.receiver.map(item => item.$['android:name']), [
+  'com.example.AlarmReceiver',
+  'com.appsent.widgetexample.RnwClockWidgetProvider',
+]);
+assert.equal(appNode.receiver[1].$['android:label'], '@string/' + custom);
+
+// Actual Expo mods select Groovy/Kotlin syntax and remain idempotent.
+for (const language of ['groovy', 'kt']) {
+  const settings = await runAndroidMod('settingsGradle', { contents: '', language });
+  const once = settings.contents;
+  assert.ok(once.includes('react-native-widget'));
+  assert.equal((await runAndroidMod('settingsGradle', settings)).contents, once);
+  const app = await runAndroidMod('appBuildGradle', { contents: 'dependencies { }', language });
+  assert.ok(app.contents.includes(language === 'kt' ? 'implementation(project(' : 'implementation project('));
+}
+for (const [language, contents] of [
+  ['kt', 'PackageList(this).packages'],
+  ['java', 'List<ReactPackage> packages = new PackageList(this).getPackages();'],
+]) {
+  const app = await runAndroidMod('mainApplication', { contents, language });
+  await runAndroidMod('mainApplication', app);
+  assert.equal(app.contents.match(/RNWidgetReactPackage/g).length, 1);
+}
+await runAndroidMod('dangerous', {});
+assert.ok(existsSync(path.join(tmpDir, 'android/app/src/main/assets/widget.bundle.js')));
+
 // Each Android widget must resolve a distinct picker label (the receiver's
 // android:label). Without it every receiver inherits the app label and the
 // widgets collapse into a single, indistinguishable entry in the launcher.
@@ -218,7 +280,7 @@ assert.notEqual(
 // android:previewImage reconciliation — the static preview the API<35 picker
 // shows. It must be emitted ONLY when a preview drawable exists (a dangling
 // @drawable ref fails aapt), reconciled on every run (not generate-if-missing),
-// and must keep previewLayout as the universal fallback.
+// and leaves unrelated attributes intact.
 const { drawableExists, reconcilePreviewImage } = require('../packages/react-native-widget/plugin/build/withWidget.js');
 {
   const fxDir = mkdtempSync(path.join(tmpdir(), 'rnw-preview-'));
@@ -228,34 +290,34 @@ const { drawableExists, reconcilePreviewImage } = require('../packages/react-nat
   const infoXml = path.join(xmlDir, 'rnw_sample_widget_provider_info.xml');
   const baseXml =
     `<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"\n` +
-    `    android:initialLayout="@layout/rnw_widget_loading"\n` +
+    `    android:initialLayout = '@layout/rnw_widget_loading'\n` +
     `    android:description="@string/x" />\n`;
   const previewName = 'rnw_sample_widget_provider_info_preview';
 
   // No drawable yet → drawableExists false, reconcile is a no-op (no dangling ref).
   writeFileSync(infoXml, baseXml);
   assert.equal(drawableExists(resDir, previewName), false, 'no drawable → absent');
-  reconcilePreviewImage(infoXml, previewName, drawableExists(resDir, previewName));
+  await reconcilePreviewImage(infoXml, previewName, drawableExists(resDir, previewName));
   assert.ok(!readFileSync(infoXml, 'utf8').includes('previewImage'), 'no previewImage without a drawable');
 
   // Commit a drawable (any density bucket) → detected → previewImage injected
-  // (anchored after initialLayout — there is no previewLayout to compete with it).
   const drawableDir = path.join(resDir, 'drawable-nodpi');
   mkdirSync(drawableDir, { recursive: true });
   writeFileSync(path.join(drawableDir, `${previewName}.png`), 'PNG');
   assert.equal(drawableExists(resDir, previewName), true, 'committed drawable → present');
-  reconcilePreviewImage(infoXml, previewName, true);
+  await reconcilePreviewImage(infoXml, previewName, true);
   let patched = readFileSync(infoXml, 'utf8');
   assert.ok(patched.includes(`android:previewImage="@drawable/${previewName}"`), 'previewImage injected');
-  assert.ok(patched.includes('android:initialLayout='), 'initialLayout preserved');
+  assert.ok(patched.includes('android:initialLayout="@layout/rnw_widget_loading"'), 'initialLayout preserved');
+  assert.ok(patched.includes('android:description="@string/x"'), 'custom attributes preserved');
 
   // Idempotent — a second reconcile must not duplicate the attribute.
-  reconcilePreviewImage(infoXml, previewName, true);
+  await reconcilePreviewImage(infoXml, previewName, true);
   patched = readFileSync(infoXml, 'utf8');
   assert.equal((patched.match(/android:previewImage=/g) || []).length, 1, 'previewImage not duplicated');
 
   // Drawable removed → stale ref stripped (so aapt never sees a dangling @drawable).
-  reconcilePreviewImage(infoXml, previewName, false);
+  await reconcilePreviewImage(infoXml, previewName, false);
   assert.ok(!readFileSync(infoXml, 'utf8').includes('previewImage'), 'stale previewImage removed');
 
   rmSync(fxDir, { recursive: true, force: true });
