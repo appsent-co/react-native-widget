@@ -5,9 +5,7 @@
 #include "rnwcore/Dispatcher.h"
 
 #include <cmath>
-#include <locale>
 #include <optional>
-#include <sstream>
 #include <utility>
 
 #include "rnwcore/AsyncPump.h"
@@ -89,91 +87,23 @@ void pumpStringPromise(jsi::Runtime& rt, jsi::Object& p, LoadState& st,
   pumpLoad(rt, st, deadlineMs);
 }
 
-// Validate and canonicalize an optional JSON object string inside the live JSI
-// runtime so malformed `configJson` (e.g. "{broken}" or "{}{}") can NEVER break
-// `JSON.parse(optsJson)` and wipe out width/height/widget/family.
-std::string sanitizeConfigJson(jsi::Runtime& rt, const std::string& raw) {
-  if (raw.empty()) return {};
+// Ignore malformed or empty configuration without losing the other options.
+jsi::Value parseConfig(jsi::Runtime& rt, const std::string& json) {
+  if (json.empty()) return jsi::Value::undefined();
   try {
-    jsi::Value jsonVal = rt.global().getProperty(rt, "JSON");
-    if (!jsonVal.isObject()) return {};
-    jsi::Object jsonObj = jsonVal.getObject(rt);
-    jsi::Function parseFn = jsonObj.getPropertyAsFunction(rt, "parse");
-    jsi::Value parsed =
-        parseFn.call(rt, jsi::String::createFromUtf8(rt, raw));
-    if (!parsed.isObject() || parsed.getObject(rt).isArray(rt)) return {};
-    jsi::Function stringifyFn = jsonObj.getPropertyAsFunction(rt, "stringify");
-    jsi::Value canonical = stringifyFn.call(rt, parsed);
-    if (!canonical.isString()) return {};
-    std::string out = canonical.getString(rt).utf8(rt);
-    return out == "{}" ? std::string{} : out;
-  } catch (...) {
-    return {};
+    auto config = jsi::Value::createFromJsonUtf8(
+        rt, reinterpret_cast<const uint8_t*>(json.data()), json.size());
+    if (config.isObject()) {
+      auto object = config.getObject(rt);
+      if (!object.isArray(rt) && object.getPropertyNames(rt).size(rt) > 0) {
+        return config;
+      }
+    }
+  } catch (const jsi::JSError&) {
+    // Invalid config should not affect widget selection or layout.
   }
+  return jsi::Value::undefined();
 }
-
-}  // namespace
-
-// Trim ASCII whitespace and check whether `raw` looks like a JSON object `{...}`
-// so malformed config strings can never break the serialized RenderOpts JSON.
-std::string trimJsonObject(const std::string& raw) {
-  size_t start = 0;
-  while (start < raw.size() &&
-         (raw[start] == ' ' || raw[start] == '\t' || raw[start] == '\r' ||
-          raw[start] == '\n')) {
-    ++start;
-  }
-  size_t end = raw.size();
-  while (end > start &&
-         (raw[end - 1] == ' ' || raw[end - 1] == '\t' ||
-          raw[end - 1] == '\r' || raw[end - 1] == '\n')) {
-    --end;
-  }
-  if (end - start < 2 || raw[start] != '{' || raw[end - 1] != '}') {
-    return {};
-  }
-  return raw.substr(start, end - start);
-}
-
-// {"width":W,"height":H[,"widget":"name"][,"colorScheme":"dark"][,"fontScale":1.2][,"family":"systemMedium"][,"config":{...}]}
-std::string RenderOpts::toJsonForVariant(
-    double variantWidth, double variantHeight, const std::string& variantFamily,
-    const std::string& schemeOverride) const {
-  std::string out = "{\"width\":" + std::to_string((int)variantWidth) +
-                    ",\"height\":" + std::to_string((int)variantHeight);
-  if (!widgetName.empty()) {
-    out += ",\"widget\":\"" + jsonEscape(widgetName) + "\"";
-  }
-  if (!schemeOverride.empty()) {
-    out += ",\"colorScheme\":\"" + jsonEscape(schemeOverride) + "\"";
-  }
-  if (std::isfinite(fontScale) && fontScale > 0.0) {
-    std::ostringstream oss;
-    oss.imbue(std::locale::classic());
-    oss << fontScale;
-    out += ",\"fontScale\":" + oss.str();
-  }
-  if (!variantFamily.empty()) {
-    out += ",\"family\":\"" + jsonEscape(variantFamily) + "\"";
-  }
-  const std::string cfg = trimJsonObject(configJson);
-  if (!cfg.empty()) {
-    out += ",\"config\":" + cfg;
-  }
-  out += "}";
-  return out;
-}
-
-std::string RenderOpts::toJsonWithColorScheme(
-    const std::string& schemeOverride) const {
-  return toJsonForVariant(width, height, family, schemeOverride);
-}
-
-std::string RenderOpts::toJson() const {
-  return toJsonWithColorScheme(colorScheme);
-}
-
-namespace {
 
 std::string loadInRuntime(jsi::Runtime& rt, LoadState& state,
                           const std::string& widgetName,
@@ -208,11 +138,30 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
   auto entry = render.getObject(rt).getFunction(rt);
   auto propsJson = jsi::String::createFromUtf8(rt, props.empty() ? "{}" : props);
   auto storageJson = jsi::String::createFromUtf8(rt, storage.empty() ? "{}" : storage);
-  RenderOpts safeOpts = opts;
-  safeOpts.configJson = sanitizeConfigJson(rt, opts.configJson);
+  auto config = parseConfig(rt, opts.configJson);
+  auto stringify = rt.global().getPropertyAsObject(rt, "JSON")
+                       .getPropertyAsFunction(rt, "stringify");
 
-  auto renderPass = [&](const std::string& json) -> std::string {
-    auto optionsJson = jsi::String::createFromUtf8(rt, json);
+  auto renderPass = [&](double width, double height, const std::string& family,
+                        const std::string& scheme) -> std::string {
+    jsi::Object options(rt);
+    options.setProperty(rt, "width", std::trunc(width));
+    options.setProperty(rt, "height", std::trunc(height));
+    if (!opts.widgetName.empty()) {
+      options.setProperty(rt, "widget", jsi::String::createFromUtf8(rt, opts.widgetName));
+    }
+    if (!scheme.empty()) {
+      options.setProperty(rt, "colorScheme", jsi::String::createFromUtf8(rt, scheme));
+    }
+    if (std::isfinite(opts.fontScale) && opts.fontScale > 0) {
+      options.setProperty(rt, "fontScale", opts.fontScale);
+    }
+    if (!family.empty()) {
+      options.setProperty(rt, "family", jsi::String::createFromUtf8(rt, family));
+    }
+    if (!config.isUndefined()) options.setProperty(rt, "config", config);
+    auto optionsJson = stringify.call(rt, options);
+
     // A loader render always supplies the fourth argument, even on failure.
     auto output = data
         ? entry.call(rt, propsJson, optionsJson, storageJson,
@@ -229,23 +178,23 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
     return output.getString(rt).utf8(rt);
   };
 
-  if (!safeOpts.sizes.empty()) {
-    result.sizeTrees.reserve(safeOpts.sizes.size());
-    for (const auto& size : safeOpts.sizes) {
-      const auto& family = size.family.empty() ? safeOpts.family : size.family;
-      result.sizeTrees.push_back(renderPass(safeOpts.toJsonForVariant(
-          size.width, size.height, family, safeOpts.colorScheme)));
+  if (!opts.sizes.empty()) {
+    result.sizeTrees.reserve(opts.sizes.size());
+    for (const auto& size : opts.sizes) {
+      const auto& family = size.family.empty() ? opts.family : size.family;
+      result.sizeTrees.push_back(
+          renderPass(size.width, size.height, family, opts.colorScheme));
       if (!result.ok) break;
     }
     // The default tree is the first size on success, or the failed size's card.
     result.treeJson = result.ok ? result.sizeTrees.front() : result.sizeTrees.back();
-  } else if (safeOpts.renderBothColorSchemes) {
-    result.treeJson = renderPass(safeOpts.toJsonWithColorScheme("light"));
+  } else if (opts.renderBothColorSchemes) {
+    result.treeJson = renderPass(opts.width, opts.height, opts.family, "light");
     if (result.ok) {
-      result.darkTreeJson = renderPass(safeOpts.toJsonWithColorScheme("dark"));
+      result.darkTreeJson = renderPass(opts.width, opts.height, opts.family, "dark");
     }
   } else {
-    result.treeJson = renderPass(safeOpts.toJson());
+    result.treeJson = renderPass(opts.width, opts.height, opts.family, opts.colorScheme);
   }
   logger.mark("after-render");
   result.policyJson = readPolicyInRuntime(rt, opts.widgetName);

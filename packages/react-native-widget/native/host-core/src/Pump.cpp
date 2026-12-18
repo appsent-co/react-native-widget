@@ -86,19 +86,17 @@ void pumpLoad(jsi::Runtime& rt, LoadState& st, int deadlineMs) {
 // render falls through to its placeholder / existing state).
 std::string extractLoadData(jsi::Runtime& rt, const std::string& envelopeJson) {
   try {
-    jsi::Object JSON = rt.global().getPropertyAsObject(rt, "JSON");
-    jsi::Function parse = JSON.getPropertyAsFunction(rt, "parse");
-    jsi::Value envv = parse.callWithThis(
-        rt, JSON, jsi::String::createFromUtf8(rt, envelopeJson));
-    if (!envv.isObject()) return "";
-    jsi::Object env = envv.getObject(rt);
-    jsi::Value ok = env.getProperty(rt, "ok");
-    jsi::Value data = env.getProperty(rt, "data");
-    if (!(ok.isBool() && ok.getBool())) return "";
-    if (data.isNull() || data.isUndefined()) return "";
-    jsi::Function stringify = JSON.getPropertyAsFunction(rt, "stringify");
-    jsi::Value ds = stringify.callWithThis(rt, JSON, data);
-    return ds.isString() ? ds.getString(rt).utf8(rt) : "";
+    auto envelope = jsi::Value::createFromJsonUtf8(
+        rt, reinterpret_cast<const uint8_t*>(envelopeJson.data()), envelopeJson.size());
+    if (!envelope.isObject()) return {};
+    auto object = envelope.getObject(rt);
+    auto ok = object.getProperty(rt, "ok");
+    if (!ok.isBool() || !ok.getBool()) return {};
+    auto data = object.getProperty(rt, "data");
+    if (data.isNull() || data.isUndefined()) return {};
+    auto stringify = rt.global().getPropertyAsObject(rt, "JSON")
+                         .getPropertyAsFunction(rt, "stringify");
+    return stringify.call(rt, data).asString(rt).utf8(rt);
   } catch (...) {
     return "";
   }

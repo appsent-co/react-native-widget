@@ -55,13 +55,6 @@ struct RenderOpts {
   // Optional multi-size batch (used by Android OPTION_APPWIDGET_SIZES): renders
   // every requested size variant in ONE Hermes boot (and ONE loader fetch).
   std::vector<RenderSizeVariant> sizes;
-
-  // {"width":W,"height":H[,"widget":"name"][,"colorScheme":"dark"][,"fontScale":1.2][,"family":"systemMedium"][,"config":{...}]}
-  std::string toJson() const;
-  std::string toJsonWithColorScheme(const std::string& schemeOverride) const;
-  std::string toJsonForVariant(double variantWidth, double variantHeight,
-                               const std::string& variantFamily,
-                               const std::string& schemeOverride) const;
 };
 
 // Result of a single-boot render (+ policy read). Eliminates the second Hermes
