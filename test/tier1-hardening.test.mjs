@@ -487,7 +487,9 @@ for (const name of ['cycle', 'emptyLoader']) {
   check('Android JNI host uses UTF-8 safe toJStringUtf8 for fontWeight', androidHostCpp.includes('toJStringUtf8(ownerEnv, req.fontWeight)'));
 
   const timelineSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWTimelineProvider.swift'), 'utf8');
-  check('RNWTimelineProvider captures trait metrics before DispatchQueue.global', timelineSwift.indexOf('capturedScheme') < timelineSwift.indexOf('DispatchQueue.global'));
+  check('RNWTimelineProvider captures trait metrics before DispatchQueue.global', timelineSwift.indexOf('let request = TimelineRequest(') >= 0 &&
+    timelineSwift.indexOf('let request = TimelineRequest(') < timelineSwift.indexOf('DispatchQueue.global') &&
+    timelineSwift.includes('let colorScheme = RNWidgetMetrics.currentColorScheme()'));
   check('RNWTimelineProvider renders both color schemes in single boot', timelineSwift.includes('renderBothColorSchemes: true'));
   check('RNWTimelineProvider disables saveLKG for .load gallery snapshots', timelineSwift.includes('allowSaveLKG = false'));
   check('RNWWidgetView switches light/dark via @Environment(\\.colorScheme)', timelineSwift.includes('@Environment(\\.colorScheme)'));
