@@ -201,15 +201,15 @@ RenderResult Dispatcher::runRender(const std::string& props, const RenderOpts& o
   }
 
   Logger& logger = *host_.logger;
+  // Destruction order is significant: JS exceptions, then the VM, then fetch state.
+  std::optional<LoadState> state;
+  RuntimeCradle cradle;
   try {
-    // The cradle tears down pending requests and must die before their state.
-    std::optional<LoadState> state;
     if (context) state.emplace();
-    auto cradle = RuntimeCradle::boot(
+    auto& rt = cradle.boot(
         bundle_, "widget.bundle.js", host_.vm, logger,
         context ? host_.http : nullptr, state ? &*state : nullptr,
         host_.transport, host_.textMeasurer);
-    auto& rt = cradle->rt();
 
     std::optional<std::string> data;
     if (context) {
@@ -264,11 +264,11 @@ std::string Dispatcher::invokeAction(const std::string& name,
 
   // The cradle's destructor still needs the pending requests.
   LoadState state;
+  RuntimeCradle cradle;
   try {
-    auto cradle = RuntimeCradle::boot(
+    auto& rt = cradle.boot(
         bundle_, "widget.bundle.js", host_.vm, *host_.logger, host_.http,
         host_.http ? &state : nullptr, host_.transport);
-    jsi::Runtime& rt = cradle->rt();
 
     auto invokeVal = widgetRuntime(rt).getProperty(rt, "invokeAction");
     if (!invokeVal.isObject() || !invokeVal.getObject(rt).isFunction(rt)) {
@@ -335,10 +335,9 @@ std::string Dispatcher::policy(const std::string& widgetName) {
     return kNeverPolicy;
   }
 
+  RuntimeCradle cradle;
   try {
-    auto cradle = RuntimeCradle::boot(bundle_, "widget.bundle.js", host_.vm,
-                                      *host_.logger);
-    jsi::Runtime& rt = cradle->rt();
+    auto& rt = cradle.boot(bundle_, "widget.bundle.js", host_.vm, *host_.logger);
     std::string out = readPolicyInRuntime(rt, widgetName);
     host_.logger->mark("after-policy");
     return out;

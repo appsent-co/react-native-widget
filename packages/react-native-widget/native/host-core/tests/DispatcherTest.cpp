@@ -117,5 +117,18 @@ int main() {
   assert(http.cancellations == 3);
   http.lastMailbox->deliver(1, "late response");
   assert(http.lastMailbox->jobs.empty());
+
+  auto initFailure = bufferFromBytes(R"JS(
+    __RNWidget.host.fetch("pending", "{}");
+    throw new Error("module initialization failed");
+  )JS");
+  auto error = Dispatcher(initFailure, host).invokeAction("unused", "", "");
+  assert(error.find("module initialization failed") != std::string::npos);
+  assert(http.cancellations == 4 && !http.lastMailbox->alive);
+  auto brokenRender = bufferFromBytes(R"JS(
+    __RNWidget.runtime = { render: function() { throw new Error("render threw"); } };
+  )JS");
+  auto thrown = Dispatcher(brokenRender, host).renderWithPolicy("", sample, "");
+  assert(!thrown.ok && thrown.error == "JS error: render threw");
   std::cout << "PASS  Hermes render, configuration, variants, policy and actions\n";
 }

@@ -21,11 +21,12 @@ bool isHermesBytecode(const jsi::Buffer& buf) {
 
 }  // namespace
 
-std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
+jsi::Runtime& RuntimeCradle::boot(
     std::shared_ptr<const jsi::Buffer> buffer, const char* sourceURL,
     const VmConfig& vm, Logger& logger, HttpClient* http,
     LoadState* loadState, const TransportTimeouts& transport,
     TextMeasurer* textMeasurer) {
+  if (runtime_) throw std::logic_error("widget runtime already booted");
   if (!buffer || buffer->size() == 0) {
     throw std::runtime_error("empty or null widget bundle buffer");
   }
@@ -48,9 +49,10 @@ std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
                     .withGCConfig(gc.build())
                     .build();
 
-  std::unique_ptr<jsi::Runtime> runtime =
-      facebook::hermes::makeHermesRuntime(config);
-  jsi::Runtime& rt = *runtime;
+  runtime_ = facebook::hermes::makeHermesRuntime(config);
+  loadState_ = loadState;
+  http_ = http;
+  jsi::Runtime& rt = *runtime_;
 
   // Pure JSI host-global installers, safe on the lean VM.
   installWidgetBridge(rt);
@@ -70,8 +72,7 @@ std::unique_ptr<RuntimeCradle> RuntimeCradle::boot(
   rt.drainMicrotasks();
   logger.mark("after-eval");
 
-  return std::unique_ptr<RuntimeCradle>(
-      new RuntimeCradle(std::move(runtime), loadState, http));
+  return rt;
 }
 
 RuntimeCradle::~RuntimeCradle() {

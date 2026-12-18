@@ -13,21 +13,21 @@ namespace jsi = facebook::jsi;
 // Defined in AsyncPump.h.
 struct LoadState;
 
-// INVARIANT: constructed, used, and destroyed on ONE owner thread; every jsi
-// call goes through rt(). Non-copyable.
+// One boot on the owner thread. Declare the cradle outside the try block:
+// caught JSErrors own JSI values and must be destroyed before the VM.
 class RuntimeCradle {
  public:
+  RuntimeCradle() = default;
+
   // Hermes detects JS or bytecode from the buffer. Loaders and actions
   // supply http and loadState to install fetch before evaluating the bundle.
-  static std::unique_ptr<RuntimeCradle> boot(
+  jsi::Runtime& boot(
       std::shared_ptr<const jsi::Buffer> buffer, const char* sourceURL,
       const VmConfig& vm, Logger& logger,
       HttpClient* http = nullptr,        // nullptr => no host.fetch installed
       LoadState* loadState = nullptr,    // nullptr unless async fetch enabled
       const TransportTimeouts& transport = TransportTimeouts{},
       TextMeasurer* textMeasurer = nullptr);
-
-  jsi::Runtime& rt() { return *runtime_; }
 
   // Borrowed loadState and http must outlive teardown. Pending JSI handles
   // are released before destroying the VM.
@@ -37,9 +37,6 @@ class RuntimeCradle {
   RuntimeCradle& operator=(const RuntimeCradle&) = delete;
 
  private:
-  RuntimeCradle(std::unique_ptr<jsi::Runtime> rt, LoadState* state, HttpClient* http)
-      : runtime_(std::move(rt)), loadState_(state), http_(http) {}
-
   std::unique_ptr<jsi::Runtime> runtime_;
   LoadState* loadState_ = nullptr;
   HttpClient* http_ = nullptr;
