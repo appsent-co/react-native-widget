@@ -60,7 +60,7 @@ export function invokeAction(
   paramsJson?: string,
   storageJson?: string
 ): string | Promise<string> {
-  loadStorageSnapshot(storageJson);
+  loadStorageSnapshot(parseObject(storageJson, 'storage'));
   const handler = handlers.get(name);
   if (!handler) {
     const known = [...handlers.keys()].join(', ') || '(none)';

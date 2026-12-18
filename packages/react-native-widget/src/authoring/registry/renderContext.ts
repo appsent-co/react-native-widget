@@ -1,10 +1,5 @@
-// Render context — per-render host environment snapshot (colorScheme, fontScale,
-// cell size, widget name, family, per-instance widget configuration). Follows
-// the same synchronous "snapshot in" pattern as WidgetStorage (`storage.ts`):
-// `renderRegisteredWidget` populates this from `optsJson` immediately before
-// rendering so components can read it via `useColorScheme()` /
-// `useWidgetContext()` / `useWidgetFamily()` / `useWidgetConfig()` with zero
-// React Context boilerplate.
+import { asRecord } from '../../runtime/jsonSafe';
+import { DEFAULT_WIDGET } from './registerWidget';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -31,54 +26,37 @@ export interface WidgetRenderContext {
 const DEFAULT_CONTEXT: WidgetRenderContext = {
   colorScheme: 'light',
   fontScale: 1,
-  widget: 'default',
+  widget: DEFAULT_WIDGET,
 };
 
 let currentContext: WidgetRenderContext = { ...DEFAULT_CONTEXT };
 
-/** Normalize a raw colorScheme value from native opts/ctx into `'light' | 'dark'`. */
-export function normalizeColorScheme(raw: unknown): ColorScheme {
-  return raw === 'dark' ? 'dark' : 'light';
+// Loaders receive only fields supplied by the host. Render hooks apply
+// defaults below when the host omits appearance or font scale.
+export function readWidgetContext(raw: Record<string, unknown>) {
+  const { colorScheme, fontScale, width, height, family, config } = raw;
+  return {
+    colorScheme: colorScheme === 'light' || colorScheme === 'dark' ? colorScheme : undefined,
+    fontScale:
+      typeof fontScale === 'number' && Number.isFinite(fontScale) && fontScale > 0
+        ? fontScale
+        : undefined,
+    width: typeof width === 'number' && Number.isFinite(width) ? width : undefined,
+    height: typeof height === 'number' && Number.isFinite(height) ? height : undefined,
+    family: typeof family === 'string' ? family.trim() || undefined : undefined,
+    config: asRecord(config),
+  } as const;
 }
 
-/** Normalize a raw fontScale value from native opts/ctx into a positive finite number. */
-export function normalizeFontScale(raw: unknown): number {
-  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : 1;
-}
-
-/** Normalize a raw family value from native opts/ctx into a non-empty string or undefined. */
-export function normalizeFamily(raw: unknown): WidgetFamily | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-/** Normalize a raw widget config object from native opts/ctx (plain non-array object). */
-export function normalizeConfig(raw: unknown): Record<string, unknown> | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  return raw as Record<string, unknown>;
-}
-
-/** Load the per-render environment snapshot. Internal — called by
- *  `renderRegisteredWidget` before invoking the React component. */
-export function loadRenderContext(opts: {
-  colorScheme?: unknown;
-  fontScale?: unknown;
-  width?: unknown;
-  height?: unknown;
-  widget: string;
-  family?: unknown;
-  config?: unknown;
-}): WidgetRenderContext {
+export function loadRenderContext(
+  widget: string,
+  context: ReturnType<typeof readWidgetContext>
+): WidgetRenderContext {
   currentContext = {
-    colorScheme: normalizeColorScheme(opts.colorScheme),
-    fontScale: normalizeFontScale(opts.fontScale),
-    width: typeof opts.width === 'number' && Number.isFinite(opts.width) ? opts.width : undefined,
-    height:
-      typeof opts.height === 'number' && Number.isFinite(opts.height) ? opts.height : undefined,
-    widget: opts.widget,
-    family: normalizeFamily(opts.family),
-    config: normalizeConfig(opts.config),
+    ...context,
+    widget,
+    colorScheme: context.colorScheme ?? DEFAULT_CONTEXT.colorScheme,
+    fontScale: context.fontScale ?? DEFAULT_CONTEXT.fontScale,
   };
   return currentContext;
 }

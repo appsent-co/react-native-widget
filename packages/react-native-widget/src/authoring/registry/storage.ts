@@ -1,24 +1,10 @@
-// WidgetStorage — the widget's persistent state. Follows the same
-// "snapshot in, data out" contract as the renderer: the native host loads the
-// persisted blob and passes it into a render/action call; reads happen against
-// that in-memory snapshot (synchronous, no live bridge); writes during an
-// action mark the snapshot dirty and the new state flows back out for the host
-// to persist. Runtime-independent, so any native host can reuse it.
-//
-// Programming model (RSC-like): a component is a pure function of its props +
-// WidgetStorage. It does NOT hold interaction state in useState — a tap fires a
-// named action that mutates storage, the host persists it and re-renders, and
-// the next render reads the new value.
-
-import { parseObject } from '../../runtime/jsonSafe';
-
+// Every invocation starts with a fresh snapshot. Only actions send writes
+// back to native storage.
 let state: Record<string, unknown> = {};
 let dirty = false;
 
-/** Load the persisted snapshot before a render/action. Resets dirty. Internal —
- *  called by the render entry / action invoke wiring (headless.ts). */
-export function loadStorageSnapshot(json?: string): void {
-  state = parseObject(json, 'storage');
+export function loadStorageSnapshot(snapshot: Record<string, unknown>): void {
+  state = snapshot;
   dirty = false;
 }
 

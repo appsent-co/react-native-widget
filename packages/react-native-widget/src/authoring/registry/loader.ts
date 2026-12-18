@@ -1,13 +1,6 @@
 import { errorMessage } from '../../runtime/errorMessage';
-import { parseObject } from '../../runtime/jsonSafe';
-import {
-  normalizeColorScheme,
-  normalizeConfig,
-  normalizeFamily,
-  normalizeFontScale,
-  type ColorScheme,
-  type WidgetFamily,
-} from './renderContext';
+import { asRecord, parseObject } from '../../runtime/jsonSafe';
+import { readWidgetContext, type ColorScheme, type WidgetFamily } from './renderContext';
 import { loadStorageSnapshot } from './storage';
 
 /** Context handed to a loader: the render props, a read-only WidgetStorage
@@ -26,9 +19,7 @@ export interface LoaderContext {
   fontScale?: number;
 }
 
-/** A data loader. May be async (the whole point) and may call `fetch`. Returns
- *  plain JSON-serializable data; throwing surfaces as `{ ok:false, error }` and
- *  the host renders last-known-good data instead. */
+/** Load JSON-serializable data before the synchronous widget render. */
 export type LoaderFn = (ctx: LoaderContext) => Promise<unknown> | unknown;
 
 const loaders = new Map<string, LoaderFn>();
@@ -71,33 +62,18 @@ export async function runLoader(name: string, ctxJson?: string): Promise<string>
   }
 
   const raw = parseObject(ctxJson, 'loader ctx');
-  const storage =
-    raw.storage && typeof raw.storage === 'object'
-      ? (raw.storage as Record<string, unknown>)
-      : {};
-  // Load the snapshot so a loader can read getWidgetStorage(...) for config.
-  loadStorageSnapshot(JSON.stringify(storage));
+  const storage = asRecord(raw.storage) ?? {};
+  loadStorageSnapshot(storage);
 
-  const ctx: LoaderContext = {
-    props: raw.props && typeof raw.props === 'object' ? (raw.props as Record<string, unknown>) : {},
-    storage,
-    width: typeof raw.width === 'number' ? raw.width : undefined,
-    height: typeof raw.height === 'number' ? raw.height : undefined,
+  const context: LoaderContext = {
+    ...readWidgetContext(raw),
     widget: typeof raw.widget === 'string' ? raw.widget : '',
-    family: normalizeFamily(raw.family),
-    config: normalizeConfig(raw.config),
-    colorScheme:
-      raw.colorScheme === 'light' || raw.colorScheme === 'dark'
-        ? normalizeColorScheme(raw.colorScheme)
-        : undefined,
-    fontScale:
-      typeof raw.fontScale === 'number' && Number.isFinite(raw.fontScale) && raw.fontScale > 0
-        ? normalizeFontScale(raw.fontScale)
-        : undefined,
+    props: asRecord(raw.props) ?? {},
+    storage,
   };
 
   try {
-    const data = await loader(ctx);
+    const data = await loader(context);
     return JSON.stringify({ ok: true, data: data ?? null } satisfies LoadResult);
   } catch (error) {
     const message = errorMessage(error);

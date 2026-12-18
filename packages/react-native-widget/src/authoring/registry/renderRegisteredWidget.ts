@@ -11,7 +11,7 @@ import { resolveStyle } from '../../reconciler/resolveStyle';
 import { errorMessage } from '../../runtime/errorMessage';
 import { parseObject, parseValue } from '../../runtime/jsonSafe';
 import type { SerializedNode } from '../../reconciler/types';
-import { loadRenderContext } from './renderContext';
+import { loadRenderContext, readWidgetContext } from './renderContext';
 import { loadStorageSnapshot } from './storage';
 import {
   DEFAULT_WIDGET,
@@ -57,19 +57,6 @@ function errorTree(message: string): SerializedNode[] {
   ];
 }
 
-/** Render options the native host passes alongside props: the widget cell size
- *  (dp) for the Yoga layout pass, which registered widget to render, and host
- *  appearance/accessibility context (`colorScheme`, `fontScale`). */
-interface RenderOpts {
-  width?: number;
-  height?: number;
-  widget?: string;
-  colorScheme?: 'light' | 'dark';
-  fontScale?: number;
-  family?: string;
-  config?: Record<string, unknown>;
-}
-
 /**
  * Render a registered widget to its serialized tree JSON, with Yoga frames
  * attached when a cell size is provided. Never throws: a parse or render
@@ -84,22 +71,13 @@ export function renderRegisteredWidget(
   dataJson?: string
 ): string {
   setLastError(null);
-  // Load WidgetStorage so components can read it synchronously during render.
-  loadStorageSnapshot(storageJson);
+  loadStorageSnapshot(parseObject(storageJson, 'storage'));
   const props = parseObject(propsJson, 'props');
-  const opts = parseObject(optsJson, 'opts') as RenderOpts;
-  // The loader's result, injected as the `data` prop when present.
+  const options = parseObject(optsJson, 'opts');
   const data = parseValue(dataJson, 'data');
-  const widgetName = typeof opts.widget === 'string' ? opts.widget : DEFAULT_WIDGET;
-  const ctx = loadRenderContext({
-    colorScheme: opts.colorScheme,
-    fontScale: opts.fontScale,
-    width: opts.width,
-    height: opts.height,
-    widget: widgetName,
-    family: opts.family,
-    config: opts.config,
-  });
+  const widgetName = typeof options.widget === 'string' ? options.widget : DEFAULT_WIDGET;
+  const supplied = readWidgetContext(options);
+  const context = loadRenderContext(widgetName, supplied);
 
   const Component = getWidget(widgetName);
   if (!Component) {
@@ -112,33 +90,17 @@ export function renderRegisteredWidget(
   }
 
   try {
-    let componentProps: Record<string, unknown> =
-      data !== undefined ? { ...props, data } : props;
-    // Also thread `colorScheme`, `family`, and `config` as props when explicitly
-    // supplied by native opts (and not already overridden in props), so widgets
-    // can read either hooks (`useColorScheme()` / `useWidgetFamily()` /
-    // `useWidgetConfig()`) or component props.
-    if (
-      (opts.colorScheme === 'light' || opts.colorScheme === 'dark') &&
-      !Object.prototype.hasOwnProperty.call(componentProps, 'colorScheme')
-    ) {
-      componentProps = { ...componentProps, colorScheme: ctx.colorScheme };
+    // Caller props override host options. Supplied loader data overrides props.data.
+    for (const key of ['colorScheme', 'family', 'config'] as const) {
+      if (supplied[key] !== undefined && !Object.prototype.hasOwnProperty.call(props, key)) {
+        props[key] = supplied[key];
+      }
     }
-    if (
-      ctx.family !== undefined &&
-      !Object.prototype.hasOwnProperty.call(componentProps, 'family')
-    ) {
-      componentProps = { ...componentProps, family: ctx.family };
-    }
-    if (
-      ctx.config !== undefined &&
-      !Object.prototype.hasOwnProperty.call(componentProps, 'config')
-    ) {
-      componentProps = { ...componentProps, config: ctx.config };
-    }
-    const tree = renderWidgetOnce(createElement(Component, componentProps));
-    if (typeof opts.width === 'number' && typeof opts.height === 'number') {
-      computeLayout(tree, opts.width, opts.height, { fontScale: ctx.fontScale });
+    if (data !== undefined) props.data = data;
+
+    const tree = renderWidgetOnce(createElement(Component, props));
+    if (context.width !== undefined && context.height !== undefined) {
+      computeLayout(tree, context.width, context.height, { fontScale: context.fontScale });
     }
     return JSON.stringify(tree);
   } catch (e) {

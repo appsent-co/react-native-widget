@@ -80,6 +80,10 @@ defineAction('cyclicState', async () => setWidgetStorage('bad', cycle));
 defineAction('emptyError', () => { throw new Error(); });
 defineLoader('cyclicLoader', () => cycle);
 defineLoader('emptyErrorLoader', async () => { throw new Error(); });
+defineLoader('readSnapshot', ({ props, storage }) => ({
+  props, storage, city: getWidgetStorage('city', 'unset'),
+}));
+
 const themedLoader = defineLoader('themedLoader', async (ctx) => {
   const res = await fetch('https://api.example.test/theme?mode=' + (ctx.colorScheme || 'none'));
   const json = await res.json();
@@ -142,6 +146,7 @@ registerWidget(ThemedTextWidget, 'cycle', { loader: 'cyclicLoader' });
 registerWidget(ThemedTextWidget, 'emptyLoader', { loader: 'emptyErrorLoader' });
 registerWidget(CrashingWidget, 'replace', { loader: themedLoader, refresh: { kind: 'after', inMs: 500 } });
 registerWidget(ThemedTextWidget, 'replace');
+registerWidget(ThemedTextWidget, 'snapshot', { loader: 'readSnapshot' });
 `;
 
 const built = await build(
@@ -300,6 +305,17 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   );
 }
 
+{
+  const props = JSON.stringify({ colorScheme: 'light', data: { schemeSeen: 'old' } });
+  const options = JSON.stringify({ widget: 'themed', colorScheme: 'dark' });
+  const data = JSON.stringify({ schemeSeen: 'fresh' });
+  const tree = JSON.parse(sandbox.__RNW_WIDGET_RENDER(props, options, '{}', data));
+  check(
+    'explicit props override appearance defaults and loader data replaces props.data',
+    tree[0].children[1].children[0].text === 'prop=light hook=dark scale=1 data=fresh'
+  );
+}
+
 // ── 2. LoaderContext carries colorScheme & fontScale ────────────────────────
 {
   const loadEnv = JSON.parse(
@@ -324,12 +340,25 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
   );
 }
 
+{
+  const snapshot = JSON.parse(await sandbox.__RNW_LOAD('snapshot', '{"storage":{"city":"Paris"}}'));
+  check(
+    'loader and storage accessor read the same snapshot',
+    snapshot.data.storage.city === 'Paris' && snapshot.data.city === 'Paris'
+  );
+  const invalid = JSON.parse(await sandbox.__RNW_LOAD('snapshot', '{"props":[],"storage":[]}'));
+  assert.deepEqual(invalid.data, { props: {}, storage: {}, city: 'unset' });
+}
+
 // ── 3. Async & Sync defineAction ────────────────────────────────────────────
 {
   const syncRet = sandbox.__RNW_ACTIONS.invoke('syncBump', '{"by":3}', '{"count":10}');
   check('sync action returns plain string (not Promise)', typeof syncRet === 'string');
   const syncEnv = JSON.parse(syncRet);
   check('sync action mutates storage (10 -> 13)', syncEnv.ok === true && syncEnv.state?.count === 13);
+
+  const invalidState = JSON.parse(sandbox.__RNW_ACTIONS.invoke('syncBump', '[]', '[]'));
+  assert.deepEqual(invalidState.state, { count: 1 });
 
   const asyncRet = sandbox.__RNW_ACTIONS.invoke('asyncFetchAction', '{"id":"42"}', '{"existing":true}');
   check('async action returns a Promise', asyncRet && typeof asyncRet.then === 'function');
