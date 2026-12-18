@@ -90,16 +90,22 @@ importers:
       '@bacons/apple-targets':
         specifier: ^4.0.7
         version: 4.0.7(expo@55.0.26)
-      '@expo/config-plugins':
-        specifier: ^54.0.4
-        version: 54.0.4
+      esbuild:
+        specifier: ^0.24.2
+        version: 0.24.2
+      expo:
+        specifier: 55.0.26
+        version: 55.0.26(@babel/core@7.29.7)(@expo/dom-webview@56.0.5)(react-native@0.83.6(@babel/core@7.29.7)(@types/react@19.2.16)(react@19.1.0))(react@19.1.0)(typescript@5.9.3)
       react:
         specifier: '>=19.0.0'
         version: 19.1.0
       react-reconciler:
-        specifier: 0.32.0
+        specifier: ^0.32.0
         version: 0.32.0(react@19.1.0)
     devDependencies:
+      '@expo/config-plugins':
+        specifier: ^54.0.4
+        version: 54.0.4
       react-native:
         specifier: 0.83.6
         version: 0.83.6(@babel/core@7.29.7)(@types/react@19.2.16)(react@19.1.0)

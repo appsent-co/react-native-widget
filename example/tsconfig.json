@@ -9,6 +9,6 @@
     "WidgetPreview.tsx",
     "widget",
     "index.js",
-    "../packages/authoring/images.d.ts"
+    "../packages/react-native-widget/images.d.ts"
   ]
 }

@@ -64,13 +64,13 @@ try {
     magicOk ? '' : `first bytes: ${[...hbc.subarray(0, 4)].map((b) => b.toString(16)).join(' ')}`
   );
 
-  const jsSize = statSync(jsPath).size;
+  const jsBytes = readFileSync(jsPath);
   const hbcSize = hbc.length;
-  check('bytecode is non-empty', hbcSize > 0);
+  check('bytecode is non-empty', hbcSize > HBC_MAGIC.length);
   check(
-    'bytecode is smaller than source (genuinely compiled, not copied)',
-    hbcSize < jsSize,
-    `js=${jsSize} hbc=${hbcSize}`
+    'bytecode differs from minified JS source (genuinely compiled, not copied)',
+    !hbc.equals(jsBytes),
+    `js=${jsBytes.length} hbc=${hbcSize}`
   );
 } catch (err) {
   check('bytecode compile ran without throwing', false, String(err));

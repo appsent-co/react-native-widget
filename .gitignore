@@ -164,6 +164,11 @@ Thumbs.db
 native/vendor/*.xcframework/
 
 # ---------------------------------------------------------------------------
-# Tooling caches
+# Tooling caches & package build outputs
 # ---------------------------------------------------------------------------
 .ruby-lsp/
+packages/react-native-widget/dist/
+packages/react-native-widget/plugin/build/
+packages/react-native-widget/android/build/
+packages/react-native-widget/android/.gradle/
+packages/react-native-widget/android/.cxx/

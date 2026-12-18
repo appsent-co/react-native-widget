@@ -1,0 +1,24 @@
+package <package>
+
+import android.content.Context
+import com.appsent.widget.BaseWidgetProvider
+import com.appsent.widget.HermesWidgetHost
+import com.appsent.widget.WidgetHost
+
+/**
+ * A home-screen widget provider. Renders a real React component by booting Hermes
+ * on the JS bundle (assets/widget.bundle.js) built by `pnpm build:widget`. The host
+ * contract is props-in, tree-out; WidgetRenderer / BaseWidgetProvider are untouched.
+ *
+ * Data-driven widgets (those whose registered widget has a `defineLoader`) override
+ * isDataDriven() so BaseWidgetProvider runs the async loader (which may
+ * `await fetch(...)`) before rendering — static widgets render directly.
+ * Named providers override widgetName() for loader ctx, LKG keys, and error hooks.
+ *
+ * Scaffolded by @appsent-co/react-native-widget (config plugin); written only when
+ * missing, so your edits survive `expo prebuild`.
+ */
+class <className> : BaseWidgetProvider() {
+    override fun createHost(context: Context): WidgetHost =
+        HermesWidgetHost(context, "widget.bundle.js"<widgetNameArg>)
+<rootPropsOverride><dataDrivenOverrides><widgetNameOverride><defaultConfigOverride>}

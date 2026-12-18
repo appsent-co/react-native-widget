@@ -30,10 +30,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 
-// This file lives at the package root; its own `src/` holds the renderer the
-// widget bundle aliases the bare package name to.
+// This file lives at the package root; resolve the bare package name to the
+// compiled `dist/` entry when present (what published npm consumers ship),
+// falling back to `src/` when running directly against unbuilt workspace source.
 const here = dirname(fileURLToPath(import.meta.url));
-const pkgSrc = (p) => resolve(here, 'src', p);
+const pkgEntry = (name) => {
+  const distFile = resolve(here, 'dist', `${name}.js`);
+  return existsSync(distFile) ? distFile : resolve(here, 'src', `${name}.ts`);
+};
 
 // Compilation-island guard for the './app' exclusion.
 // A widget author could import the './app' push API into a component, which would
@@ -54,7 +58,7 @@ export function islandGuardPlugin() {
     name: 'rnw-island-guard',
     setup(buildApi) {
       const filter =
-        /(^@appsent-co\/react-native-widget\/app$)|(\/react-native-widget\/src\/(app|widgetCenter|NativeReactWidgetCenter|hotReload)(\.ts)?$)/;
+        /(^@appsent-co\/react-native-widget\/app$)|(\/react-native-widget\/(src|dist)\/(app|widgetCenter|NativeReactWidgetCenter|hotReload)(\.[cm]?[jt]s)?$)/;
       buildApi.onResolve({ filter }, (args) => ({ path: args.path, external: true }));
     },
   };
@@ -94,12 +98,13 @@ export function bundleOptions(opts = {}) {
       'process.env.NODE_ENV': '"production"',
       __DEV__: 'false',
     },
-    // Resolve the published package name to this package's renderer source, the
-    // way a real consumer's import resolves to the installed package. Anchored to
-    // this file's own `src/`, so it's correct in the workspace AND when installed.
+    // Resolve the published package name to this package's renderer, the way a
+    // real consumer's import resolves to the installed package. Anchored to
+    // this file's own `dist/` (or `src/` fallback), so it works in the workspace
+    // AND when installed from npm.
     alias: {
-      '@appsent-co/react-native-widget': pkgSrc('index.ts'),
-      '@appsent-co/react-native-widget/headless': pkgSrc('headless.ts'),
+      '@appsent-co/react-native-widget': pkgEntry('index'),
+      '@appsent-co/react-native-widget/headless': pkgEntry('headless'),
     },
     // Shims for bare `global` / `process` that bundled CJS deps read at eval time.
     // Hermes provides `globalThis`; the host installs console/timers.
@@ -109,7 +114,7 @@ export function bundleOptions(opts = {}) {
         'if (typeof globalThis.process === "undefined") { globalThis.process = { env: {} }; }',
       ].join('\n'),
     },
-    minify: false,
+    minify: true,
     sourcemap: false,
     legalComments: 'none',
     logLevel: 'silent',
@@ -369,23 +374,111 @@ export async function watchWidgetBundle({ entry, projectRoot, onRebuild } = {}) 
  * function parameter and genuinely fresh per call — correct on Hermes and Node.
  * Guarded: throws if esbuild's helper shape changes, so this never silently no-ops.
  */
+const IDENT = '[A-Za-z_$][\\w$]*';
+
+// Structural matcher for esbuild's `__copyProps` `for (let <key> of <getNames>(<from>))`
+// loop across BOTH unminified (`minify: false`) and minified (`minify: true`)
+// bundles, regardless of identifier mangling, whitespace, braced vs unbraced
+// loop body, arrow / ES5 `function()` / ES6 method-shorthand getter syntax, or
+// `if` vs `&&` statement minification.
+function buildCopyPropsLoopRegex(braced) {
+  const cond =
+    `(?:` +
+    `if\\s*\\(\\s*!(${IDENT})\\.call\\(\\s*(${IDENT})\\s*,\\s*\\1\\s*\\)\\s*&&\\s*\\1\\s*!==\\s*(${IDENT})\\s*\\)\\s*` +
+    `|` +
+    `!(${IDENT})\\.call\\(\\s*(${IDENT})\\s*,\\s*\\1\\s*\\)\\s*&&\\s*\\1\\s*!==\\s*(${IDENT})\\s*&&\\s*` +
+    `|` +
+    `if\\s*\\(\\s*\\1\\s*!==\\s*(${IDENT})\\s*&&\\s*!(${IDENT})\\.call\\(\\s*(${IDENT})\\s*,\\s*\\1\\s*\\)\\s*\\)\\s*` +
+    `|` +
+    `\\1\\s*!==\\s*(${IDENT})\\s*&&\\s*!(${IDENT})\\.call\\(\\s*(${IDENT})\\s*,\\s*\\1\\s*\\)\\s*&&\\s*` +
+    `)`;
+  const getter =
+    `(?:` +
+    `get\\s*:\\s*(?:\\(\\s*\\)\\s*=>\\s*\\3\\[\\1\\]|function\\s*\\(\\s*\\)\\s*\\{\\s*return\\s+\\3\\[\\1\\]\\s*;?\\s*\\})` +
+    `|` +
+    `get\\s*\\(\\s*\\)\\s*\\{\\s*return\\s+\\3\\[\\1\\]\\s*;?\\s*\\}` +
+    `)`;
+  const body =
+    `${cond}` +
+    `(${IDENT})\\(\\s*(?:\\5|\\8|\\12|\\15)\\s*,\\s*\\1\\s*,\\s*\\{\\s*` +
+    `${getter}\\s*,\\s*` +
+    `enumerable\\s*:\\s*!\\(\\s*(${IDENT})\\s*=\\s*(${IDENT})\\(\\s*\\3\\s*,\\s*\\1\\s*\\)\\s*\\)\\s*\\|\\|\\s*\\17\\.enumerable\\s*` +
+    `\\}\\s*\\)`;
+  return new RegExp(
+    `for\\s*\\(\\s*let\\s+(${IDENT})\\s+of\\s+(${IDENT})\\(\\s*(${IDENT})\\s*\\)\\s*\\)\\s*` +
+      (braced ? `\\{\\s*${body}\\s*;?\\s*\\}(;?)` : `${body}(;?)`),
+    'g'
+  );
+}
+
+const COPY_PROPS_LOOP_BRACED_RE = buildCopyPropsLoopRegex(true);
+const COPY_PROPS_LOOP_UNBRACED_RE = buildCopyPropsLoopRegex(false);
+
+const UNPATCHED_COPY_LOOP_RE =
+  /for\s*\(\s*let\s+[A-Za-z_$][\w$]*\s+of\b[^)]+\)[\s\S]{0,200}(?:get\s*:\s*(?:\(\s*\)\s*=>|function\s*\(\s*\))|get\s*\(\s*\)\s*\{)/;
+
 export function patchHermesInterop(code) {
-  const re =
-    /for \(let key of __getOwnPropNames\(from\)\)\s*if \(!__hasOwnProp\.call\(to, key\) && key !== except\)\s*__defProp\(to, key, \{ get: \(\) => from\[key\], enumerable: !\(desc = __getOwnPropDesc\(from, key\)\) \|\| desc\.enumerable \}\);/g;
-  const matches = code.match(re);
-  if (!matches || matches.length === 0) {
+  let replaced = 0;
+  const replacer = (
+    _full,
+    key,
+    getNames,
+    from,
+    hasOwn1,
+    to1,
+    except1,
+    hasOwn2,
+    to2,
+    except2,
+    except3,
+    hasOwn3,
+    to3,
+    except4,
+    hasOwn4,
+    to4,
+    defProp,
+    desc,
+    getDesc,
+    semi
+  ) => {
+    replaced += 1;
+    const hasOwn = hasOwn1 ?? hasOwn2 ?? hasOwn3 ?? hasOwn4;
+    const to = to1 ?? to2 ?? to3 ?? to4;
+    const except = except1 ?? except2 ?? except3 ?? except4;
+    return (
+      `${getNames}(${from}).forEach((${key})=>{` +
+      `if(!${hasOwn}.call(${to},${key})&&${key}!==${except})` +
+      `${defProp}(${to},${key},{get:()=>${from}[${key}],enumerable:!(${desc}=${getDesc}(${from},${key}))||${desc}.enumerable})` +
+      `})${semi || ';'}`
+    );
+  };
+  let out = code.replace(COPY_PROPS_LOOP_BRACED_RE, replacer);
+  out = out.replace(COPY_PROPS_LOOP_UNBRACED_RE, replacer);
+
+  if (UNPATCHED_COPY_LOOP_RE.test(out)) {
     throw new Error(
-      'patchHermesInterop: esbuild __copyProps loop not found — the helper ' +
-        'shape changed. Re-derive the Hermes for-of/let workaround.'
+      'patchHermesInterop: unrecognized for-of/let getter copy loop remained after patching — ' +
+        'esbuild helper shape changed. Re-derive the Hermes for-of/let workaround.'
     );
   }
-  return code.replace(
-    re,
-    '__getOwnPropNames(from).forEach((key) => { ' +
-      'if (!__hasOwnProp.call(to, key) && key !== except) ' +
-      '__defProp(to, key, { get: () => from[key], enumerable: ' +
-      '!(desc = __getOwnPropDesc(from, key)) || desc.enumerable }); });'
-  );
+
+  if (replaced === 0) {
+    // Pure-ESM bundles (no CJS interop helpers) do not emit __copyProps.
+    // Fail loudly only when CJS-interop primitives AND a `for (let ... of ...)`
+    // loop are present so a future esbuild change never silently no-ops.
+    const hasCjsHelpers =
+      out.includes('Object.getOwnPropertyNames') &&
+      out.includes('Object.defineProperty') &&
+      out.includes('Object.getOwnPropertyDescriptor');
+    if (hasCjsHelpers && /\bfor\s*\(\s*let\b/.test(out)) {
+      throw new Error(
+        'patchHermesInterop: esbuild __copyProps loop not found — the helper ' +
+          'shape changed. Re-derive the Hermes for-of/let workaround.'
+      );
+    }
+  }
+
+  return out;
 }
 
 // ── Hermes bytecode precompile ─────────────────────────────────────────────
@@ -400,36 +493,47 @@ export function patchHermesInterop(code) {
 export const HBC_MAGIC = Uint8Array.of(0xc6, 0x1f, 0xbc, 0x03);
 
 /** Resolve react-native's bundled, version-matched hermesc binary, or null when
- *  it cannot be found (then callers fall back to shipping .js source). */
-export function resolveHermesc() {
+ *  it cannot be found (then callers fall back to shipping .js source). Supports
+ *  RN 0.81–0.88+ (`hermes-compiler` package) as well as legacy `sdks/hermesc`. */
+export function resolveHermesc(projectRoot = process.cwd()) {
+  const platformDir =
+    process.platform === 'win32'
+      ? 'win64-bin'
+      : process.platform === 'darwin'
+        ? 'osx-bin'
+        : 'linux64-bin';
+  const binName = process.platform === 'win32' ? 'hermesc.exe' : 'hermesc';
+  const req = createRequire(import.meta.url);
+  const searchPaths = [projectRoot, here];
+  const candidates = [];
+
   try {
-    const req = createRequire(import.meta.url);
-    const rnPkg = req.resolve('react-native/package.json');
-    const hcPkg = req.resolve('hermes-compiler/package.json', { paths: [rnPkg] });
-    const platformDir =
-      process.platform === 'win32'
-        ? 'win64-bin'
-        : process.platform === 'darwin'
-          ? 'osx-bin'
-          : 'linux64-bin';
-    const bin = resolve(
-      dirname(hcPkg),
-      'hermesc',
-      platformDir,
-      process.platform === 'win32' ? 'hermesc.exe' : 'hermesc'
-    );
-    return existsSync(bin) ? bin : null;
+    const rnPkg = req.resolve('react-native/package.json', { paths: searchPaths });
+    searchPaths.unshift(rnPkg);
+    candidates.push(resolve(dirname(rnPkg), 'sdks', 'hermesc', platformDir, binName));
   } catch {
-    return null;
+    // react-native may be hoisted or resolved from another workspace
   }
+
+  try {
+    const hcPkg = req.resolve('hermes-compiler/package.json', { paths: searchPaths });
+    candidates.unshift(resolve(dirname(hcPkg), 'hermesc', platformDir, binName));
+  } catch {
+    // hermes-compiler not present
+  }
+
+  for (const bin of candidates) {
+    if (existsSync(bin)) return bin;
+  }
+  return null;
 }
 
 /** Compile `jsPath` to Hermes bytecode at `hbcPath` with RN's bundled hermesc
  *  (optimized `-O`, warnings off `-w` — the bundle reads runtime-provided globals
  *  hermesc can't see). Throws if hermesc is unavailable or the compile fails, so a
  *  broken precompile never silently ships stale/absent bytecode. Returns `hbcPath`. */
-export function compileWidgetHbc(jsPath, hbcPath) {
-  const hermesc = resolveHermesc();
+export function compileWidgetHbc(jsPath, hbcPath, projectRoot = process.cwd()) {
+  const hermesc = resolveHermesc(projectRoot);
   if (!hermesc) {
     throw new Error(
       'compileWidgetHbc: hermesc not found. It ships inside react-native ' +
@@ -449,13 +553,13 @@ export function compileWidgetHbc(jsPath, hbcPath) {
  *  host's real memory — bytecode skips the source parse/compile that inflates the
  *  heap). Compiles via RN's version-matched hermesc so the bytecode matches the
  *  full DEBUG Hermes VM. Synchronous — fine for the human-paced dev edit loop. */
-export function compileWidgetHbcFromSource(code) {
+export function compileWidgetHbcFromSource(code, projectRoot = process.cwd()) {
   const dir = mkdtempSync(join(tmpdir(), 'rnw-hbc-'));
   try {
     const jsPath = join(dir, 'widget.bundle.js');
     const hbcPath = join(dir, 'widget.hbc');
     writeFileSync(jsPath, code);
-    compileWidgetHbc(jsPath, hbcPath);
+    compileWidgetHbc(jsPath, hbcPath, projectRoot);
     return readFileSync(hbcPath);
   } finally {
     rmSync(dir, { recursive: true, force: true });

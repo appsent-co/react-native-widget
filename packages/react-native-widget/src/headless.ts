@@ -9,27 +9,30 @@
 // (b) installs the `globalThis.__RNW_*` entries the native Hermes host calls
 // after evaluating the bundle.
 
-import '../../runtime/polyfills';
-import { installAbi } from '../../runtime/abi';
+import './runtime/polyfills';
+import { installAbi } from './runtime/abi';
 
 installAbi();
 
-export { registerWidget, DEFAULT_WIDGET } from '../../authoring/registry/registerWidget';
+export { registerWidget, DEFAULT_WIDGET } from './authoring/registry/registerWidget';
 export type {
   WidgetComponent,
   RefreshPolicy,
   RegisterWidgetOptions,
-} from '../../authoring/registry/registerWidget';
-export { defineAction } from '../../authoring/registry/actions';
-export type { ActionDescriptor, ActionHandler } from '../../authoring/registry/actions';
-export { defineLoader } from '../../authoring/registry/loader';
-export type { LoaderContext, LoaderFn } from '../../authoring/registry/loader';
-export { getWidgetStorage, setWidgetStorage } from '../../authoring/registry/storage';
+} from './authoring/registry/registerWidget';
+export { defineAction } from './authoring/registry/actions';
+export type { ActionDescriptor, ActionHandler } from './authoring/registry/actions';
+export { defineLoader } from './authoring/registry/loader';
+export type { LoaderContext, LoaderFn } from './authoring/registry/loader';
+export { getWidgetStorage, setWidgetStorage } from './authoring/registry/storage';
 export {
   useColorScheme,
+  useWidgetConfig,
   useWidgetContext,
-} from '../../authoring/registry/renderContext';
+  useWidgetFamily,
+} from './authoring/registry/renderContext';
 export type {
   ColorScheme,
+  WidgetFamily,
   WidgetRenderContext,
-} from '../../authoring/registry/renderContext';
+} from './authoring/registry/renderContext';

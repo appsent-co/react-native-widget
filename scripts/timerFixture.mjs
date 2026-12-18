@@ -11,10 +11,10 @@
 
 import { createElement } from 'react';
 
-import { renderWidgetOnce } from '../packages/reconciler/render.ts';
-import { computeLayout } from '../packages/layout/index.ts';
-import { View } from '../packages/authoring/components/View.tsx';
-import { Timer } from '../packages/authoring/components/Timer.tsx';
+import { renderWidgetOnce } from '../packages/react-native-widget/src/reconciler/render.ts';
+import { computeLayout } from '../packages/react-native-widget/src/layout/index.ts';
+import { View } from '../packages/react-native-widget/src/authoring/components/View.tsx';
+import { Timer } from '../packages/react-native-widget/src/authoring/components/Timer.tsx';
 import { createYogaLayoutFn } from '../test/yogaExecutorNode.mjs';
 
 /** Countdown target (epoch ms) — what `to` counts down to. */

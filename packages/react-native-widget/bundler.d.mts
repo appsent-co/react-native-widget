@@ -53,10 +53,10 @@ export function watchWidgetBundle(opts: {
 export const HBC_MAGIC: Uint8Array;
 
 /** Resolve react-native's bundled, version-matched hermesc binary, or null. */
-export function resolveHermesc(): string | null;
+export function resolveHermesc(projectRoot?: string): string | null;
 
 /** Compile a JS bundle file to Hermes bytecode (`.hbc`). Returns `hbcPath`. */
-export function compileWidgetHbc(jsPath: string, hbcPath: string): string;
+export function compileWidgetHbc(jsPath: string, hbcPath: string, projectRoot?: string): string;
 
 /** Compile a JS bundle SOURCE STRING to Hermes bytecode bytes. */
-export function compileWidgetHbcFromSource(code: string): Buffer;
+export function compileWidgetHbcFromSource(code: string, projectRoot?: string): Buffer;

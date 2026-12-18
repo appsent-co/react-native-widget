@@ -65,7 +65,7 @@ export async function createWidgetDevMiddleware({
     if (code == null) return null;
     const version = watcher.getVersion();
     if (hbcCache.version === version && hbcCache.buffer) return hbcCache.buffer;
-    const buffer = compileWidgetHbcFromSource(code);
+    const buffer = compileWidgetHbcFromSource(code, projectRoot);
     hbcCache = { version, buffer };
     return buffer;
   }

@@ -5,8 +5,10 @@
   "description": "pnpm workspace root for @appsent-co/react-native-widget (Android first, raw RemoteViews + Yoga). The published package lives in packages/react-native-widget; this root only orchestrates bundle/test/conformance/typecheck.",
   "type": "module",
   "scripts": {
-    "test": "tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && tsx test/tier1-hardening.test.mjs && pnpm build:plugin && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
+    "test": "pnpm build:pkg && tsx test/smoke.test.tsx && node test/headless.test.mjs && node test/loader.test.mjs && node test/bundle-island.test.mjs && node test/image-import.test.mjs && tsx test/hot-reload.test.mts && node test/hermes-bytecode.test.mjs && tsx test/tier1-hardening.test.mjs && tsx test/tier2-features.test.mjs && node test/compat-matrix.test.mjs && node test/plugin.test.mjs && node test/widgets-gen.test.mjs && pnpm conformance",
     "test:tier1": "tsx test/tier1-hardening.test.mjs",
+    "test:tier2": "tsx test/tier2-features.test.mjs",
+    "test:compat": "node test/compat-matrix.test.mjs",
     "conformance": "tsx test/conformance.test.mjs",
     "test:bundle": "node test/headless.test.mjs",
     "test:loader": "node test/loader.test.mjs",
@@ -14,10 +16,12 @@
     "test:hotreload": "tsx test/hot-reload.test.mts",
     "test:hbc": "node test/hermes-bytecode.test.mjs",
     "test:plugin": "pnpm build:plugin && node test/plugin.test.mjs",
+    "build": "pnpm build:pkg",
+    "build:pkg": "tsc -p packages/react-native-widget/tsconfig.build.json && pnpm build:plugin",
     "build:bundle": "node scripts/build-widget-bundle.mjs",
-    "build:plugin": "tsc -p plugin/tsconfig.json",
+    "build:plugin": "tsc -p packages/react-native-widget/plugin/tsconfig.json",
     "typecheck": "tsc --noEmit && pnpm typecheck:plugin",
-    "typecheck:plugin": "tsc --noEmit -p plugin/tsconfig.json"
+    "typecheck:plugin": "tsc --noEmit -p packages/react-native-widget/plugin/tsconfig.json"
   },
   "keywords": [
     "react",
@@ -34,10 +38,7 @@
     "react": ">=19.0.0"
   },
   "dependencies": {
-    "react-reconciler": "0.32.0",
-    "expo": "~55.0.26",
-    "react": "19.2.0",
-    "react-native": "0.83.6"
+    "react-reconciler": "0.32.0"
   },
   "devDependencies": {
     "@bacons/apple-targets": "^4.0.7",

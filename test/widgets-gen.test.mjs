@@ -18,7 +18,7 @@ const {
   renderAndroidWidgetProvider,
   kotlinString,
   xmlEscape,
-} = require('../plugin/build/withWidget.js');
+} = require('../packages/react-native-widget/plugin/build/withWidget.js');
 
 const config = {
   ios: { bundleIdentifier: 'com.appsent.widgetexample' },

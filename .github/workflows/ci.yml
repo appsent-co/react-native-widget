@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js-and-package:
+    name: Build, Typecheck, Tests & Package Pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build publishable package (dist + plugin)
+        run: pnpm build:pkg
+
+      - name: Typecheck workspace, plugin & example
+        run: pnpm typecheck && pnpm exec tsc --noEmit -p example/tsconfig.json
+
+      - name: Run full test & conformance suite
+        run: pnpm test
+
+      - name: Run Tier 2 package & compatibility verification
+        run: pnpm test:tier2
+
+      - name: Verify npm pack tarball contents
+        working-directory: packages/react-native-widget
+        run: |
+          npm pack --dry-run
+
+  compat-matrix:
+    name: Expo / React Native Compatibility Matrix
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { name: "Expo 55 / RN 0.83", expo: "55.0.26", rn: "0.83.6", react: "19.2.0", configPlugins: "55.0.0" }
+          - { name: "Expo 56 / RN 0.85", expo: "56.0.0", rn: "0.85.0", react: "19.2.0", configPlugins: "56.0.0" }
+          - { name: "Expo 58 / RN 0.88", expo: "58.0.0", rn: "0.88.0", react: "19.3.0", configPlugins: "58.0.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build publishable package
+        run: pnpm build:pkg
+
+      - name: Verify compatibility target (${{ matrix.target.name }})
+        env:
+          RNW_COMPAT_EXPO: ${{ matrix.target.expo }}
+          RNW_COMPAT_RN: ${{ matrix.target.rn }}
+          RNW_COMPAT_REACT: ${{ matrix.target.react }}
+          RNW_COMPAT_CONFIG_PLUGINS: ${{ matrix.target.configPlugins }}
+        run: node test/compat-matrix.test.mjs
+
+  ios-typecheck:
+    name: iOS Swift & Podspec Verification
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Typecheck iOS RNWidget Swift sources
+        run: |
+          xcrun --sdk iphonesimulator swiftc -typecheck \
+            -target arm64-apple-ios17.0-simulator \
+            -import-objc-header packages/react-native-widget/ios/Sources/RNWidgetHost/include/RNWidgetHermesHost.h \
+            $(ls packages/react-native-widget/ios/Sources/RNWidget/*.swift | grep -v ReactWidgetCenterModule.swift)
+
+      - name: Validate podspec syntax & stripped Hermes blobs
+        run: |
+          ruby -e '
+            spec = File.read("packages/react-native-widget/RNWidget.podspec")
+            abort("RNWidget.podspec must not preserve native/vendor/**/*") if spec.include?("\"native/vendor/**/*\"")
+            abort("RNWidget.podspec must preserve native/vendor/yoga/**/*") unless spec.include?("\"native/vendor/yoga/**/*\"")
+            puts "Podspec checks passed."
+          '
+          ruby -c packages/react-native-widget/RNWidget.podspec
+          ruby -c packages/react-native-widget/RNWidgetReactCenter.podspec
+
+  android-build:
+    name: Android Library Compile Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 17
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build publishable package & widget bundle
+        run: pnpm build:pkg && pnpm build:bundle
+
+      - name: Compile Android library Kotlin & run JVM unit tests
+        working-directory: example/android
+        run: ./gradlew :react-native-widget:compileDebugKotlin :react-native-widget:compileReleaseKotlin :react-native-widget:testDebugUnitTest --no-daemon

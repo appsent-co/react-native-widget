@@ -2,7 +2,7 @@
 // widget tree in bare Node — no native code, no Hermes. Run: pnpm test
 import { createElement } from 'react';
 import { renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
-import type { SerializedElement, SerializedNode } from '../packages/reconciler/types';
+import type { SerializedElement, SerializedNode } from '../packages/react-native-widget/src/reconciler/types';
 
 let failures = 0;
 function check(label: string, cond: boolean): void {

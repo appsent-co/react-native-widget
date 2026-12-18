@@ -25,11 +25,11 @@ import PackageDescription
 // Header search paths shared by the C-family targets, expressed relative to each
 // target's own source dir (SwiftPM resolves -I relative to the target path).
 let vendorIncludeFromHostCore: [CXXSetting] = [
-    // native/host-core (the target path) -> repo root
+    // packages/react-native-widget/native/host-core (the target path) -> repo root
     .unsafeFlags([
-        "-I", "../vendor/include",      // <jsi/jsi.h>, <hermes/hermes.h>
-        "-I", "../vendor/yoga",         // <yoga/Yoga.h>
-        "-I", "include",                // "rnwcore/..."
+        "-I", "../../../../native/vendor/include", // <jsi/jsi.h>, <hermes/hermes.h>
+        "-I", "../vendor/yoga",                    // <yoga/Yoga.h>
+        "-I", "include",                           // "rnwcore/..."
     ]),
     .define("RNW_SPM", to: "1"),
 ]
@@ -49,11 +49,11 @@ let package = Package(
             path: "native/vendor/hermes.xcframework"
         ),
 
-        // Vendored Yoga C++ engine. Sources live under native/vendor/yoga/yoga;
+        // Vendored Yoga C++ engine. Sources live under packages/react-native-widget/native/vendor/yoga/yoga;
         // the publicHeadersPath points at the dir holding <yoga/Yoga.h>.
         .target(
             name: "yoga",
-            path: "native/vendor/yoga",
+            path: "packages/react-native-widget/native/vendor/yoga",
             publicHeadersPath: ".",
             cxxSettings: [
                 .unsafeFlags(["-I", "."]),
@@ -64,7 +64,7 @@ let package = Package(
         .target(
             name: "rnw_host_core",
             dependencies: ["yoga", "hermes"],
-            path: "native/host-core",
+            path: "packages/react-native-widget/native/host-core",
             sources: ["src"],
             publicHeadersPath: "include",
             cxxSettings: vendorIncludeFromHostCore
@@ -75,11 +75,11 @@ let package = Package(
         .target(
             name: "RNWidgetHost",
             dependencies: ["rnw_host_core", "yoga", "hermes"],
-            path: "ios/Sources/RNWidgetHost",
+            path: "packages/react-native-widget/ios/Sources/RNWidgetHost",
             publicHeadersPath: "include",
             cxxSettings: [
                 .unsafeFlags([
-                    "-I", "../../../native/vendor/include",
+                    "-I", "../../../../../native/vendor/include",
                     "-I", "../../../native/vendor/yoga",
                     "-I", "../../../native/host-core/include",
                     "-I", "include",
@@ -91,7 +91,7 @@ let package = Package(
         .target(
             name: "RNWidget",
             dependencies: ["RNWidgetHost"],
-            path: "ios/Sources/RNWidget"
+            path: "packages/react-native-widget/ios/Sources/RNWidget"
         ),
     ],
     cxxLanguageStandard: .cxx20

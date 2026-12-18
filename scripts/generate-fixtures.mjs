@@ -26,11 +26,11 @@ import { buildImageTree } from './imageFixture.mjs';
 import { createYogaLayoutFn } from '../test/yogaExecutorNode.mjs';
 
 // Real TS modules (this file is executed by tsx, so .ts imports resolve).
-import { styleToYoga } from '../packages/layout/style.ts';
-import { measureText } from '../packages/layout/measureText.ts';
-import { defineAction, invokeAction } from '../packages/authoring/registry/actions.ts';
-import { defineLoader, runLoader } from '../packages/authoring/registry/loader.ts';
-import { resolveColor, resolveStyle } from '../packages/reconciler/resolveStyle.ts';
+import { styleToYoga } from '../packages/react-native-widget/src/layout/style.ts';
+import { measureText } from '../packages/react-native-widget/src/layout/measureText.ts';
+import { defineAction, invokeAction } from '../packages/react-native-widget/src/authoring/registry/actions.ts';
+import { defineLoader, runLoader } from '../packages/react-native-widget/src/authoring/registry/loader.ts';
+import { resolveColor, resolveStyle } from '../packages/react-native-widget/src/reconciler/resolveStyle.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIX = resolve(root, 'protocol/fixtures');

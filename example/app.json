@@ -22,8 +22,6 @@
       [
         "@appsent-co/react-native-widget",
         {
-          "nativePodPath": "../../",
-          "androidNativeProjectPath": "../../android",
           "widgets": [
             {
               "name": "sample",

@@ -329,40 +329,41 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
 
 // ── 5. Native release/security static contract checks ───────────────────────
 {
-  const gradle = readFileSync(resolve(root, 'android/build.gradle'), 'utf8');
+  const pkgRoot = resolve(root, 'packages/react-native-widget');
+  const gradle = readFileSync(resolve(pkgRoot, 'android/build.gradle'), 'utf8');
   check('android/build.gradle removes hardcoded abiFilters', !gradle.includes('abiFilters'));
   check('android/build.gradle wires consumerProguardFiles', gradle.includes("consumerProguardFiles 'consumer-rules.pro'"));
   check('android/build.gradle does not hardcode react-android:0.83.6', !gradle.includes('react-android:0.83.6'));
   check('android/build.gradle does not hardcode hermes-android:0.14.1', !gradle.includes('hermes-android:0.14.1'));
 
-  const proguard = readFileSync(resolve(root, 'android/consumer-rules.pro'), 'utf8');
+  const proguard = readFileSync(resolve(pkgRoot, 'android/consumer-rules.pro'), 'utf8');
   for (const sym of ['HermesWidgetHost', 'RnwFetcher', 'RnwTextMeasurer', 'RefreshWorker', 'BaseWidgetProvider', 'WidgetActionReceiver', 'ReactWidgetCenterModule', '$$serializer']) {
     check(`consumer-rules.pro keeps ${sym}`, proguard.includes(sym));
   }
 
-  const manifest = readFileSync(resolve(root, 'android/src/main/AndroidManifest.xml'), 'utf8');
+  const manifest = readFileSync(resolve(pkgRoot, 'android/src/main/AndroidManifest.xml'), 'utf8');
   check('AndroidManifest registers WidgetActionReceiver', manifest.includes('com.appsent.widget.WidgetActionReceiver'));
   check('WidgetActionReceiver is non-exported', /WidgetActionReceiver[\s\S]*android:exported="false"/.test(manifest));
 
-  const providerKt = readFileSync(resolve(root, 'android/src/main/java/com/appsent/widget/BaseWidgetProvider.kt'), 'utf8');
+  const providerKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/BaseWidgetProvider.kt'), 'utf8');
   check('BaseWidgetProvider does not handle WidgetActions.ACTION', !providerKt.includes('WidgetActions.ACTION'));
   check('BaseWidgetProvider does not spawn unbounded Thread { ... }.start()', !/Thread\s*\{/.test(providerKt));
 
-  const iosHostMm = readFileSync(resolve(root, 'ios/Sources/RNWidgetHost/RNWidgetHermesHost.mm'), 'utf8');
+  const iosHostMm = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidgetHost/RNWidgetHermesHost.mm'), 'utf8');
   check('iOS host sets 2MB init heap', iosHostMm.includes('kInitHeapBytes = 2u << 20'));
   check('iOS host tightens render maxHeapBytes to 16MB', iosHostMm.includes('kRenderMaxHeapBytes = 16u << 20'));
   check('iOS host guards NSLog/public console under #if DEBUG', iosHostMm.includes('#if DEBUG') && iosHostMm.includes('%{private}s'));
   check('iOS UrlSessionHttp invalidates session in destructor', iosHostMm.includes('~UrlSessionHttp() override'));
 
-  const errorsCpp = readFileSync(resolve(root, 'native/host-core/src/Errors.cpp'), 'utf8');
+  const errorsCpp = readFileSync(resolve(pkgRoot, 'native/host-core/src/Errors.cpp'), 'utf8');
   check('Errors.cpp emits canonical rgba() colors for error cards', errorsCpp.includes('rgba(127,29,29,1)') && errorsCpp.includes('rgba(254,202,202,1)') && !errorsCpp.includes('#7F1D1D'));
 
-  const rendererKt = readFileSync(resolve(root, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'), 'utf8');
+  const rendererKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'), 'utf8');
   check('WidgetRenderer does not call non-remotable setSingleLine', !rendererKt.includes('"setSingleLine"'));
   check('WidgetRenderer uses single-line XML layouts for start/middle ellipsize', rendererKt.includes('rnw_text_start_single') && rendererKt.includes('rnw_text_middle_single'));
   check('WidgetRenderer always stamps default 14sp fontSize', rendererKt.includes('DEFAULT_FONT_SIZE_SP'));
 
-  const schedulerKt = readFileSync(resolve(root, 'android/src/main/java/com/appsent/widget/RefreshScheduler.kt'), 'utf8');
+  const schedulerKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/RefreshScheduler.kt'), 'utf8');
   check('RefreshScheduler delays initial periodic tick by interval', schedulerKt.includes('.setInitialDelay(interval, TimeUnit.MILLISECONDS)'));
   check('RefreshScheduler AtDates sorts ascending and caps at MAX_DATED_WORK', /\.filter\s*\{\s*it\s*>\s*now\s*\}[\s\S]*\.sorted\(\)[\s\S]*\.take\(MAX_DATED_WORK\)/.test(schedulerKt));
 
@@ -379,8 +380,8 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
     providerKt.includes('pending?.finish()') && !/[^?]pending\.finish\(\)/.test(providerKt) && (providerKt.match(/runCatching\s*\{\s*WidgetTree\.parse/g) || []).length >= 4
   );
 
-  const providerTmpl = readFileSync(resolve(root, 'plugin/templates/android-widget/RnwWidgetProvider.kt.tmpl'), 'utf8');
-  const pluginSrc = readFileSync(resolve(root, 'plugin/src/withWidget.ts'), 'utf8');
+  const providerTmpl = readFileSync(resolve(pkgRoot, 'plugin/templates/android-widget/RnwWidgetProvider.kt.tmpl'), 'utf8');
+  const pluginSrc = readFileSync(resolve(pkgRoot, 'plugin/src/withWidget.ts'), 'utf8');
   check('Android provider template includes <widgetNameOverride>', providerTmpl.includes('<widgetNameOverride>'));
   check('Config plugin emits widgetName() for all named Android providers', pluginSrc.includes('const widgetNameOverride = widget.name'));
   const logoProviderPath = resolve(root, 'example/android/app/src/main/java/com/appsent/widgetexample/RnwLogoWidgetProvider.kt');
@@ -391,19 +392,19 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
     check('Example static Android providers override widgetName()', logoProviderKt.includes('override fun widgetName(): String = "logo"') && sampleProviderKt.includes('override fun widgetName(): String = "sample"'));
   }
 
-  const storageKt = readFileSync(resolve(root, 'android/src/main/java/com/appsent/widget/WidgetStorage.kt'), 'utf8');
+  const storageKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetStorage.kt'), 'utf8');
   check('WidgetStorage.jsonValuesEqual handles JSONObject and JSONArray structurally', storageKt.includes('a is JSONObject && b is JSONObject') && storageKt.includes('a is JSONArray && b is JSONArray'));
 
-  const androidHostCpp = readFileSync(resolve(root, 'android/src/main/cpp/HermesWidgetHost.cpp'), 'utf8');
+  const androidHostCpp = readFileSync(resolve(pkgRoot, 'android/src/main/cpp/HermesWidgetHost.cpp'), 'utf8');
   check('Android JNI host uses UTF-8 safe toJStringUtf8 for fontWeight', androidHostCpp.includes('toJStringUtf8(ownerEnv, req.fontWeight)'));
 
-  const timelineSwift = readFileSync(resolve(root, 'ios/Sources/RNWidget/RNWTimelineProvider.swift'), 'utf8');
+  const timelineSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWTimelineProvider.swift'), 'utf8');
   check('RNWTimelineProvider captures trait metrics before DispatchQueue.global', timelineSwift.indexOf('capturedScheme') < timelineSwift.indexOf('DispatchQueue.global'));
   check('RNWTimelineProvider renders both color schemes in single boot', timelineSwift.includes('renderBothColorSchemes: true'));
   check('RNWTimelineProvider disables saveLKG for .load gallery snapshots', timelineSwift.includes('allowSaveLKG = false'));
   check('RNWWidgetView switches light/dark via @Environment(\\.colorScheme)', timelineSwift.includes('@Environment(\\.colorScheme)'));
 
-  const iosRuntimeSwift = readFileSync(resolve(root, 'ios/Sources/RNWidget/RNWidgetRuntime.swift'), 'utf8');
+  const iosRuntimeSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWidgetRuntime.swift'), 'utf8');
   check(
     'RNWidgetRuntime isolates single-scheme dark LKG save/load in variant "dark"',
     (iosRuntimeSwift.match(/!renderBothColorSchemes && colorScheme == "dark"/g) || []).length >= 2
@@ -415,14 +416,14 @@ vm.runInContext(code, sandbox, { filename: 'tier1.bundle.js' });
       iosRuntimeSwift.includes('if hasLight || hasDark')
   );
 
-  const iosStyleSwift = readFileSync(resolve(root, 'ios/Sources/RNWidget/Style.swift'), 'utf8');
+  const iosStyleSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/Style.swift'), 'utf8');
   check(
     'Style.swift trims whitespace in fontWeight, textAlignment, and textFrameAlignment and guards finite numeric weights',
     (iosStyleSwift.match(/trimmingCharacters\(in: \.whitespacesAndNewlines\)\.lowercased\(\)/g) || []).length >= 3 &&
       iosStyleSwift.includes('n.isFinite')
   );
 
-  const iosStorageSwift = readFileSync(resolve(root, 'ios/Sources/RNWidget/RNWidgetStorage.swift'), 'utf8');
+  const iosStorageSwift = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWidgetStorage.swift'), 'utf8');
   check('RNWidgetStorage scopes LKG by cellSize and variant', iosStorageSwift.includes('cellSize: CGSize?') && iosStorageSwift.includes('variant: String?'));
 }
 

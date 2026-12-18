@@ -23,7 +23,7 @@ const require = createRequire(import.meta.url);
 
 // Require the plugin via its published entry, the same way Expo resolves it.
 // (app.plugin.js loads plugin/build/withWidget.js — `pnpm build:plugin` first.)
-const withWidget = require('../plugin/app.plugin.js');
+const withWidget = require('../packages/react-native-widget/app.plugin.js');
 
 assert.equal(typeof withWidget, 'function', 'plugin entry must export a function');
 
@@ -168,7 +168,7 @@ assert.equal(
 // Each Android widget must resolve a distinct picker label (the receiver's
 // android:label). Without it every receiver inherits the app label and the
 // widgets collapse into a single, indistinguishable entry in the launcher.
-const { normalizeOpts } = require('../plugin/build/withWidget.js');
+const { normalizeOpts } = require('../packages/react-native-widget/plugin/build/withWidget.js');
 const resolved = normalizeOpts(
   { widgets: [{ name: 'sample', displayName: 'RN Widget' }, { name: 'logo' }] },
   { ios: { bundleIdentifier: 'com.appsent.widgetexample' }, android: { package: 'com.appsent.widgetexample' } }
@@ -191,7 +191,7 @@ assert.notEqual(
 // shows. It must be emitted ONLY when a preview drawable exists (a dangling
 // @drawable ref fails aapt), reconciled on every run (not generate-if-missing),
 // and must keep previewLayout as the universal fallback.
-const { drawableExists, reconcilePreviewImage } = require('../plugin/build/withWidget.js');
+const { drawableExists, reconcilePreviewImage } = require('../packages/react-native-widget/plugin/build/withWidget.js');
 {
   const fxDir = mkdtempSync(path.join(tmpdir(), 'rnw-preview-'));
   const resDir = path.join(fxDir, 'res');
@@ -235,7 +235,7 @@ const { drawableExists, reconcilePreviewImage } = require('../plugin/build/withW
 
 // androidPreviewImage: a durable source image is copied into res/drawable-nodpi
 // each prebuild (so it survives `expo prebuild --clean`), then detected + wired.
-const { copyAndroidPreviewImage } = require('../plugin/build/withWidget.js');
+const { copyAndroidPreviewImage } = require('../packages/react-native-widget/plugin/build/withWidget.js');
 {
   const fxDir = mkdtempSync(path.join(tmpdir(), 'rnw-copy-'));
   const projectRoot = path.join(fxDir, 'proj');

@@ -14,10 +14,10 @@
 
 import { createElement } from 'react';
 
-import { renderWidgetOnce } from '../packages/reconciler/render.ts';
-import { computeLayout } from '../packages/layout/index.ts';
-import { View } from '../packages/authoring/components/View.tsx';
-import { Image } from '../packages/authoring/components/Image.tsx';
+import { renderWidgetOnce } from '../packages/react-native-widget/src/reconciler/render.ts';
+import { computeLayout } from '../packages/react-native-widget/src/layout/index.ts';
+import { View } from '../packages/react-native-widget/src/authoring/components/View.tsx';
+import { Image } from '../packages/react-native-widget/src/authoring/components/Image.tsx';
 import { createYogaLayoutFn } from '../test/yogaExecutorNode.mjs';
 
 /** The canonical test image from the wire contract: a 16x16 PNG, intrinsic
