@@ -2,6 +2,7 @@
 #include <iostream>
 #include <string>
 
+#include "rnwcore/AsyncPump.h"
 #include "rnwcore/BundleBuffer.h"
 #include "rnwcore/Dispatcher.h"
 
@@ -17,9 +18,28 @@ struct TestLogger : Logger {
   }
 };
 
+struct TestHttp : HttpClient {
+  std::shared_ptr<Mailbox> lastMailbox;
+  int cancellations = 0;
+
+  void start(uint64_t id, const std::string& url, const std::string&,
+             std::shared_ptr<Mailbox> mailbox) override {
+    lastMailbox = mailbox;
+    if (url == "ready") mailbox->deliver(id, R"({"ok":true,"body":"done"})");
+  }
+
+  void cancelAll() override { ++cancellations; }
+};
+
 // Echo the render arguments across JSI, including the optional loader result.
 constexpr auto kBundle = R"JS(
   var loads = 0;
+  globalThis.__RNW_ACTIONS = {
+    invoke: function(name, params, storage) {
+      if (name === "sync") return JSON.stringify([params, storage]);
+      return globalThis.__RNW_FETCH(name, "{}");
+    }
+  };
   globalThis.__RNW_LOAD = function(name, ctx) {
     ++loads;
     return Promise.resolve(JSON.stringify({ok:true, data:JSON.parse(ctx)}));
@@ -75,5 +95,14 @@ int main() {
   auto failed = dispatcher.renderWithPolicy("", opts, "");
   assert(!failed.ok && failed.error == "bad size");
   assert(failed.sizeTrees.size() == 2 && failed.treeJson == failed.sizeTrees.back());
-  std::cout << "PASS  Hermes dispatcher render, configuration, variants and policy\n";
+  TestHttp http;
+  host.http = &http;
+  assert(dispatcher.invokeAction("sync", "", "") == R"(["{}","{}"])");
+  assert(dispatcher.invokeAction("ready", "", "") == R"({"ok":true,"body":"done"})");
+  assert(dispatcher.invokeAction("timeout", "", "", 5) ==
+         R"({"ok":false,"error":"action timed out"})");
+  assert(http.cancellations == 3);
+  http.lastMailbox->deliver(1, "late response");
+  assert(http.lastMailbox->jobs.empty());
+  std::cout << "PASS  Hermes render, configuration, variants, policy and actions\n";
 }
