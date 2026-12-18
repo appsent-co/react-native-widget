@@ -36,6 +36,7 @@
     "bundler.d.mts",
     "metroDevServer.mjs",
     "metroDevServer.d.mts",
+    "devServerPath.js",
     "metro.js",
     "plugin/app.plugin.js",
     "plugin/build",

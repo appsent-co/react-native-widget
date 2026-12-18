@@ -18,9 +18,9 @@ import {
  *  Metro itself now, so they share its origin (host + port). */
 const DEFAULT_METRO_PORT = 8081;
 
-/** URL namespace the widget dev endpoints live under on Metro's server. Keep in
- *  sync with RNW_DEV_BASE_PATH in scripts/metroWidgetDevServer.mjs. */
-const DEV_BASE_PATH = '/__rnw';
+const {devServerPath} = require('../devServerPath') as {
+  devServerPath(path?: string): string;
+};
 
 export interface HotReloadOptions {
   /** Origin of the widget hot-reload dev server. Defaults to Metro's own origin
@@ -28,6 +28,8 @@ export interface HotReloadOptions {
    *  Metro — so it works on a simulator, an Android emulator, and a device alike.
    *  Override only if you serve the widget bundle from somewhere else. */
   devServerUrl?: string;
+  /** Match the basePath passed to withWidget in metro.config.js. */
+  basePath?: string;
   /** Target a single widget kind; null/omitted reloads every widget. */
   widgetId?: string | null;
   /** Version-poll interval in ms (default 1000). Set to 0 to disable polling and
@@ -76,7 +78,7 @@ async function pullAndReload(
   try {
     const ts = Date.now();
     if (bytecode) {
-      const res = await fetch(`${devServerUrl}${DEV_BASE_PATH}/bundle.hbc?ts=${ts}`);
+      const res = await fetch(`${devServerUrl}/bundle.hbc?ts=${ts}`);
       // A non-OK status is transient: the server replies 503 while its first
       // build is in flight (or 500 if hermesc is misconfigured). Skip quietly —
       // the next __accept/poll retries.
@@ -85,7 +87,7 @@ async function pullAndReload(
       if (bytes.length === 0) return;
       stageDevBundleBytecode(fromByteArray(bytes), widgetId);
     } else {
-      const res = await fetch(`${devServerUrl}${DEV_BASE_PATH}/bundle.js?ts=${ts}`);
+      const res = await fetch(`${devServerUrl}/bundle.js?ts=${ts}`);
       if (!res.ok) return;
       const js = await res.text();
       if (!js) return;
@@ -129,7 +131,7 @@ export function enableWidgetHotReload(options: HotReloadOptions = {}): () => voi
   }
 
   const widgetId = options.widgetId ?? null;
-  const devServerUrl = resolveDevServerUrl(options.devServerUrl);
+  const devServerUrl = resolveDevServerUrl(options.devServerUrl) + devServerPath(options.basePath);
   const pollMs = options.pollMs ?? 1000;
   const bytecode = options.bytecode ?? false;
   const reload = (): void => {
@@ -147,7 +149,7 @@ export function enableWidgetHotReload(options: HotReloadOptions = {}): () => voi
       intervalMs: pollMs,
       onChange: reload,
       getVersion: async () => {
-        const res = await fetch(`${devServerUrl}${DEV_BASE_PATH}/version?ts=${Date.now()}`);
+        const res = await fetch(`${devServerUrl}/version?ts=${Date.now()}`);
         if (!res.ok) return null;
         const body = (await res.json()) as {version?: number};
         return typeof body.version === 'number' ? body.version : null;

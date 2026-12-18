@@ -35,7 +35,7 @@ const DEV_SERVER_MODULE = pathToFileURL(path.join(__dirname, 'metroDevServer.mjs
 function withWidget(config, options = {}) {
   const projectRoot = config.projectRoot || process.cwd();
   const entry = path.resolve(projectRoot, options.entry || 'widget/index.tsx');
-  const basePath = options.basePath || '/__rnw';
+  const { basePath } = options;
 
   config.server = config.server || {};
   const prevEnhance = config.server.enhanceMiddleware;

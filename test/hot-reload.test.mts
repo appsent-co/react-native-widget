@@ -267,15 +267,16 @@ const entrySource = (marker: string) =>
   }).hotReload;
   const dispose = enableWidgetHotReload({
     devServerUrl: 'http://localhost:8081/',
+    basePath: '/workspace/widgets/',
     bytecode: true,
   });
   try {
     await poll();
     await poll();
     await waitFor(() => staged !== undefined, 500);
-    check('client uses default path for polling and bytecode',
+    check('client uses custom path for polling and bytecode',
       urls.join(',') === ['version', 'version', 'bundle.hbc'].map(
-        name => 'http://localhost:8081/__rnw/' + name
+        name => 'http://localhost:8081/workspace/widgets/' + name
       ).join(','));
     check('native bridge receives exact Base64 payload', staged === Buffer.from(bytes).toString('base64'));
   } finally {

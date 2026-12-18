@@ -1,32 +1,10 @@
-// Widget hot-reload dev server, mounted on METRO's own dev server.
-//
-// The widget bundle is built SEPARATELY from Metro (a lean, RN-free esbuild IIFE
-// the headless Hermes host evaluates — see ./bundler.mjs), so editing a widget
-// .tsx never enters Metro's graph and never triggers Fast Refresh. Rather than a
-// SECOND watch+serve process on its own port, this folds the whole thing into
-// Metro: `./metro.js` (`withWidget`) wires `createWidgetDevMiddleware` into
-// `server.enhanceMiddleware`, so the esbuild watch starts inside Metro's process
-// and the freshest bundle is served on Metro's OWN port. One `expo start`.
-//
-// Endpoints (under `basePath`, default `/__rnw`, namespaced so they can never
-// collide with Metro's own `*.bundle` / `/assets` routes):
-//   GET /__rnw/bundle.js   → freshest widget bundle SOURCE (no-store)
-//   GET /__rnw/bundle.hbc  → freshest widget bundle as Hermes BYTECODE, compiled
-//                            on demand with RN's version-matched hermesc (the
-//                            opt-in dev-bytecode path — used to measure the
-//                            widget host's real memory, since bytecode skips the
-//                            source parse/compile that inflates the heap)
-//   GET /__rnw/version     → { version } (cheap poll target for hotReload.ts)
-//
-// The app-island `enableWidgetHotReload()` polls /version, then fetches
-// /bundle.js (or /bundle.hbc when `{ bytecode: true }`), stages it into the
-// widget's shared storage, and asks the OS to re-render. See ./src/hotReload.ts.
-
+// Serve widget builds and their version from the project's Metro process.
+import paths from './devServerPath.js';
 import { watchWidgetBundle, compileWidgetHbcFromSource } from './bundler.mjs';
 
 /** Default URL namespace for the widget dev endpoints. Distinct from any Metro
  *  route so the wrapping middleware can intercept it before Metro. */
-export const RNW_DEV_BASE_PATH = '/__rnw';
+export const RNW_DEV_BASE_PATH = paths.DEFAULT_BASE_PATH;
 
 /**
  * Build the widget hot-reload middleware backed by an esbuild watch on `entry`.
@@ -43,8 +21,10 @@ export const RNW_DEV_BASE_PATH = '/__rnw';
 export async function createWidgetDevMiddleware({
   entry,
   projectRoot,
-  basePath = RNW_DEV_BASE_PATH,
+  basePath: pathPrefix,
 } = {}) {
+  const basePath = paths.devServerPath(pathPrefix);
+
   /** Memoized bytecode for the current `version` so repeated /bundle.hbc polls
    *  don't re-spawn hermesc (~150ms) for an unchanged bundle. */
   let hbcCache = { version: -1, buffer: null };
