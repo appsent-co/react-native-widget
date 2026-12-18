@@ -6,6 +6,7 @@
 //
 // Run: node test/compat-matrix.test.mjs
 
+import { satisfies } from 'semver';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -30,24 +31,6 @@ function check(label, ok, detail = '') {
     failures++;
     console.log(`FAIL  ${label}${detail ? `  (${detail})` : ''}`);
   }
-}
-
-function parseSemver(v) {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
-  if (!m) throw new Error(`Invalid semver: ${v}`);
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-function satisfiesGte(version, range) {
-  const m = /^>=\s*(\d+\.\d+\.\d+)$/.exec(range.trim());
-  if (!m) return false;
-  const a = parseSemver(version);
-  const b = parseSemver(m[1]);
-  for (let i = 0; i < 3; i++) {
-    if (a[i] > b[i]) return true;
-    if (a[i] < b[i]) return false;
-  }
-  return true;
 }
 
 const pkg = JSON.parse(readFileSync(resolve(pkgRoot, 'package.json'), 'utf8'));
@@ -82,19 +65,19 @@ check(
 for (const t of targets) {
   check(
     `[${t.name}] satisfies react peerDep (${pkg.peerDependencies.react})`,
-    satisfiesGte(t.react, pkg.peerDependencies.react)
+    satisfies(t.react, pkg.peerDependencies.react)
   );
   check(
     `[${t.name}] satisfies react-native peerDep (${pkg.peerDependencies['react-native']})`,
-    satisfiesGte(t.rn, pkg.peerDependencies['react-native'])
+    satisfies(t.rn, pkg.peerDependencies['react-native'])
   );
   check(
     `[${t.name}] satisfies expo peerDep (${pkg.peerDependencies.expo})`,
-    satisfiesGte(t.expo, pkg.peerDependencies.expo)
+    satisfies(t.expo, pkg.peerDependencies.expo)
   );
   check(
     `[${t.name}] satisfies @expo/config-plugins peerDep (${pkg.peerDependencies['@expo/config-plugins']})`,
-    satisfiesGte(t.configPlugins, pkg.peerDependencies['@expo/config-plugins'])
+    satisfies(t.configPlugins, pkg.peerDependencies['@expo/config-plugins'])
   );
 }
 

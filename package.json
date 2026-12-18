@@ -43,13 +43,14 @@
   "devDependencies": {
     "@bacons/apple-targets": "^4.0.7",
     "@expo/config-plugins": "^54.0.4",
-    "expo": "55.0.26",
     "@types/node": "^22.10.0",
     "@types/react": "^19.1.0",
     "@types/react-reconciler": "^0.28.9",
     "esbuild": "^0.24.2",
+    "expo": "55.0.26",
     "react": "19.1.0",
     "react-native": "0.83.6",
+    "semver": "^7.8.4",
     "tsx": "^4.19.0",
     "typescript": "^5.9.2",
     "yoga-layout": "^3.2.1"
