@@ -121,8 +121,12 @@ for (const t of targets) {
   const expo55Podfile = `platform :ios, podfile_properties['ios.deploymentTarget'] || '15.1'\n`;
   check(
     'Podfile platform raises iOS 15.1 floor to 17.0',
-    raisePodfilePlatform(expo55Podfile, '17.0').includes("platform :ios, '17.0'")
+    raisePodfilePlatform(expo55Podfile, '17.0') === expo55Podfile.replace('15.1', '17.0')
   );
+  const higher = "  platform :ios, '17.10.1' # Keep this comment";
+  check('Podfile preserves multi-digit versions', raisePodfilePlatform(higher, '17.2') === higher);
+  check('Podfile raises only the version literal', raisePodfilePlatform(higher, '17.10.2') === higher.replace('17.10.1', '17.10.2'));
+  check('Podfile ignores comments', raisePodfilePlatform('# ' + higher, '18.0') === '# ' + higher);
   const expo58Podfile = `platform :ios, podfile_properties['ios.deploymentTarget'] || '18.0'\n`;
   check(
     'Podfile platform never downgrades Expo 58 iOS 18.0 floor',

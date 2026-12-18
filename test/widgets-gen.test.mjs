@@ -139,9 +139,7 @@ check('kotlinString: backslash + control chars escaped', () => {
   assert.equal(kotlinString(''), '"\\u0001\\u0007"');
   assert.equal(kotlinString('tab\tnl\n'), '"tab\\tnl\\n"');
 });
-// A free-form displayName/description with markup-special chars must not break
-// strings.xml (a bare & or < fails aapt).
-check('xmlEscape: &/<>/quotes escaped for strings.xml', () => {
+check('xmlEscape: &/<>/quotes escaped for Info.plist', () => {
   assert.equal(xmlEscape('News & Weather'), 'News &amp; Weather');
   assert.equal(xmlEscape('a < b > c'), 'a &lt; b &gt; c');
   assert.equal(xmlEscape(`"q" 'a'`), '&quot;q&quot; &apos;a&apos;');
@@ -185,6 +183,13 @@ check('Swift: sample widget passes static propsJSON (escaped string literal)', (
 check('Swift: display names + families rendered', () => {
   assert.ok(swift.includes('.configurationDisplayName("RN Logo")'));
   assert.ok(swift.includes('.supportedFamilies([.systemMedium])'));
+});
+
+check('Swift: control characters use valid Unicode scalar escapes', () => {
+  const generated = renderIosWidgetBundle(resolveIosWidgets([
+    { name: 'a', displayName: 'first\bsecond\fthird\u0001' },
+  ]));
+  assert.ok(generated.includes('first\\u{8}second\\u{c}third\\u{1}'));
 });
 
 // ── 3. Name validation (required, non-empty, unique) — via normalizeOpts ────

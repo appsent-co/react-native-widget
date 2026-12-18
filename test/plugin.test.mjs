@@ -159,6 +159,28 @@ assert.ok(
   'apple-targets must be composed internally (an xcode/Podfile base mod present)'
 );
 
+const runIOSMod = async (name, modResults) => {
+  const result = await out.mods.ios[name]({
+    ...out, modResults,
+    modRequest: { projectRoot: tmpDir, platformProjectRoot: path.join(tmpDir, 'ios') },
+  });
+  return result.modResults;
+};
+for (const [current, expected] of [['15.1', '17.0'], ['18.0', '18.0']]) {
+  const result = await runIOSMod('podfileProperties', { 'ios.deploymentTarget': current });
+  assert.equal(result['ios.deploymentTarget'], expected);
+}
+const podfile = await runIOSMod('podfile', {
+  contents: "platform :ios, podfile_properties['ios.deploymentTarget'] || '15.1'\n" +
+    "target 'App' do\n  pod 'RNWidget', :path => '../../'\nend\n",
+});
+assert.ok(podfile.contents.includes("podfile_properties['ios.deploymentTarget'] || '17.0'"));
+assert.ok(podfile.contents.includes('apple-targets-extension-loader'));
+assert.equal(podfile.contents.match(/pod 'RNWidget'/g).length, 1);
+assert.equal(podfile.contents.match(/pod 'RNWidgetReactCenter'/g).length, 1);
+const oncePatched = podfile.contents;
+assert.equal((await runIOSMod('podfile', podfile)).contents, oncePatched);
+
 // ── Android mods: manifest (<receiver>) + dangerous (provider/resources/bundle) ─
 assert.equal(
   typeof out.mods.android.manifest,
