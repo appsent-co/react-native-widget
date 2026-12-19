@@ -23,9 +23,9 @@ internal class RequestedSize(val sizeF: SizeF) {
     val family = familyForSizeDp(widthDp, heightDp)
 }
 
-private fun familyForSizeDp(widthDp: Int, heightDp: Int): String = when {
-    widthDp < 180 && heightDp < 180 -> "systemSmall"
-    widthDp >= 220 && heightDp >= 220 -> "systemLarge"
+internal fun familyForSizeDp(widthDp: Int, heightDp: Int): String = when {
+    widthDp < 280 -> "systemSmall"
+    heightDp >= 290 -> "systemLarge"
     else -> "systemMedium"
 }
 

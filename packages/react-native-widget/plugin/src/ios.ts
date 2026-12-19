@@ -8,7 +8,9 @@ import {
 import plist, { type PlistObject } from '@expo/plist';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
+import { withXcodeProjectBeta } from '@bacons/apple-targets/build/with-bacons-xcode';
+import { writePickerStrings } from './locales';
+import { writeChanged, renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedOpts } from './options';
 import { renderIosWidgetBundle } from './swift';
 
@@ -50,6 +52,20 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
     config.ios?.version ?? config.version,
     process.env.EAS_BUILD_IOS_BUILD_NUMBER || config.ios?.buildNumber
   );
+  // Expo runs mods in reverse order. Register before apple-targets creates its group.
+  config = withXcodeProjectBeta(config, cfg => {
+    const target = cfg.modResults.rootObject.props.targets.find(t => t.props.name === opts.iosWidgetTargetName);
+    if (!target || !('fileSystemSynchronizedGroups' in target.props)) return cfg;
+    for (const group of target.props.fileSystemSynchronizedGroups ?? []) {
+      for (const exception of group.props.exceptions ?? []) {
+        if ('target' in exception.props && exception.props.target === target) {
+          const files = exception.props.membershipExceptions ??= [];
+          if (!files.includes('pods.rb')) files.push('pods.rb');
+        }
+      }
+    }
+    return cfg;
+  });
   config = withApple(config);
   config = withDangerousMod(config, ['ios', async cfg => {
     const root = cfg.modRequest.projectRoot;
@@ -75,8 +91,26 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, 
     })
   );
 
+  const targetFile = path.join(dir, 'expo-target.config.js');
+  const target = fs.readFileSync(targetFile, 'utf8');
+  const base = target.replace(/\n\/\/ RNWidget managed bundle identifier\nmodule\.exports\.bundleIdentifier = .*;\n/, '');
+  const id = opts.iosWidgetBundleIdentifier;
+  const override = '\n// RNWidget managed bundle identifier\nmodule.exports.bundleIdentifier = ' + JSON.stringify(id) + ';\n';
+  writeChanged(targetFile, id ? base + override : base);
+  writePickerStrings(dir, opts.iosWidgets);
+  writeIfMissing(path.join(dir, 'PrivacyInfo.xcprivacy'), plist.build({
+    NSPrivacyTracking: false,
+    NSPrivacyCollectedDataTypes: [],
+    NSPrivacyAccessedAPITypes: [
+      { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+        NSPrivacyAccessedAPITypeReasons: ['1C8F.1', 'CA92.1'] },
+      { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp',
+        NSPrivacyAccessedAPITypeReasons: ['C617.1'] },
+    ],
+  }));
+
   // Preserve user changes outside the managed version and font keys.
-  fs.writeFileSync(path.join(dir, 'index.swift'), renderIosWidgetBundle(opts.iosWidgets));
+  writeChanged(path.join(dir, 'index.swift'), renderIosWidgetBundle(opts.iosWidgets));
   // An Objective-C++ file causes Xcode to link libc++ for Yoga and the host core.
   writeIfMissing(path.join(dir, 'RNWidgetLink.mm'), renderTemplate('ios-widget/RNWidgetLink.mm'));
   writeIfMissing(
@@ -94,7 +128,7 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, 
   const info = plist.parse(fs.readFileSync(file, 'utf8')) as PlistObject;
   const fonts = stageFonts(projectRoot, opts.fonts, dir);
   const existing = Array.isArray(info.UIAppFonts) ? info.UIAppFonts : [];
-  fs.writeFileSync(file, plist.build({
+  writeChanged(file, plist.build({
     ...info,
     CFBundleShortVersionString: version,
     CFBundleVersion: build,

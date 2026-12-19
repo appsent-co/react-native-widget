@@ -29,11 +29,12 @@ export function FocusWidget({ preview }: { preview?: { width: number; height: nu
   const progress = step + ' of ' + tasks.length + ' complete';
 
   return (
-    <View widgetURL={focusURL} accessibilityLabel={'Daily focus, ' + progress}
+    <View widgetURL={focusURL}
       style={{ flex: 1, padding: small ? 12 : 16, justifyContent: 'space-between',
         backgroundColor: dark ? '#10233E' : '#EFF6FF' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-        <Image source={badge} accessibilityLabel="Checklist" style={{ width: 20, height: 20 }} />
+      <View accessibilityLabel={'Daily focus, ' + progress}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        <Image source={badge} accessibilityHidden style={{ width: 20, height: 20 }} />
         <Text style={{ fontFamily: bold, fontSize: 14, color: ink }}>Daily focus</Text>
         {!small && <Text style={{ marginLeft: 6, fontFamily: regular, fontSize: 13, color: muted }}>{progress}</Text>}
       </View>

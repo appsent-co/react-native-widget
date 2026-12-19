@@ -664,7 +664,7 @@ function walkFiles(dir, prefix = '') {
   );
   check(
     'Android renderer shares a bounded image decoder across the RemoteViews tree',
-    androidRenderer.includes('WidgetImageDecoder(context, bitmapBudgetBytes - textBudget)') &&
+    androidRenderer.includes('images.allocate(bitmapBudgetBytes - textBudget)') &&
       androidImages.includes('validatedSandboxFile') &&
       androidImages.includes('Bitmap.Config.ARGB_8888') &&
       androidImages.includes('enforceBitmapBudget') &&

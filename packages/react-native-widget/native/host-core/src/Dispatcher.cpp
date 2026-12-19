@@ -130,6 +130,10 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
     jsi::Object options(rt);
     options.setProperty(rt, "width", std::trunc(width));
     options.setProperty(rt, "height", std::trunc(height));
+    if (!opts.platform.empty()) {
+      options.setProperty(rt, "platform", jsi::String::createFromUtf8(rt, opts.platform));
+      options.setProperty(rt, "osVersion", jsi::String::createFromUtf8(rt, opts.osVersion));
+    }
     if (!opts.widgetName.empty()) {
       options.setProperty(rt, "widget", jsi::String::createFromUtf8(rt, opts.widgetName));
     }

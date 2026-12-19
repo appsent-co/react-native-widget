@@ -19,10 +19,47 @@ import kotlin.math.sqrt
 /** One decoder per RemoteViews tree. Nested images share the same Binder budget. */
 internal class WidgetImageDecoder(
     private val context: Context,
-    private var remainingBitmapBudgetBytes: Int,
+    nodes: List<com.appsent.widget.model.WidgetNode>,
+    private val widget: String,
 ) {
+    private val areas = mutableMapOf<Int, Int>()
+    private val budgets = mutableMapOf<Int, Int>()
+    val requestedBytes: Int
+
+    init {
+        fun visit(node: ElementNode) {
+            if (node.type == "Image") {
+                val (w, h) = targetImagePixels(node.layout)
+                areas[node.tag] = w * h * 4
+            } else if (node.type != "Text") node.children.filterIsInstance<ElementNode>().forEach(::visit)
+        }
+        nodes.filterIsInstance<ElementNode>().forEach(::visit)
+        requestedBytes = areas.values.sumOf { it.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    // Reserve small icons before sharing the remainder by displayed area.
+    fun allocate(bytes: Int) {
+        if (areas.isEmpty()) return
+        val floor = minOf(MIN_BITMAP_BUDGET_BYTES, bytes / areas.size)
+        val reserved = areas.values.sumOf { minOf(it, floor) }
+        val ratio = ((bytes - reserved).toDouble() / (requestedBytes - reserved).coerceAtLeast(1)).coerceAtMost(1.0)
+        for ((tag, area) in areas) {
+            val base = minOf(area, floor)
+            budgets[tag] = base + ((area - base) * ratio).toInt()
+        }
+    }
+
     fun decode(node: ElementNode): Bitmap? {
-        if (remainingBitmapBudgetBytes < MIN_BITMAP_BUDGET_BYTES) return null
+        val (reqW, reqH) = targetImagePixels(node.layout)
+        val bytes = budgets[node.tag] ?: 0
+        val bitmap = if (bytes >= 4) decodeSource(node, reqW, reqH, bytes) else null
+        if (bitmap == null || bitmap.width < reqW || bitmap.height < reqH) {
+            Log.w(TAG, "$widget Image#${node.tag} ${reqW}x$reqH -> ${bitmap?.width ?: 0}x${bitmap?.height ?: 0}")
+        }
+        return bitmap
+    }
+
+    private fun decodeSource(node: ElementNode, reqW: Int, reqH: Int, bytesLimit: Int): Bitmap? {
         val rawSource = node.props["source"]
         val uri = when (rawSource) {
             is JsonObject -> (rawSource["uri"] as? JsonPrimitive)?.contentOrNull?.trim()
@@ -30,8 +67,6 @@ internal class WidgetImageDecoder(
             else -> null
         } ?: return null
         if (uri.isEmpty()) return null
-
-        val (reqW, reqH) = targetImagePixels(node.layout)
 
         val decoded = try {
             when {
@@ -62,7 +97,7 @@ internal class WidgetImageDecoder(
             Log.w(TAG, "Insufficient memory to decode widget image", e)
             return null
         }
-        return decoded?.let { enforceBitmapBudget(it) }
+        return decoded?.let { enforceBitmapBudget(it, bytesLimit) }
     }
 
     private fun targetImagePixels(frame: Frame?): Pair<Int, Int> {
@@ -126,27 +161,15 @@ internal class WidgetImageDecoder(
         return max(1, sample)
     }
 
-    /**
-     * Fit [bmp] inside [remainingBitmapBudgetBytes] so the combined RemoteViews
-     * Binder transaction stays well below Android's 1 MB `TransactionTooLargeException`
-     * ceiling, decrementing the budget for subsequent images in this tree.
-     */
-    private fun enforceBitmapBudget(bmp: Bitmap): Bitmap? {
+    private fun enforceBitmapBudget(bmp: Bitmap, limit: Int): Bitmap? {
         val bytes = bmp.allocationByteCount
-        if (bytes <= remainingBitmapBudgetBytes) {
-            remainingBitmapBudgetBytes -= bytes
-            return bmp
-        }
-        if (remainingBitmapBudgetBytes < MIN_BITMAP_BUDGET_BYTES) {
-            bmp.recycle()
-            return null
-        }
-        val ratio = sqrt(remainingBitmapBudgetBytes.toDouble() / bytes.toDouble())
+        if (bytes <= limit) return bmp
+        val ratio = sqrt(limit.toDouble() / bytes.toDouble())
         var scaledW = max(1, (bmp.width * ratio).toInt())
         var scaledH = max(1, (bmp.height * ratio).toInt())
         // Guard extreme aspect ratios where clamping one axis to 1 could leave
         // the other axis over budget.
-        val maxPixels = (remainingBitmapBudgetBytes / 4).coerceAtLeast(1)
+        val maxPixels = (limit / 4).coerceAtLeast(1)
         if (scaledW.toLong() * scaledH.toLong() > maxPixels.toLong()) {
             if (scaledW >= scaledH) {
                 scaledW = max(1, maxPixels / scaledH)
@@ -162,11 +185,10 @@ internal class WidgetImageDecoder(
         if (scaled !== bmp) bmp.recycle()
         if (scaled == null) return null
         val scaledBytes = scaled.allocationByteCount
-        if (scaledBytes > remainingBitmapBudgetBytes) {
+        if (scaledBytes > limit) {
             scaled.recycle()
             return null
         }
-        remainingBitmapBudgetBytes -= scaledBytes
         return scaled
     }
 

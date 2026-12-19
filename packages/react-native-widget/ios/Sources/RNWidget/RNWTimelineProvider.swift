@@ -302,6 +302,11 @@ public struct RNWWidgetView: View {
           interaction: RNWInteraction.widgetIntent,
           fontScale: entry.fontScale
         )
+        .id(entry.date)
+        .transaction { transaction in
+          transaction.animation = nil
+          transaction.disablesAnimations = true
+        }
       }
     }
     .containerBackground(for: .widget) {

@@ -31,6 +31,7 @@ The system chooses when the home screen refreshes.
 | `subscribeWidgetState(listener)` | Delivers the initial state, then changes. Returns an unsubscribe function. |
 | `setWidgetState(state, widgetId?)` | Replaces the entire stored object, including namespaces, and requests a reload. |
 | `mergeWidgetState(patch, widgetId?)` | Shallowly merges top-level keys and requests a reload. A `null` patch value removes that key. |
+| `await compareAndRemoveWidgetState(key, expected)` | Removes a matching top-level JSON value and reloads all widgets. Returns false if the key is missing or changed. |
 | `reloadWidget(widgetId?)` | Requests a new snapshot with the existing data. |
 | `publishWidgetPreviews()` | Requests updated picker previews on Android API 35+. Safe to call on iOS. |
 
@@ -38,6 +39,14 @@ Use JSON-compatible objects. A nested object in a patch replaces the old value
 at that key. For example, `mergeWidgetState({ profile: { city: 'Lyon' } })`
 replaces the whole `profile` object, including any existing name. Check
 availability before using the state methods in a build without the module.
+
+## Consume a pending action
+
+After applying a queued value, call `await store.compareAndRemove('pending', value)`
+on a scoped store or `await compareAndRemoveWidgetState('pending', value)`
+for an unscoped key. Native storage compares and removes in one transaction.
+Include a unique event ID in each value to distinguish repeated identical taps.
+On iOS, actions hold the storage lock while they run. Keep handlers short.
 
 ## Scope a reload
 

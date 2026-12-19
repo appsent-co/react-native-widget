@@ -13,6 +13,7 @@
 
 export {
   setWidgetState,
+  compareAndRemoveWidgetState,
   mergeWidgetState,
   getWidgetState,
   reloadWidget,

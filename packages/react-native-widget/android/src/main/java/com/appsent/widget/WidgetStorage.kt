@@ -40,6 +40,22 @@ class WidgetStorage(private val context: Context) {
         runBlocking { appContext.rnwDataStore.edit { it[STATE_KEY] = json } }
     }
 
+    fun compareAndRemove(key: String, expectedJson: String): Boolean {
+        val expected = JSONArray("[$expectedJson]").get(0)
+        var removed = false
+        runBlocking {
+            appContext.rnwDataStore.edit { prefs ->
+                val current = parseObject(prefs[STATE_KEY] ?: "{}")
+                if (current.has(key) && jsonValuesEqual(current.get(key), expected)) {
+                    current.remove(key)
+                    prefs[STATE_KEY] = current.toString()
+                    removed = true
+                }
+            }
+        }
+        return removed
+    }
+
     /**
      * Atomically shallow-merge [patchJson]'s top-level keys into the persisted
      * state inside a single `DataStore.edit` transaction. Explicit JSON `null`

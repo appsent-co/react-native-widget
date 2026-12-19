@@ -14,6 +14,8 @@ export type WidgetFamily =
   | (string & {});
 
 export interface WidgetRenderContext {
+  platform: 'ios' | 'android';
+  osVersion?: string;
   colorScheme: ColorScheme;
   fontScale: number;
   width?: number;
@@ -24,6 +26,7 @@ export interface WidgetRenderContext {
 }
 
 const DEFAULT_CONTEXT: WidgetRenderContext = {
+  platform: 'ios',
   colorScheme: 'light',
   fontScale: 1,
   widget: DEFAULT_WIDGET,
@@ -36,6 +39,8 @@ let currentContext: WidgetRenderContext = { ...DEFAULT_CONTEXT };
 export function readWidgetContext(raw: Record<string, unknown>) {
   const { colorScheme, fontScale, width, height, family, config } = raw;
   return {
+    platform: raw.platform === 'android' || raw.platform === 'ios' ? raw.platform : undefined,
+    osVersion: typeof raw.osVersion === 'string' ? raw.osVersion : undefined,
     colorScheme: colorScheme === 'light' || colorScheme === 'dark' ? colorScheme : undefined,
     fontScale:
       typeof fontScale === 'number' && Number.isFinite(fontScale) && fontScale > 0
@@ -54,6 +59,7 @@ export function loadRenderContext(
 ): WidgetRenderContext {
   currentContext = {
     ...context,
+    platform: context.platform ?? DEFAULT_CONTEXT.platform,
     widget,
     colorScheme: context.colorScheme ?? DEFAULT_CONTEXT.colorScheme,
     fontScale: context.fontScale ?? DEFAULT_CONTEXT.fontScale,
@@ -81,7 +87,7 @@ export function useWidgetConfig<
   return (currentContext.config ?? {}) as T;
 }
 
-/** Read the full per-render widget context (`colorScheme`, `fontScale`, `width`,
+/** Read the full per-render widget context (`platform`, `osVersion`, `colorScheme`, `fontScale`, `width`,
  *  `height`, `widget`, `family`, `config`). */
 export function useWidgetContext(): WidgetRenderContext {
   return currentContext;

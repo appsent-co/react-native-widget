@@ -64,8 +64,11 @@ export function Favorite() {
   render functions or loaders disappear when the call finishes.
 - An action may return a promise. If it throws, rejects or returns a value
   that cannot be serialized, the host discards its pending writes.
-- Native code merges changed keys into the latest store. Independent keys
-  survive concurrent app edits. Two writers to the same key can still conflict.
+- iOS coordinates the entire action with other storage operations. Android
+  serializes actions and merges changed keys into the latest store. An app
+  write to the same key can still conflict on Android.
+- A state change requests a refresh of all installed widget instances.
+  The launcher controls when new snapshots appear.
 
 For independent values per widget or configured instance, use
 [`createWidgetStorage`](./shared-storage.md) and bind the relevant identifier

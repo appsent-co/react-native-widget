@@ -59,7 +59,7 @@ update, a release build can display a cached snapshot if a later request fails.
 ## Loader context
 
 The loader receives `widget`, `props` and a `storage` snapshot. The host can
-also supply `width`, `height`, `family`, `colorScheme`, `fontScale` and
+also supply `platform`, `osVersion`, `width`, `height`, `family`, `colorScheme`, `fontScale` and
 `config`. A single load can feed several sizes or appearances. Return the data
 needed for all variants and choose what to show in the component.
 

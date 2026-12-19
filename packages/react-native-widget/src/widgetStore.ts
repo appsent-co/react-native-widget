@@ -1,6 +1,6 @@
 import {AppState, NativeEventEmitter, Platform, type TurboModule, TurboModuleRegistry} from 'react-native';
 import {storagePrefix, widgetAssetUri} from './storageKeys';
-import {getWidgetState, requireModule, type WidgetState} from './widgetCenter';
+import {compareAndRemoveWidgetState, getWidgetState, requireModule, type WidgetState} from './widgetCenter';
 
 type Listener = (state: WidgetState) => void;
 type Stop = () => void;
@@ -74,6 +74,9 @@ export function createWidgetStore(widget: string, instanceId?: string) {
   return {
     get(): WidgetState {
       return select(getWidgetState() ?? {});
+    },
+    compareAndRemove(key: string, expected: unknown): Promise<boolean> {
+      return compareAndRemoveWidgetState(prefix + key, expected);
     },
     async merge(patch: WidgetState, widgetId?: string): Promise<void> {
       const entries = Object.entries(patch).map(([key, value]) => [prefix + key, value]);

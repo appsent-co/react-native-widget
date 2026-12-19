@@ -13,10 +13,10 @@ export function stageBundle(projectRoot: string, bundlePath: string, destination
   if (!hasJS && !hasHBC) return;
 
   fs.mkdirSync(destination, { recursive: true });
-  if (hasJS) fs.copyFileSync(js, path.join(destination, BUNDLE_FILE_NAME));
+  if (hasJS) copyChanged(js, path.join(destination, BUNDLE_FILE_NAME));
   const stagedHBC = path.join(destination, HBC_FILE_NAME);
   if (hasHBC) {
-    fs.copyFileSync(hbc, stagedHBC);
+    copyChanged(hbc, stagedHBC);
   } else {
     fs.rmSync(stagedHBC, { force: true });
   }
@@ -28,6 +28,16 @@ export function renderTemplate(file: string, replacements: Record<string, string
   return template.replace(/<(\w+)>/g, (token, key) =>
     Object.prototype.hasOwnProperty.call(replacements, key) ? replacements[key] : token
   );
+}
+
+export function writeChanged(dest: string, contents: string | Buffer): void {
+  if (fs.existsSync(dest) && fs.readFileSync(dest).equals(Buffer.from(contents))) return;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, contents);
+}
+
+export function copyChanged(source: string, dest: string): void {
+  writeChanged(dest, fs.readFileSync(source));
 }
 
 export function writeIfMissing(dest: string, contents: string): void {
@@ -48,7 +58,7 @@ export function stageFonts(root: string, files: string[], destination: string): 
     fs.mkdirSync(destination, { recursive: true });
     const source = path.resolve(root, file);
     const target = path.join(destination, name);
-    if (source !== target) fs.copyFileSync(source, target);
+    if (source !== target) copyChanged(source, target);
     return name;
   });
 }

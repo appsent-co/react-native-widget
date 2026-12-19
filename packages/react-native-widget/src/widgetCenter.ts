@@ -113,3 +113,10 @@ export function stageDevBundleBytecode(bytecodeBase64: string, widgetId: string 
 export function isWidgetCenterAvailable(): boolean {
   return getModule() != null;
 }
+
+/** Atomically consume a previously read JSON value. False if missing or changed. */
+export async function compareAndRemoveWidgetState(key: string, expected: unknown): Promise<boolean> {
+  const json = JSON.stringify(expected);
+  if (json === undefined) throw new TypeError('Expected a JSON value');
+  return requireModule().compareAndRemoveWidgetState(key, json);
+}

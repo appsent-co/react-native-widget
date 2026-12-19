@@ -74,7 +74,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
                 logActionResult(name, result, debuggable)
 
                 extractState(result, debuggable)?.let { afterState ->
-                    storage.applyActionState(before, afterState)
+                    val updated = storage.applyActionState(before, afterState)
+                    if (updated != before) {
+                        ReactWidgetCenterEngine.reloadWidget(appContext, null)
+                        return@execute
+                    }
                 }
 
                 if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {

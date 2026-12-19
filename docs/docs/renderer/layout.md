@@ -64,3 +64,25 @@ Colors accept short and long hex, including alpha last, comma-separated
 `rgb()` and `rgba()` values, and supported named colors. Set foreground and
 background colors together. Verify contrast in both appearances and in
 [WidgetKit's accented mode](../platforms/ios.md#appearance).
+
+## Test layout in Node
+
+Import the ESM testing entry in Node. Supply a text measurer to model specific
+font metrics. Without one, layout estimates the text dimensions.
+
+```js
+import { layoutTree, androidBitmapBudget } from '@appsent-co/react-native-widget/testing';
+
+const nodes = JSON.parse(treeJson);
+layoutTree(nodes, 360, 344, {
+  textMeasurer: (metrics, width) => ({ width: Math.min(width || 180, 180), height: 36 }),
+});
+const budget = androidBitmapBudget(nodes, { density: 3, sizes: 4, appearances: 2, screenPixels: 1080 * 2400 });
+```
+
+`layoutTree` writes frames onto the supplied nodes. The budget reports each
+image allocation and initial text share in bytes for one variant. Set `screenPixels`
+to the physical display width times height to estimate the separate `sharedBytes`
+pool for full-resolution text. Omitting it assumes inline data only. Compression
+can free space for later labels. Use `createYogaLayoutFn({ textMeasurer })`
+when supplying an engine directly to `renderRegisteredWidget`.

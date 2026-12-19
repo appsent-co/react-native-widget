@@ -41,7 +41,7 @@ and [Controls](./renderer/controls.md).
 | `setWidgetStorage(key, value)` | Changes the current snapshot. Only successful actions persist writes. |
 | `createWidgetStorage(widget, instanceId?)` | Scoped `get(key, fallback?)`, `set(key, value)` and `remove(key)`. |
 | `widgetAssetUri(name)` | Stable image reference. Also exported by `/app` and `/headless`. |
-| `useWidgetContext()` | `widget`, `colorScheme`, `fontScale` and optional `width`, `height`, `family` and `config`. |
+| `useWidgetContext()` | `widget`, `platform` ('ios' or 'android'), `colorScheme`, `fontScale` and optional `osVersion`, `width`, `height`, `family` and `config`. |
 | `useWidgetConfig<T>()` | Instance settings, defaulting to an empty object. |
 | `useWidgetFamily()` | Family name or `undefined`. |
 | `useColorScheme()` | `'light'` or `'dark'`. |

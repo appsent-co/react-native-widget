@@ -17,6 +17,13 @@ class AppearanceTreesTest {
         assertEquals(pair.light, AppearanceTrees.fromSnapshot(day)!!.light)
     }
 
+    @Test fun familyRequiresEnoughSpaceInBothAxes() {
+        assertEquals("systemSmall", familyForSizeDp(172, 344))
+        assertEquals("systemMedium", familyForSizeDp(360, 224))
+        assertEquals("systemMedium", familyForSizeDp(280, 289))
+        assertEquals("systemLarge", familyForSizeDp(280, 290))
+    }
+
     @Test fun malformedTreesAreIgnored() {
         assertNull(AppearanceTrees.fromSnapshot("{"))
         assertNull(AppearanceTrees(day, "broken").decode())
