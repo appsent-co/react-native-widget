@@ -112,6 +112,9 @@ importers:
       expo-build-properties:
         specifier: ~58.0.12
         version: 58.0.12(expo@58.1.4)
+      expo-font:
+        specifier: ~58.0.12
+        version: 58.0.12(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)
       expo-system-ui:
         specifier: ~58.0.7
         version: 58.0.7(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.7)(@types/react@19.3.4)(react@19.3.0))
@@ -146,6 +149,9 @@ importers:
       '@bacons/apple-targets':
         specifier: ^5.0.0
         version: 5.0.0(expo@58.1.4)(typescript@6.0.3)
+      '@expo/plist':
+        specifier: 0.10.2
+        version: 0.10.2
       base64-js:
         specifier: ^1.5.1
         version: 1.5.1

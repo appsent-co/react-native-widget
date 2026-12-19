@@ -34,6 +34,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 abstract class BaseWidgetProvider : AppWidgetProvider() {
 
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        observeAppearance(context.applicationContext, javaClass.name)
+        super.onReceive(context, intent)
+    }
+
     /** Where the serialized tree comes from. */
     protected abstract fun createHost(context: Context): WidgetHost
 
@@ -264,6 +270,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
      * Render a static picker preview (API 35+ `setWidgetPreview`). Never blocks
      * on the network and omits click PendingIntents.
      */
+    @androidx.annotation.RequiresApi(31)
     internal fun renderPreviewRemoteViews(
         appContext: Context,
         host: WidgetHost,
@@ -295,6 +302,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         saveLKG: Boolean = true,
         optionsOverride: Bundle? = null,
     ): RefreshScheduler.RefreshPolicy {
+        if (android.os.Build.VERSION.SDK_INT < 31) return RefreshScheduler.RefreshPolicy.Never
         val variants = requestedSizes(manager, id, optionsOverride)
         val configJson = widgetConfig(appContext, id)
         val result = executeRender(
@@ -316,8 +324,12 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             } else {
                 listOf(result.treeJson)
             }
-            val parsedTrees = treesByVariant.map { tree ->
-                runCatching { WidgetTree.parse(tree) }.getOrElse { emptyList() }
+            val parsedTrees = treesByVariant.mapIndexed { index, tree ->
+                val alternate = result.alternateTrees.getOrNull(index)
+                val pair = if (result.primaryDark && alternate != null) {
+                    AppearanceTrees(alternate, tree)
+                } else AppearanceTrees(tree, alternate)
+                pair.decode()
             }
             val views = buildResponsiveRemoteViews(appContext, variants, parsedTrees, action)
                 ?: return RefreshScheduler.decode(result.policyJson)
@@ -325,12 +337,12 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                 if (widgetConfig(appContext, id) != configJson) return@synchronized
                 if (saveLKG) {
                     parsedTrees.forEachIndexed { index, nodes ->
-                        if (nodes.isNotEmpty()) {
+                        if (nodes != null) {
                             val size = variants[index]
-                            storage.saveLKG(keys.sized(size), treesByVariant[index])
+                            storage.saveLKG(keys.sized(size), nodes.snapshot)
                         }
                     }
-                    storage.saveLKG(keys.primary, treesByVariant.first())
+                    parsedTrees.first()?.let { storage.saveLKG(keys.primary, it.snapshot) }
                 }
                 // A placeholder must never replace a fresher snapshot from RefreshWorker.
                 if (saveLKG || (storage.loadLKG(lkgKey) == null && storage.loadLKG(keys.primary) == null)) {
@@ -384,9 +396,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
     ): RemoteViews? {
         val trees = variants.map { size ->
             val json = storage.loadLKG(keys.sized(size)) ?: return null
-            val nodes = runCatching { WidgetTree.parse(json) }.getOrNull().orEmpty()
-            if (nodes.isEmpty()) return null
-            nodes
+            AppearanceTrees.fromSnapshot(json) ?: return null
         }
         return buildResponsiveRemoteViews(appContext, variants, trees, action)
     }
@@ -403,8 +413,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         val fallbackJson = storage.loadLKG(keys.sized(primary))
             ?: storage.loadLKG(keys.primary)
             ?: return null
-        val nodes = runCatching { WidgetTree.parse(fallbackJson) }.getOrNull().orEmpty()
-        return if (nodes.isNotEmpty()) WidgetRenderer(appContext).render(nodes, action) else null
+        val nodes = AppearanceTrees.fromSnapshot(fallbackJson) ?: return null
+        return buildResponsiveRemoteViews(appContext, listOf(primary), listOf(nodes), action)
     }
 
     /**
@@ -424,11 +434,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         val colorScheme = currentColorScheme(appContext)
         val fontScale = currentFontScale(appContext)
         val primary = variants.first()
-        val sizeSpecs = if (variants.size > 1) {
-            variants.map { WidgetSizeSpec(it.widthDp, it.heightDp, it.family) }
-        } else {
-            emptyList()
-        }
+        val sizeSpecs = variants.map { WidgetSizeSpec(it.widthDp, it.heightDp, it.family) }
         return if (isDataDriven() && !staticOnly) {
             val ctx = buildLoaderContextJson(
                 storageJson = storage,
@@ -487,6 +493,29 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
 
     internal companion object {
         private const val TAG = "rnwidget"
+        // Some launchers reapply existing views instead of reinflating layout-night.
+        // Request fresh views on an actual uiMode change while the process is alive.
+        private val observedProviders = mutableSetOf<String>()
+
+        @Synchronized
+        private fun observeAppearance(app: Context, provider: String) {
+            if (!observedProviders.add(provider)) return
+            app.registerComponentCallbacks(object : android.content.ComponentCallbacks {
+                private var night = app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+
+                override fun onConfigurationChanged(newConfig: Configuration) {
+                    val next = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                    if (night == next) return
+                    night = next
+                    WidgetExecutors.renderExecutor.execute {
+                        ReactWidgetCenterEngine.reloadWidget(app, provider)
+                    }
+                }
+
+                override fun onLowMemory() = Unit
+            })
+        }
+
         private val updateLocks = ConcurrentHashMap<Int, Any>()
 
         private fun updateLockFor(appWidgetId: Int): Any =

@@ -21,4 +21,5 @@ object WidgetActions {
 data class ActionContext(
     val appWidgetId: Int,
     val provider: ComponentName,
+    val appearance: String = "default",
 )

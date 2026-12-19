@@ -31,7 +31,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class WidgetActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != WidgetActions.ACTION) return
+        if (android.os.Build.VERSION.SDK_INT < 31 || intent.action != WidgetActions.ACTION) return
 
         val name = intent.getStringExtra(WidgetActions.EXTRA_NAME)
         if (name.isNullOrEmpty()) {

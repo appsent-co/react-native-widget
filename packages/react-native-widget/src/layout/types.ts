@@ -62,6 +62,7 @@ export interface TextMeasureIR {
   text: string;
   fontSize: number;
   fontWeight?: string;
+  textRunsJSON?: string;
   lineHeight?: number;
   numberOfLines?: number;
   fontScale?: number;

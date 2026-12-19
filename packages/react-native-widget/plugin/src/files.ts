@@ -35,3 +35,20 @@ export function writeIfMissing(dest: string, contents: string): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, contents);
 }
+
+export function stageFonts(root: string, files: string[], destination: string): string[] {
+  const seen = new Set<string>();
+  return files.map(file => {
+    const name = path.basename(file);
+    const face = path.parse(name).name.toLowerCase();
+    if (!/^[\w.-]+\.(ttf|otf)$/.test(name) || seen.has(face)) {
+      throw new Error('Expected a unique PostScript font filename (.ttf or .otf): ' + file);
+    }
+    seen.add(face);
+    fs.mkdirSync(destination, { recursive: true });
+    const source = path.resolve(root, file);
+    const target = path.join(destination, name);
+    if (source !== target) fs.copyFileSync(source, target);
+    return name;
+  });
+}

@@ -192,7 +192,7 @@ bool ensureTextMeasurer(JNIEnv *env) {
     jclass global = static_cast<jclass>(env->NewGlobalRef(local));
     env->DeleteLocalRef(local);
     jmethodID method = env->GetStaticMethodID(
-        global, "measure", "(Ljava/lang/String;FLjava/lang/String;FIFFIFI)[F");
+        global, "measure", "(Ljava/lang/String;FLjava/lang/String;Ljava/lang/String;FIFFIFI)[F");
     if (method == nullptr) {
       env->ExceptionClear();
       env->DeleteGlobalRef(global);
@@ -218,15 +218,17 @@ struct AndroidTextMeasurer : rnwcore::TextMeasurer {
       return rnwcore::MeasuredSize{0.0f, 0.0f};
     }
     jstring jText = toJStringUtf8(ownerEnv, req.text);
+    jstring jRuns = req.textRunsJSON.empty() ? nullptr : toJStringUtf8(ownerEnv, req.textRunsJSON);
     jstring jWeight =
         req.fontWeight.empty() ? nullptr : toJStringUtf8(ownerEnv, req.fontWeight);
     jfloatArray out = static_cast<jfloatArray>(ownerEnv->CallStaticObjectMethod(
         g_measurerClass, g_measurerMethod, jText, static_cast<jfloat>(req.fontSize),
-        jWeight, static_cast<jfloat>(req.lineHeight),
+        jWeight, jRuns, static_cast<jfloat>(req.lineHeight),
         static_cast<jint>(req.numberOfLines), static_cast<jfloat>(req.fontScale),
         static_cast<jfloat>(width), static_cast<jint>(widthMode),
         static_cast<jfloat>(height), static_cast<jint>(heightMode)));
     if (jText != nullptr) ownerEnv->DeleteLocalRef(jText);
+    if (jRuns) ownerEnv->DeleteLocalRef(jRuns);
     if (jWeight != nullptr) ownerEnv->DeleteLocalRef(jWeight);
     if (ownerEnv->ExceptionCheck()) {
       ownerEnv->ExceptionClear();
@@ -363,6 +365,15 @@ rnwcore::RenderOpts renderOptions(JNIEnv *env, jbyteArray widgetName,
   opts.family = toStdString(env, family);
   opts.configJson = toStdString(env, config);
   opts.sizes = extractSizeVariants(env, sizeDims, sizeFamilies);
+  // Keep the current appearance first for previews and single-tree callers.
+  // The second batch reuses the same loader data and JS runtime.
+  const size_t count = opts.sizes.size();
+  opts.sizes.reserve(count * 2);
+  for (size_t index = 0; index < count; ++index) {
+    auto alternate = opts.sizes[index];
+    alternate.colorScheme = opts.colorScheme == "dark" ? "light" : "dark";
+    opts.sizes.push_back(std::move(alternate));
+  }
   return opts;
 }
 

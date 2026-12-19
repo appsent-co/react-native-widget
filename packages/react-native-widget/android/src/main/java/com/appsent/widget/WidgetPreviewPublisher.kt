@@ -64,6 +64,7 @@ object WidgetPreviewPublisher {
         }
     }
 
+    @androidx.annotation.RequiresApi(35)
     private fun publishOne(
         appContext: Context,
         manager: AppWidgetManager,

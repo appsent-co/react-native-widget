@@ -13,7 +13,11 @@
 // registered) and re-renders — tap → invoke → persist → re-render.
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Linking,
   Platform,
+  StatusBar,
+  useColorScheme,
+  useWindowDimensions,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -34,6 +38,8 @@ import {
 } from '@appsent-co/react-native-widget/app';
 
 import { WidgetPreview, type WidgetInteraction } from './WidgetPreview';
+import { useFonts } from 'expo-font';
+import { FocusWidget, focusURL, tasks } from './widget/FocusWidget';
 import { SampleWidget } from './widget/SampleWidget';
 import { LogoWidget } from './widget/LogoWidget';
 import {
@@ -45,9 +51,33 @@ import {
 type WeatherData = NonNullable<WeatherWidgetProps['data']>;
 
 export default function App() {
-  // The Sample widget reads its `count` from WidgetStorage (RSC-like: state is
-  // storage, not component state). We keep the persisted value here and seed the
-  // shared storage snapshot before each render so the widget reads it.
+  const [ready, fontError] = useFonts({
+    'Nunito-Regular': require('./widget/fonts/Nunito-Regular.ttf'),
+    'Nunito-ExtraBold': require('./widget/fonts/Nunito-ExtraBold.ttf'),
+  });
+  const [detail, setDetail] = useState(false);
+  const [focusStep, setFocusStep] = useState(0);
+  const [size, setSize] = useState('Medium');
+  const [theme, setTheme] = useState('Auto');
+  const system = useColorScheme();
+  const dark = theme === 'Auto' ? system === 'dark' : theme === 'Dark';
+  const windowWidth = useWindowDimensions().width;
+  const width = size === 'Small' ? 160 : Math.min(345, windowWidth - 48);
+  const height = size === 'Large' ? 324 : 160;
+  useEffect(() => {
+    const open = (url: string | null | undefined) => {
+      if (url?.replace(/\/$/, '') === focusURL) setDetail(true);
+    };
+    Linking.getInitialURL().then(open);
+    const events = Linking.addEventListener('url', event => open(event.url));
+    return () => events.remove();
+  }, []);
+
+  const updateFocus = useCallback((next: number) => {
+    setFocusStep(next);
+    if (isWidgetCenterAvailable()) mergeWidgetState({ focusStep: next });
+  }, []);
+
   const [count, setCount] = useState(0);
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [weatherError, setWeatherError] = useState<string | null>(null);
@@ -56,6 +86,7 @@ export default function App() {
   useEffect(() => {
     if (!isWidgetCenterAvailable()) return;
     return subscribeWidgetState(state => {
+      setFocusStep(typeof state.focusStep === 'number' ? state.focusStep : 0);
       setCount(typeof state.count === 'number' ? state.count : 0);
     });
   }, []);
@@ -68,6 +99,7 @@ export default function App() {
   // Seed the in-memory WidgetStorage so the Sample widget's render reads the
   // current count. Deterministic from state; runs before the child previews.
   setWidgetStorage('count', count);
+  setWidgetStorage('focusStep', focusStep);
 
   // Push a real default-props preview into the Android widget picker, once on
   // mount (Android 15 / API 35+ via setWidgetPreview; a clean no-op below and on
@@ -106,34 +138,71 @@ export default function App() {
         invokeAction(
           action.name,
           JSON.stringify(action.params),
-          JSON.stringify({ count }),
+          JSON.stringify({ count, focusStep }),
         ),
       ).then((raw) => {
-        const env = JSON.parse(raw) as { ok: boolean; state?: { count?: number } };
+        const env = JSON.parse(raw) as { ok: boolean; state?: { count?: number; focusStep?: number } };
+        if (!env.ok) return;
+        const step = env.state?.focusStep;
+        if (typeof step === 'number' && step !== focusStep) updateFocus(step);
         const next = env.state?.count;
-        if (typeof next === 'number') updateCount(next);
+        if (typeof next === 'number' && next !== count) updateCount(next);
       });
     },
-    [count, updateCount],
+    [count, focusStep, updateCount, updateFocus],
   );
 
   const interaction: WidgetInteraction = { onAction };
+
+  if (!ready && !fontError) return null;
+  const selector = (options: string[], selected: string, select: (value: string) => void) => (
+    <View style={styles.selector}>
+      {options.map(option => (
+        <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: selected === option }}
+          style={[styles.option, selected === option && styles.active]} onPress={() => select(option)}>
+          <Text style={selected === option ? styles.buttonText : styles.subtitle}>{option}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
+  if (detail) return (
+    <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Pressable onPress={() => setDetail(false)}><Text style={styles.back}>‹  Widget gallery</Text></Pressable>
+        <Text style={styles.title}>Daily focus</Text>
+        <Text style={styles.body}>{focusStep} of {tasks.length} complete</Text>
+        {tasks.map((task, i) => (
+          <Text key={task} style={[styles.task, i < focusStep && styles.finished]}>
+            {i < focusStep ? '✓   ' : '○   '}{task}
+          </Text>
+        ))}
+        <Pressable style={styles.button} onPress={() => updateFocus((focusStep + 1) % (tasks.length + 1))}>
+          <Text style={styles.buttonText}>{focusStep === tasks.length ? 'Start again' : 'Complete next task'}</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          <Text style={styles.title}>react-native-widget</Text>
-          <Text style={styles.subtitle}>Widget preview gallery</Text>
+          <Text style={styles.sectionLabel}>React Native Widget   /   0.2</Text>
+          <Text style={styles.title}>Widget gallery</Text>
         </View>
-
-        <Text style={styles.body}>
-          These are your home-screen widgets, drawn here from the same headless
-          React render the native widget host runs — the{' '}
-          <Text style={styles.code}>widget.bundle.js</Text> tree, mapped to RN
-          views. Edit a widget under{' '}
-          <Text style={styles.code}>widget/</Text> and it updates here.
-        </Text>
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Daily Focus</Text>
+          {selector(['Small', 'Medium', 'Large'], size, setSize)}
+          {selector(['Auto', 'Light', 'Dark'], theme, setTheme)}
+          <View style={{ alignSelf: 'center' }}>
+            <WidgetPreview element={<FocusWidget preview={{ width, height, dark }} />}
+              interaction={interaction} width={width} height={height} />
+          </View>
+          <Text style={styles.body}>Tap the card to open the checklist. Tap Done to finish a task and sync both views.</Text>
+          <Text style={styles.hint}>{fontError ? fontError.message : 'Nunito Regular + ExtraBold · Auto follows system appearance'}</Text>
+          <Pressable onPress={() => updateFocus(0)}><Text style={styles.back}>Reset checklist</Text></Pressable>
+        </View>
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Sample · interactive</Text>
@@ -177,12 +246,19 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  selector: { flexDirection: 'row', padding: 4, backgroundColor: '#1E293B', borderRadius: 14, alignSelf: 'stretch' },
+  option: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 10 },
+  active: { backgroundColor: '#165BCC' },
+  back: { fontFamily: 'Nunito-ExtraBold', color: '#93C5FD', fontSize: 16, paddingVertical: 8 },
+  task: { backgroundColor: '#1E293B', color: '#FFF', padding: 17, borderRadius: 14, fontSize: 18, fontFamily: 'Nunito-Regular' },
+  finished: { color: '#8ACBFF', textDecorationLine: 'line-through' },
   safe: {
     flex: 1,
     backgroundColor: '#0F172A',
   },
   content: {
     padding: 24,
+    paddingTop: Platform.OS === 'android' ? 24 + (StatusBar.currentHeight ?? 32) : 24,
     gap: 20,
   },
   header: {
@@ -190,7 +266,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
-    fontWeight: '700',
+    fontFamily: 'Nunito-ExtraBold',
     color: '#F8FAFC',
   },
   subtitle: {
@@ -218,7 +294,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   hint: {
-    color: '#64748B',
+    color: '#A3B6CD',
     fontSize: 12,
     lineHeight: 18,
   },

@@ -7,6 +7,12 @@ The config plugin uses `@bacons/apple-targets` to create one WidgetKit
 extension. It hosts every widget in your Expo config. Use a native app build,
 install it, and launch the app before looking for its entries in the gallery.
 
+The app and extension have separate deployment targets. For example, an app
+targeting iOS 16.4 can embed the iOS 17 extension. On iOS 16, the app can
+still write shared state and reload calls return immediately. WidgetKit uses
+the extension on iOS 17 and later. Keep the extension target at 17.0 or above
+in `expo-target.config.js` if you manage an existing scaffold.
+
 ## App Groups and signing
 
 The app and extension run in separate processes. Both need access to the

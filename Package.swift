@@ -37,7 +37,7 @@ let vendorIncludeFromHostCore: [CXXSetting] = [
 let package = Package(
     name: "RNWidget",
     platforms: [
-        .iOS(.v17),
+        .iOS("15.1"),
     ],
     products: [
         .library(name: "RNWidget", targets: ["RNWidget"]),

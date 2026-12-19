@@ -14,7 +14,7 @@
     public static native void nativeFetchComplete(long, long, byte[]);
 }
 -keep class com.appsent.widget.RnwTextMeasurer {
-    public static float[] measure(java.lang.String, float, java.lang.String, float, int, float, float, int, float, int);
+    public static float[] measure(java.lang.String, float, java.lang.String, java.lang.String, float, int, float, float, int, float, int);
 }
 
 # ── WorkManager workers (instantiated reflectively by WorkManager) ───────────

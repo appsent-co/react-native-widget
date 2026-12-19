@@ -154,6 +154,11 @@ registerWidget(() => (
     <Timer to={10000} style={{ fontWeight: 700 }} />
     <Image source={{ uri: 'file://logo.png', width: 128, height: 64, scale: 2 }} style={{ width: 40 }} />
     <Text>after</Text>
+    <View widgetURL="demo://tasks" accessibilityLabel="Today">
+      <Text style={{ fontFamily: 'Nunito-Regular', fontSize: 13 }}>Next <Text style={{ color: '#00f' }}>🧽<Text style={{ fontSize: 18 }}>Sink</Text></Text>!</Text>
+      <Button accessibilityLabel="Finish" />
+      <Image accessibilityLabel="Room" source="file://room.png" />
+    </View>
   </View>
 ), 'leaves');
 `;
@@ -277,7 +282,17 @@ const { sandbox, runtime, logs } = runWidgetBundle(code, {
   measureCalls.length = 0;
   const options = JSON.stringify({ widget: 'leaves', width: 200, height: 150 });
   const tree = JSON.parse(runtime.render('{}', options).treeJson);
-  const [timer, image, text] = tree[0].children;
+  const [timer, image, text, card] = tree[0].children;
+  const [title, button, icon] = card.children;
+  const runs = title.props.textRuns;
+  check('root links and labels survive serialization', card.props.widgetURL === 'demo://tasks' &&
+    card.props.accessibilityLabel === 'Today' && button.props.accessibilityLabel === 'Finish' &&
+    icon.props.accessibilityLabel === 'Room');
+  check('nested spans inherit and restore styles', runs.length === 4 &&
+    runs[2].style.fontFamily === 'Nunito-Regular' && runs[2].style.fontSize === 18 &&
+    runs[2].style.color === 'rgba(0,0,255,1)' && !runs[3].style.color && runs[3].style.fontSize === 13);
+  check('native measurement receives the same styled text as rendering',
+    measureCalls.some(({ tm }) => tm.text === 'Next 🧽Sink!' && tm.textRunsJSON === JSON.stringify(runs)));
   check('timer reserves clock text with normalized font weight',
     measureCalls.some(({ tm }) => tm.text === '00:00:00' && tm.fontWeight === '700'));
   check('explicit image width overrides its scaled width and keeps scaled height',
@@ -460,7 +475,8 @@ for (const name of ['cycle', 'emptyLoader']) {
   );
   check(
     'BaseWidgetProvider finishes goAsync() safely and guards WidgetTree.parse with runCatching',
-    providerKt.includes('pending?.finish()') && !/[^?]pending\.finish\(\)/.test(providerKt) && (providerKt.match(/runCatching\s*\{\s*WidgetTree\.parse/g) || []).length >= 4
+    providerKt.includes('pending?.finish()') && !/[^?]pending\.finish\(\)/.test(providerKt) && providerKt.includes('runCatching { WidgetTree.parse(result.treeJson) }') &&
+      providerKt.includes('pair.decode()') && providerKt.includes('AppearanceTrees.fromSnapshot')
   );
 
   const { normalizeOpts, renderAndroidWidgetProvider } = await import(

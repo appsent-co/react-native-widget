@@ -33,7 +33,7 @@ const APP_GROUPS_KEY = 'com.apple.security.application-groups';
 const NATIVE_POD_PATH = '../../';
 // `widgets` is required (each widget needs a unique name); minimal list for the
 // contract test (we assert scaffold/mods, not per-widget generation).
-const WIDGETS = [{ name: 'sample' }];
+const WIDGETS = [{ name: 'sample', iosKind: 'Daily Schedule' }];
 
 /**
  * Build a fresh stub Expo config rooted at `tmpDir`. Each invocation returns a
@@ -75,7 +75,11 @@ function makeProject() {
 // 1) Primary invocation with the in-repo nativePodPath override.
 // ───────────────────────────────────────────────────────────────────────────
 const { config, tmpDir } = makeProject();
+config.version = '6.2.3';
+config.ios.buildNumber = '42';
+writeFileSync(path.join(tmpDir, 'Nunito-Regular.ttf'), 'test face');
 const out = withWidget(config, {
+  fonts: ['Nunito-Regular.ttf'],
   nativePodPath: NATIVE_POD_PATH,
   iosWidgetDisplayName: 'News & <Weather>',
   widgets: WIDGETS,
@@ -95,6 +99,12 @@ const podsRbPath = path.join(targetDir, 'pods.rb');
 
 assert.ok(existsSync(expoTargetConfigPath), 'scaffold: targets/widget/expo-target.config.js must exist');
 assert.ok(existsSync(indexSwiftPath), 'scaffold: targets/widget/index.swift must exist');
+const plistText = readFileSync(path.join(targetDir, 'Info.plist'), 'utf8');
+assert.match(plistText, /<string>6\.2\.3<\/string>/);
+assert.match(plistText, /<string>42<\/string>/);
+assert.match(plistText, /Nunito-Regular\.ttf/);
+assert.equal(readFileSync(path.join(targetDir, 'Nunito-Regular.ttf'), 'utf8'), 'test face');
+assert.match(readFileSync(indexSwiftPath, 'utf8'), /struct RNWSampleWidget: Widget\s*\{\s*let kind = "Daily Schedule"/);
 assert.ok(existsSync(podsRbPath), 'scaffold: targets/widget/pods.rb must exist');
 
 assert.ok(readFileSync(path.join(targetDir, 'Info.plist'), 'utf8').includes('News &amp; &lt;Weather&gt;'));
@@ -166,15 +176,12 @@ const runIOSMod = async (name, modResults) => {
   });
   return result.modResults;
 };
-for (const [current, expected] of [['15.1', '17.0'], ['18.0', '18.0']]) {
-  const result = await runIOSMod('podfileProperties', { 'ios.deploymentTarget': current });
-  assert.equal(result['ios.deploymentTarget'], expected);
-}
+assert.equal(out.mods.ios.podfileProperties, undefined);
 const podfile = await runIOSMod('podfile', {
   contents: "platform :ios, podfile_properties['ios.deploymentTarget'] || '15.1'\n" +
     "target 'App' do\n  pod 'RNWidget', :path => '../../'\nend\n",
 });
-assert.ok(podfile.contents.includes("podfile_properties['ios.deploymentTarget'] || '17.0'"));
+assert.ok(podfile.contents.includes("podfile_properties['ios.deploymentTarget'] || '15.1'"));
 assert.ok(podfile.contents.includes('apple-targets-extension-loader'));
 assert.equal(podfile.contents.match(/pod 'RNWidget'/g).length, 1);
 assert.equal(podfile.contents.match(/pod 'RNWidgetReactCenter'/g).length, 1);
@@ -198,7 +205,8 @@ assert.equal(
 const { XML } = require('@expo/config-plugins');
 const local = withWidget(freshConfig(tmpDir), {
   manageAppleTarget: false,
-  widgets: [{ name: 'clock', displayName: 'Clock', description: "Today’s <weather> & Tom's $& $1" }],
+  fonts: ['Nunito-Regular.ttf'],
+  widgets: [{ name: 'clock', androidSize: { width: 2, height: 2, maxWidth: 4, maxHeight: 4 }, displayName: 'Clock', description: "Today’s <weather> & Tom's $& $1" }],
 });
 const runAndroidMod = async (name, modResults, target = local) => {
   const result = await target.mods.android[name]({
@@ -233,6 +241,7 @@ assert.deepEqual(appNode.receiver.map(item => item.$['android:name']), [
   'com.example.AlarmReceiver',
   'com.appsent.widgetexample.RnwClockWidgetProvider',
 ]);
+assert.equal(appNode.receiver[1].$['android:enabled'], '@bool/rnw_widgets_enabled');
 assert.equal(appNode.receiver[1].$['android:label'], '@string/' + custom);
 
 // Normal Expo projects already autolink this package.
@@ -264,6 +273,11 @@ for (const [language, contents] of [
   assert.equal(app.contents.match(/RNWidgetReactPackage/g).length, 1);
 }
 await runAndroidMod('dangerous', {});
+const mainDir = path.join(tmpDir, 'android/app/src/main');
+assert.equal(readFileSync(path.join(mainDir, 'assets/rnw_fonts/Nunito-Regular.ttf'), 'utf8'), 'test face');
+const providerXml = readFileSync(path.join(mainDir, 'res/xml/rnw_clock_widget_provider_info.xml'), 'utf8');
+assert.match(providerXml, /targetCellWidth="2"/);
+assert.match(providerXml, /maxResizeHeight="410dp"/);
 assert.ok(existsSync(path.join(tmpDir, 'android/app/src/main/assets/widget.bundle.js')));
 
 // Each Android widget must resolve a distinct picker label (the receiver's

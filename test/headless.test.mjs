@@ -132,6 +132,38 @@ check(
   errorsBeforeNegativeTest === 0
 );
 
+// Exercise the same entry that ships to the native launcher and WidgetKit.
+function focus(width, height, colorScheme, focusStep) {
+  const result = runtime.render('{}', JSON.stringify({ widget: 'focus', width, height, colorScheme }),
+    JSON.stringify({ focusStep }));
+  check('Daily Focus renders at ' + width + 'x' + height, result.error === null);
+  return JSON.parse(result.treeJson)[0];
+}
+const small = focus(160, 160, 'light', 0);
+const medium = focus(329, 155, 'dark', 1);
+const large = focus(329, 345, 'light', 3);
+check('Daily Focus card links to the checklist', small.props.widgetURL === 'widgetexample://focus');
+check('Daily Focus uses both custom faces', small.children[1].props.textRuns.map(run =>
+  run.style.fontFamily).join(',') === 'Nunito-Regular,Nunito-ExtraBold');
+check('Daily Focus adapts to theme and size',
+  medium.props.style.backgroundColor !== small.props.style.backgroundColor &&
+  medium.children[0].children.length > small.children[0].children.length &&
+  large.children[2].children.length === 4);
+const nextButton = small.children.at(-1);
+check('Daily Focus has accessible progress, image and action',
+  small.props.accessibilityLabel.includes('0 of 4') &&
+  small.children[0].children[0].props.accessibilityLabel === 'Checklist' &&
+  nextButton.props.accessibilityLabel === 'Complete Clear desk');
+function finish(card, step) {
+  const { name, params } = card.children.at(-1).props.action;
+  const result = JSON.parse(runtime.invokeAction(name, JSON.stringify(params), JSON.stringify({ focusStep: step })));
+  return result.ok ? result.state?.focusStep ?? step : undefined;
+}
+check('Daily Focus advances once even if a stale button is tapped', finish(small, 0) === 1 && finish(small, 1) === 1);
+const complete = focus(160, 160, 'dark', finish(large, 3));
+check('Daily Focus can restart', complete.children.at(-1).props.accessibilityLabel === 'Restart daily focus' &&
+  finish(complete, 4) === 0);
+
 if (failures > 0) {
   // eslint-disable-next-line no-console
   console.error(`\n${failures} check(s) failed`);

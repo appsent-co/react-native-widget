@@ -105,8 +105,28 @@ struct CoreTextMeasurer final : rnwcore::TextMeasurer {
           (__bridge id)ctFont;
 #endif
 
-      NSAttributedString *attrStr =
-          [[NSAttributedString alloc] initWithString:nsText attributes:attrs];
+      NSMutableAttributedString *attrStr =
+          [[NSMutableAttributedString alloc] initWithString:nsText attributes:attrs];
+#if TARGET_OS_IPHONE
+      if (!req.textRunsJSON.empty()) {
+        NSData *data = [NSData dataWithBytes:req.textRunsJSON.data() length:req.textRunsJSON.size()];
+        NSArray *runs = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSUInteger offset = 0;
+        for (NSDictionary *run in runs) {
+          NSString *text = run[@"text"];
+          NSDictionary *style = run[@"style"];
+          CGFloat size = [style[@"fontSize"] doubleValue] * scale;
+          if (size <= 0) size = scaledFontSize;
+          NSString *face = style[@"fontFamily"];
+          NSString *weight = [style[@"fontWeight"] description] ?: @"";
+          UIFont *font = face.length ? [UIFont fontWithName:face size:size] : nil;
+          if (!font) font = [UIFont systemFontOfSize:size weight:parseFontWeight(weight.UTF8String)];
+          if (offset + text.length > nsText.length) break;
+          [attrStr addAttribute:NSFontAttributeName value:font range:NSMakeRange(offset, text.length)];
+          offset += text.length;
+        }
+      }
+#endif
       CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(
           (__bridge CFAttributedStringRef)attrStr);
 #if !TARGET_OS_IPHONE

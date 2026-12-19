@@ -4,7 +4,9 @@ description: "Inspect generated providers, launcher previews, responsive sizes a
 ---
 
 Android launchers host a RemoteViews tree built by the app's widget provider.
-The example targets API 31 and above. Use a native build with Hermes and
+The app supports API 24+. Generated receivers use `@bool/rnw_widgets_enabled`
+to stay disabled below API 31. Use the same attribute for manual providers
+with `android:enabled="@bool/rnw_widgets_enabled"`. Use a native build with Hermes and
 React Native autolinking.
 
 ## Generated providers
@@ -27,6 +29,8 @@ previous setup.
 
 A launcher can supply several widget dimensions. The host keeps up to four
 distinct sizes and shares loaded data across the resulting snapshots.
+For each size the host renders light and dark appearances in a single Hermes
+session. The launcher selects the appropriate layout on night mode changes.
 Use `width` and `height` from `useWidgetContext()` to choose what fits.
 
 Supply a static PNG with `androidPreviewImage` in the widget config. On

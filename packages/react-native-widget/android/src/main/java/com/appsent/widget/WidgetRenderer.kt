@@ -5,7 +5,15 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Icon
+import java.io.ByteArrayOutputStream
 import android.net.Uri
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlinx.serialization.json.JsonArray
 import android.os.SystemClock
 import android.text.Layout
 import android.text.SpannableString
@@ -39,6 +47,7 @@ import kotlin.math.ceil
  * Button PendingIntents target the non-exported [WidgetActionReceiver] so
  * third-party apps cannot forge `com.appsent.widget.ACTION` broadcasts.
  */
+@androidx.annotation.RequiresApi(31)
 class WidgetRenderer(
     private val context: Context,
     private val bitmapBudgetBytes: Int = DEFAULT_BITMAP_BUDGET_BYTES,
@@ -46,10 +55,22 @@ class WidgetRenderer(
     private val pkg = context.packageName
 
     fun render(nodes: List<WidgetNode>, action: ActionContext? = null): RemoteViews {
-        val images = WidgetImageDecoder(context, bitmapBudgetBytes)
+        val pixels = textArea(nodes)
+        // Share the parcel budget across all custom text leaves, including small labels.
+        val textBudget = minOf(bitmapBudgetBytes / 2, (pixels * 4).toInt())
+        remainingTextBytes = textBudget
+        remainingTextPixels = pixels
+        val images = WidgetImageDecoder(context, bitmapBudgetBytes - textBudget)
         val root = RemoteViews(pkg, R.layout.rnw_root)
+        // Launchers can reapply a snapshot to the existing hierarchy.
+        root.removeAllViews(R.id.rnw_root)
         rootBackgroundColor(nodes)?.let {
             root.setInt(R.id.rnw_root, "setBackgroundColor", it)
+        }
+        if (action != null) {
+            nodes.filterIsInstance<ElementNode>().firstNotNullOfOrNull {
+                (it.props["widgetURL"] as? JsonPrimitive)?.contentOrNull
+            }?.let { root.setOnClickPendingIntent(R.id.rnw_root, activityIntent(it, 0)) }
         }
         nodes.forEach { node ->
             val rv = buildNode(node, action, images)
@@ -71,10 +92,14 @@ class WidgetRenderer(
     private fun buildNode(node: WidgetNode, action: ActionContext?, images: WidgetImageDecoder): RemoteViews = when (node) {
         is TextNode -> buildText(node.text, null, null)
         is ElementNode -> when (node.type) {
-            "Text" -> buildText(collectText(node), Style.of(node.props), node.props)
+            "Text" -> buildText(collectText(node), Style.of(node.props), node.props, node.layout)
             "Timer" -> buildTimer(node)
             "Image" -> buildImage(node, images)
             else -> buildBox(node, action, images) // View, Button, Link, unknown
+        }.also { view ->
+            (node.props["accessibilityLabel"] as? JsonPrimitive)?.contentOrNull?.let {
+                view.setContentDescription(rootViewIdOf(node), it)
+            }
         }
     }
 
@@ -148,10 +173,16 @@ class WidgetRenderer(
         content: String,
         style: Style?,
         props: JsonObject?,
+        frame: Frame? = null,
     ): RemoteViews {
         val ellipsizeMode = (props?.get("ellipsizeMode") as? JsonPrimitive)?.contentOrNull?.lowercase()
         val numberOfLines = (props?.get("numberOfLines") as? JsonPrimitive)?.intOrNull
             ?: (props?.get("numberOfLines") as? JsonPrimitive)?.doubleOrNull?.toInt()
+        val runs = props?.get("textRuns") as? JsonArray
+        if (runs != null && frame != null && style != null && content.isNotEmpty() &&
+            frame.width > 0 && frame.height > 0) {
+            return drawRuns(content, style, runs, frame, numberOfLines, ellipsizeMode)
+        }
         val rv = RemoteViews(pkg, textLayoutFor(ellipsizeMode, numberOfLines))
 
         val styledText: CharSequence = buildStyledCharSequence(content, style)
@@ -170,6 +201,85 @@ class WidgetRenderer(
             rv.setInt(R.id.rnw_text, "setMaxLines", numberOfLines)
         }
         return rv
+    }
+
+    private var remainingTextBytes = 0
+    private var remainingTextPixels = 0f
+
+    private fun textArea(nodes: List<WidgetNode>): Float {
+        var area = 0f
+        for (node in nodes.filterIsInstance<ElementNode>()) {
+            if (node.type != "Text") area += textArea(node.children)
+            else if (node.props["textRuns"] is JsonArray) node.layout?.let {
+                val d = context.resources.displayMetrics.density
+                area += ceil(it.width * d) * ceil(it.height * d)
+            }
+        }
+        return area
+    }
+
+    // A Typeface loaded from app assets cannot be parceled to a launcher TextView.
+    private fun drawRuns(
+        content: String, style: Style, runs: JsonArray, frame: Frame, lines: Int?, mode: String?,
+    ): RemoteViews {
+        val dm = context.resources.displayMetrics
+        fun px(sp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm)
+        val width = ceil(frame.width * dm.density).toInt().coerceAtLeast(1)
+        val height = ceil(frame.height * dm.density).toInt().coerceAtLeast(1)
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+            textSize = px(style.num("fontSize") ?: DEFAULT_FONT_SIZE_SP)
+            color = style.color("color") ?: android.graphics.Color.BLACK
+            if (android.os.Build.VERSION.SDK_INT >= 35) isElegantTextHeight = true
+        }
+        val text = SpannableString(content)
+        WidgetTextRuns.apply(text, runs, context.assets, ::px)
+        style.lineHeight()?.let {
+            text.setSpan(LineHeightSpan.Standard(ceil(px(it)).toInt()), 0, text.length,
+                Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
+        }
+        val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setAlignment(alignmentFor(style.textAlign()) ?: Layout.Alignment.ALIGN_NORMAL)
+            .setUseLineSpacingFromFallbacks(true)
+        if (lines != null && lines > 0) {
+            builder.setMaxLines(lines)
+            if (mode != "clip") builder.setEllipsize(when {
+                lines == 1 && mode == "head" -> TextUtils.TruncateAt.START
+                lines == 1 && mode == "middle" -> TextUtils.TruncateAt.MIDDLE
+                else -> TextUtils.TruncateAt.END
+            })
+        }
+        val layout = builder.build()
+        val pixels = width.toFloat() * height
+        val views = RemoteViews(pkg, R.layout.rnw_text_runs)
+        views.setContentDescription(R.id.rnw_text, content)
+
+        // Text on a transparent background compresses well. Send full-density PNG
+        // data when possible, reserving space for later labels in this variant.
+        val share = (pixels / remainingTextPixels.coerceAtLeast(pixels)) * remainingTextBytes
+        remainingTextPixels -= pixels
+        if (pixels <= 1_000_000 && width <= 4096 && height <= 4096 && pixels * 4 > share) {
+            val full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            layout.draw(Canvas(full))
+            val encoded = ByteArrayOutputStream()
+            val ok = full.compress(Bitmap.CompressFormat.PNG, 100, encoded)
+            full.recycle()
+            if (ok && encoded.size() <= (remainingTextBytes + share) / 2) {
+                val data = encoded.toByteArray()
+                remainingTextBytes -= data.size
+                views.setImageViewIcon(R.id.rnw_text, Icon.createWithData(data, 0, data.size))
+                return views
+            }
+        }
+
+        val scale = kotlin.math.sqrt(share / (4f * pixels)).coerceAtMost(1f)
+        val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceIn(1, 4096),
+            (height * scale).toInt().coerceIn(1, 4096), Bitmap.Config.ARGB_8888)
+        remainingTextBytes = (remainingTextBytes - bitmap.allocationByteCount).coerceAtLeast(0)
+        val canvas = Canvas(bitmap)
+        canvas.scale(bitmap.width.toFloat() / width, bitmap.height.toFloat() / height)
+        layout.draw(canvas)
+        views.setImageViewBitmap(R.id.rnw_text, bitmap)
+        return views
     }
 
     private fun textLayoutFor(ellipsizeMode: String?, numberOfLines: Int?): Int = when (ellipsizeMode) {
@@ -287,7 +397,7 @@ class WidgetRenderer(
             putExtra(WidgetActions.EXTRA_PARAMS, params)
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, action.appWidgetId)
             putExtra(WidgetActions.EXTRA_PROVIDER, action.provider.flattenToString())
-            data = Uri.parse("rnw://w/${action.appWidgetId}/a/$tag")
+            data = Uri.parse("rnw://w/${action.appWidgetId}/a/$tag/${action.appearance}")
         }
         return PendingIntent.getBroadcast(
             context,

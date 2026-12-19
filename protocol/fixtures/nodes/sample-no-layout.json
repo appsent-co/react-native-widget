@@ -34,7 +34,7 @@
             {
               "tag": 3,
               "kind": "text",
-              "text": "No widget registered for \"default\". Registered: sample, logo, weather. Call registerWidget(Component) in your bundle entry."
+              "text": "No widget registered for \"default\". Registered: sample, focus, logo, weather. Call registerWidget(Component) in your bundle entry."
             }
           ]
         }

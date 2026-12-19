@@ -100,6 +100,7 @@ public enum ReactWidgetCenterEngine {
   /// widget (reloadAllTimelines); a non-nil kind scopes to that one widget
   /// (reloadTimelines(ofKind:)).
   public static func reloadWidget(kind: String? = nil) {
+    guard #available(iOS 17.0, *) else { return }
     if let kind = kind {
       WidgetCenter.shared.reloadTimelines(ofKind: kind)
       log.info("reloadWidget -> reloadTimelines(ofKind: \(kind, privacy: .public))")

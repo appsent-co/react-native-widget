@@ -62,6 +62,35 @@ export function serializeNode(node: Instance): SerializedNode {
     props: serializeProps(node.type, node.props),
     children: node.children.map(serializeNode),
   };
+  if (el.type === 'Text') {
+    delete el.props.textRuns;
+    const style = el.props.style as Record<string, unknown> | undefined;
+    if (style?.fontFamily || el.children.some(child => child.kind === 'element')) {
+      const runs: Record<string, unknown>[] = [];
+      function visit(child: SerializedNode, inherited: Record<string, unknown>) {
+        if (child.kind === 'text') {
+          if (!child.text) return;
+          const { color, fontSize, fontWeight, fontFamily } = inherited;
+          runs.push({
+            text: child.text,
+            style: {
+              color,
+              fontSize: typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize > 0
+                ? fontSize : undefined,
+              fontWeight: typeof fontWeight === 'string' || typeof fontWeight === 'number'
+                ? fontWeight : undefined,
+              fontFamily: typeof fontFamily === 'string' ? fontFamily : undefined,
+            },
+          });
+          return;
+        }
+        const next = { ...inherited, ...(child.props.style as object) };
+        child.children.forEach(item => visit(item, next));
+      }
+      visit(el, {});
+      el.props.textRuns = runs;
+    }
+  }
   return el;
 }
 

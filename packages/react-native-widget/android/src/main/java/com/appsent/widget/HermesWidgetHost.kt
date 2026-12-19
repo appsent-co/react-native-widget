@@ -69,7 +69,7 @@ class HermesWidgetHost(
             sizeDims,
             sizeFamilies,
         )
-        return parseRenderResult(parts)
+        return parseRenderResult(parts, sizes.size, colorScheme == "dark")
     }
 
     override fun invokeAction(
@@ -150,7 +150,7 @@ class HermesWidgetHost(
             sizeFamilies,
             deadlineMs,
         )
-        return parseRenderResult(parts)
+        return parseRenderResult(parts, sizes.size, colorScheme == "dark")
     }
 
     override fun readPolicy(): String {
@@ -162,7 +162,7 @@ class HermesWidgetHost(
         return String(out, Charsets.UTF_8)
     }
 
-    private fun parseRenderResult(parts: Array<ByteArray?>?): RenderResult {
+    private fun parseRenderResult(parts: Array<ByteArray?>?, count: Int, dark: Boolean): RenderResult {
         if (parts == null || parts.size < 2) {
             return RenderResult(
                 treeJson = "[]",
@@ -184,7 +184,9 @@ class HermesWidgetHost(
             policyJson = policy,
             ok = error == null,
             error = error,
-            sizeTrees = sizeTrees,
+            sizeTrees = sizeTrees.take(count),
+            alternateTrees = sizeTrees.drop(count),
+            primaryDark = dark,
         )
     }
 

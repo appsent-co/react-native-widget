@@ -250,6 +250,7 @@ class RefreshWorker(
 ) : Worker(appContext, params) {
 
     override fun doWork(): Result {
+        if (android.os.Build.VERSION.SDK_INT < 31) return Result.success()
         val providerClass = inputData.getString(RefreshScheduler.KEY_PROVIDER)
         val pkg = inputData.getString(RefreshScheduler.KEY_PACKAGE) ?: applicationContext.packageName
         val widgetId = inputData.getInt(

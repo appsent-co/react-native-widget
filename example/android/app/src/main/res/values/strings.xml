@@ -2,6 +2,8 @@
   <string name="app_name">RN Widget Example</string>
   <string name="expo_system_ui_user_interface_style" translatable="false">automatic</string>
   <string name="widget_loading">Loading…</string>
+  <string name="rnw_focus_widget_provider_info_label">Daily Focus</string>
+  <string name="rnw_focus_widget_provider_info_description">Finish a four-step desk reset. Tap the card to open your checklist.</string>
   <string name="rnw_sample_widget_provider_info_label">RN Widget</string>
   <string name="rnw_sample_widget_provider_info_description">A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).</string>
   <string name="rnw_logo_widget_provider_info_label">RN Logo</string>

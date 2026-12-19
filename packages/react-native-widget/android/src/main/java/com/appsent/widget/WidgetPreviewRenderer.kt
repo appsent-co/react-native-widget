@@ -38,6 +38,7 @@ object WidgetPreviewRenderer {
      * `propsJSON`, so both platforms preview the same default state. Data-driven
      * widgets preview their static placeholder (no network in the picker).
      */
+    @androidx.annotation.RequiresApi(31)
     fun snapshot(
         context: Context,
         widgetName: String,

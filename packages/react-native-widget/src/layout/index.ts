@@ -121,6 +121,7 @@ export function computeLayout(
       if (nativeTextMeasure) {
         // Leave automatic dimensions open for the native measure callback.
         layout.textMeasure = nativeTextMetrics(text, fontSize, fontScale, style, props.numberOfLines);
+        if (props.textRuns) layout.textMeasure.textRunsJSON = JSON.stringify(props.textRuns);
       } else {
         const size = measureText(text, fontSize * fontScale);
         layout.style.width ??= size.width;

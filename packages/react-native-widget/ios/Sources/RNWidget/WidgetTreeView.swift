@@ -29,6 +29,7 @@ public struct RNWInteraction {
   public static let inert = RNWInteraction()
 }
 
+@available(iOS 17.0, *)
 public struct WidgetTreeView: View {
   #if canImport(WidgetKit)
     @Environment(\.widgetRenderingMode) private var widgetRenderingMode
@@ -75,6 +76,16 @@ public struct WidgetTreeView: View {
     // clear so the system tinted glass surface shows through cleanly.
     .background(isAccentedOrVibrant ? Color.clear : (Self.rootBackground(nodes) ?? .clear))
     .clipped()
+    .widgetURL(rootURL)
+  }
+
+  private var rootURL: URL? {
+    for case .element(let e) in nodes {
+      if let raw = e.props["widgetURL"]?.stringValue, let url = URL(string: raw) {
+        return url
+      }
+    }
+    return nil
   }
 
   /// The background color of the top-level widget container — used to fill the
@@ -109,10 +120,18 @@ public struct WidgetTreeView: View {
         return AnyView(timerLeaf(e))
       }
       if e.type == "Image" {
-        return AnyView(imageLeaf(e))
+        return labeled(AnyView(imageLeaf(e)), e)
       }
-      return container(e)  // View, Button, Link, (Toggle), unknown
+      return labeled(container(e), e)  // View, Button, Link, (Toggle), unknown
     }
+  }
+
+  private func labeled(_ view: AnyView, _ element: ElementNode) -> AnyView {
+    guard let label = element.props["accessibilityLabel"]?.stringValue else { return view }
+    if element.type == "View" {
+      return AnyView(view.accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: label)))
+    }
+    return AnyView(view.accessibilityLabel(Text(verbatim: label)))
   }
 
   /// A self-ticking clock leaf. WidgetKit re-renders `Text(timerInterval:)` /
@@ -321,6 +340,23 @@ public struct WidgetTreeView: View {
   /// with CoreText measurement), fontWeight, color, textAlign, numberOfLines,
   /// ellipsizeMode, lineHeight, and stamps the Yoga width/height frame so
   /// wrapping, alignment, and truncation match layout exactly.
+  private func richText(_ fallback: String, runs: JSONValue?) -> Text {
+    guard case .array(let items) = runs else { return Text(verbatim: fallback) }
+    return items.reduce(Text(verbatim: "")) { result, item in
+      guard let run = item.objectValue, let text = run["text"]?.stringValue else { return result }
+      let style = Style(props: run)
+      let size = (style.num("fontSize") ?? 14) * fontScale
+      var font = Font.system(size: size, weight: style.fontWeight)
+      #if canImport(UIKit)
+      if let face = style.str("fontFamily"), let custom = UIFont(name: face, size: size) {
+        font = Font(custom)
+      }
+      #endif
+      let color = isAccentedOrVibrant ? Color.primary : (style.color("color") ?? .primary)
+      return result + Text(verbatim: text).font(font).foregroundColor(color)
+    }
+  }
+
   @ViewBuilder private func textLeaf(
     _ s: String,
     style: Style?,
@@ -344,10 +380,11 @@ public struct WidgetTreeView: View {
     let lineSpacing: CGFloat = Self.computeLineSpacing(
       scaledSize: scaledSize,
       weight: weight,
+      face: style?.str("fontFamily"),
       requestedLineHeight: style?.num("lineHeight").map { $0 * fontScale }
     )
 
-    let base = Text(s)
+    let base = richText(s, runs: props["textRuns"])
       .font(.system(size: scaledSize, weight: weight))
       .foregroundColor(color)
       .multilineTextAlignment(textAlign)
@@ -388,6 +425,7 @@ public struct WidgetTreeView: View {
   private static func computeLineSpacing(
     scaledSize: CGFloat,
     weight: Font.Weight,
+    face: String?,
     requestedLineHeight: CGFloat?
   ) -> CGFloat {
     guard let lh = requestedLineHeight, lh > 0 else { return 0 }
@@ -404,7 +442,7 @@ public struct WidgetTreeView: View {
       case .black: uiWeight = .black
       default: uiWeight = .regular
       }
-      let natural = UIFont.systemFont(ofSize: scaledSize, weight: uiWeight).lineHeight
+      let natural = face.flatMap { UIFont(name: $0, size: scaledSize)?.lineHeight } ?? UIFont.systemFont(ofSize: scaledSize, weight: uiWeight).lineHeight
       return max(0, lh - natural)
     #else
       return max(0, lh - scaledSize * 1.2)
@@ -437,6 +475,7 @@ private struct CornerRadius: ViewModifier {
 
 /// Opt a view into iOS WidgetKit's accent group (Tinted Home Screen / StandBy)
 /// when `accentable={true}` is set on the JS element.
+@available(iOS 17.0, *)
 private struct AccentableModifier: ViewModifier {
   let accentable: Bool
   func body(content: Content) -> some View {

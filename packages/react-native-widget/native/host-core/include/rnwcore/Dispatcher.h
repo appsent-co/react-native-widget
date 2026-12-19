@@ -22,6 +22,7 @@ struct RenderSizeVariant {
   double width = 0;
   double height = 0;
   std::string family;
+  std::string colorScheme;
 };
 
 // Opts the render/load entries forward (cell size + widget name + appearance /

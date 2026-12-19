@@ -13,8 +13,8 @@ The config plugin adds native code to the project, so you need a native build.
 | Expo | SDK 58. The example uses 58.1.4. |
 | React Native | 0.88 with Hermes. The example uses 0.88.2. |
 | React | 19.3. The example uses 19.3.0. |
-| iOS | iOS 17 or later, Xcode and CocoaPods |
-| Android | Android 12 or later, API 31 minimum. The example builds with Android SDK 37 and JDK 21. |
+| iOS | iOS 16.4 for the example app, iOS 17+ for the extension. Use Xcode and CocoaPods. |
+| Android | Android 7 (API 24) for the app, Android 12+ (API 31) for widgets. The example builds with Android SDK 37 and JDK 21. |
 
 Use the [example app](https://github.com/appsent-co/react-native-widget/tree/main/example)
 to try the library before integrating it. Older Expo versions and manual native
@@ -51,8 +51,8 @@ your own. If a plugin is already listed, edit its options in place.
         "widgets": [{ "name": "counter", "displayName": "Counter" }]
       }],
       ["expo-build-properties", {
-        "ios": { "deploymentTarget": "17.0" },
-        "android": { "minSdkVersion": 31 }
+        "ios": { "deploymentTarget": "16.4" },
+        "android": { "minSdkVersion": 24 }
       }]
     ]
   }

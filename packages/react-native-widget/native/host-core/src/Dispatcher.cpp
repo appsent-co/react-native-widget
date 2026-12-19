@@ -168,7 +168,8 @@ void renderInRuntime(jsi::Runtime& rt, Logger& logger, RenderResult& result,
     for (const auto& size : opts.sizes) {
       const auto& family = size.family.empty() ? opts.family : size.family;
       result.sizeTrees.push_back(
-          renderPass(size.width, size.height, family, opts.colorScheme));
+          renderPass(size.width, size.height, family,
+                     size.colorScheme.empty() ? opts.colorScheme : size.colorScheme));
       if (!result.ok) break;
     }
     // The default tree is the first size on success, or the failed size's card.

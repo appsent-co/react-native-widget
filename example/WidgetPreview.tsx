@@ -96,6 +96,7 @@ function renderNode(
   const style = (extraStyle ? [extraStyle, base] : base) as StyleProp<
     ViewStyle & TextStyle & ImageStyle
   >;
+  const accessibilityLabel = node.props.accessibilityLabel as string | undefined;
   const action = node.props.action as ActionDescriptor | undefined;
   const renderChildren = (within: boolean): ReactNode[] =>
     node.children.map((child, i) =>
@@ -105,7 +106,7 @@ function renderNode(
   switch (node.type) {
     case 'Text':
       return (
-        <Text key={key} style={style as StyleProp<TextStyle>}>
+        <Text key={key} numberOfLines={node.props.numberOfLines as number | undefined} style={style as StyleProp<TextStyle>}>
           {renderChildren(true)}
         </Text>
       );
@@ -113,6 +114,7 @@ function renderNode(
     case 'Image':
       return (
         <Image
+          accessibilityLabel={accessibilityLabel}
           key={key}
           style={style as StyleProp<ImageStyle>}
           source={imageSource(node.props.source)}
@@ -151,6 +153,7 @@ function renderNode(
     case 'Button':
       return action ? (
         <Pressable
+          accessibilityLabel={accessibilityLabel}
           key={key}
           style={style as StyleProp<ViewStyle>}
           onPress={() => interaction?.onAction?.(action)}
@@ -167,6 +170,7 @@ function renderNode(
       const url = node.props.url as string | undefined;
       return (
         <Pressable
+          accessibilityLabel={accessibilityLabel}
           key={key}
           style={style as StyleProp<ViewStyle>}
           onPress={() => {
@@ -180,8 +184,17 @@ function renderNode(
 
     case 'View':
     default:
+      if (typeof node.props.widgetURL === 'string') {
+        const url = node.props.widgetURL;
+        return (
+          <Pressable key={key} accessibilityLabel={accessibilityLabel}
+            style={style as StyleProp<ViewStyle>} onPress={() => Linking.openURL(url)}>
+            {renderChildren(false)}
+          </Pressable>
+        );
+      }
       return (
-        <View key={key} style={style as StyleProp<ViewStyle>}>
+        <View key={key} accessibilityLabel={accessibilityLabel} style={style as StyleProp<ViewStyle>}>
           {renderChildren(false)}
         </View>
       );

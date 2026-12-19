@@ -144,6 +144,7 @@ struct ConcurrencyGate {
 struct TextMeasureRequest {
   std::string text;
   float fontSize = 14.0f;
+  std::string textRunsJSON;
   std::string fontWeight;   // e.g. "normal", "bold", "100".."900"
   float lineHeight = 0.0f;  // 0 => platform default
   int numberOfLines = 0;    // 0 => unlimited

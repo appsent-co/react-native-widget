@@ -108,6 +108,13 @@ int main() {
   assert(batch.sizeTrees[0] == R"([150,100,"w\"id","small","dark",1.25,{"name":"Lyon"},4,[1,2]])");
   assert(batch.sizeTrees[1] == R"([300,200,"w\"id","large","dark",1.25,{"name":"Lyon"},4,[1,2]])");
 
+  opts.sizes = {{150, 100, "", "light"}, {150, 100, "", "dark"}};
+  logger.boots = 0;
+  auto appearances = dispatcher.loadAndRenderWithPolicy("", opts, "", "[1,2]", 500);
+  assert(appearances.ok && logger.boots == 1 && appearances.sizeTrees.size() == 2);
+  assert(appearances.sizeTrees[0].find("light") != std::string::npos);
+  assert(appearances.sizeTrees[1].find("dark") != std::string::npos);
+
   opts.sizes = {{100, 100, ""}, {404, 100, ""}, {600, 100, ""}};
   auto failed = dispatcher.renderWithPolicy("", opts, "");
   assert(!failed.ok && failed.error == "bad size");

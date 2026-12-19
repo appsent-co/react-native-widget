@@ -4,6 +4,7 @@
 // that entry renders.
 import { registerWidget } from '@appsent-co/react-native-widget/headless';
 
+import { FocusWidget } from './FocusWidget';
 import { SampleWidget } from './SampleWidget';
 import { WeatherWidget, loadWeather } from './WeatherWidget';
 import { LogoWidget } from './LogoWidget';
@@ -11,6 +12,7 @@ import { LogoWidget } from './LogoWidget';
 // Every widget has an explicit, unique name — it's the join key to the plugin's
 // `widgets` config and the native render lookup.
 registerWidget(SampleWidget, 'sample');
+registerWidget(FocusWidget, 'focus');
 
 // Demonstrates the standard JS image import: `import logo from './logo.png'`
 // inlines the PNG as a data URI at bundle time (selected by name "logo").

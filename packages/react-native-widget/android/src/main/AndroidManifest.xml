@@ -10,6 +10,7 @@
              broadcasts while still allowing launcher PendingIntents to fire. -->
         <receiver
             android:name="com.appsent.widget.WidgetActionReceiver"
+            android:enabled="@bool/rnw_widgets_enabled"
             android:exported="false" />
     </application>
 </manifest>

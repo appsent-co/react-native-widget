@@ -96,6 +96,7 @@ object ReactWidgetCenterEngine {
      *              reloadTimelines(ofKind:)).
      */
     fun reloadWidget(context: Context, widgetId: String?) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext)
         val providers = manager.installedProviders

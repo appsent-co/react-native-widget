@@ -220,6 +220,16 @@ check('validation: a name producing an invalid identifier throws', () => {
 });
 
 // ── 4. iOS resolver guards (families + iosKind collisions) ──────────────────
+check('validation: extension floor and grid bounds', () => {
+  assert.throws(() => normalizeOpts({
+    widgets: [{ name: 'clock' }], iosDeploymentTarget: '16.4',
+  }, config), /extension target/);
+  for (const size of [{ width: 0 }, { height: 1.5 }, { minWidth: 3 }, { maxHeight: 1 }]) {
+    assert.throws(() => normalizeOpts({
+      widgets: [{ name: 'clock', androidSize: { width: 2, height: 2, ...size } }],
+    }, config), /androidSize/);
+  }
+});
 check('validation: invalid iOS family throws at eval time', () => {
   assert.throws(
     () => resolveIosWidgets([{ name: 'x', families: ['systemHuge'] }]),

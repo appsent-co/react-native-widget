@@ -35,6 +35,9 @@ object RnwTextMeasurer {
     private const val MODE_AT_MOST = 2
 
     @Volatile
+    private var assets: android.content.res.AssetManager? = null
+
+    @Volatile
     private var displayMetrics: DisplayMetrics? = null
 
     @Volatile
@@ -47,6 +50,7 @@ object RnwTextMeasurer {
      *  the device's true pixel grid (including Android 14+ non-linear SP
      *  scaling and foldable cover/inner display density switches). */
     fun init(context: Context) {
+        assets = context.assets
         val res = context.resources
         val dm = DisplayMetrics().apply { setTo(res.displayMetrics) }
         displayMetrics = dm
@@ -68,6 +72,7 @@ object RnwTextMeasurer {
         text: String,
         fontSize: Float,
         fontWeight: String?,
+        textRunsJSON: String?,
         lineHeight: Float,
         numberOfLines: Int,
         fontScale: Float,
@@ -76,6 +81,7 @@ object RnwTextMeasurer {
         heightDp: Float,
         heightMode: Int,
     ): FloatArray {
+        if (Build.VERSION.SDK_INT < 31) return floatArrayOf(0f, 0f)
         val dm = displayMetrics
         val d = (dm?.density ?: density).takeIf { it.isFinite() && it > 0f } ?: 1f
         val scale = if (fontScale.isFinite() && fontScale > 0f) fontScale else deviceFontScale
@@ -109,9 +115,15 @@ object RnwTextMeasurer {
             )
         }
 
-        val source: CharSequence = if (scaledLineHeightPx > 0) {
+        val source: CharSequence = if (scaledLineHeightPx > 0 || textRunsJSON != null) {
             SpannableString(text).apply {
-                setSpan(
+                if (textRunsJSON != null) {
+                    val runs = kotlinx.serialization.json.Json.parseToJsonElement(textRunsJSON)
+                    if (runs is kotlinx.serialization.json.JsonArray) {
+                        WidgetTextRuns.apply(this, runs, assets) { spToPx(it, scale, d, dm) }
+                    }
+                }
+                if (scaledLineHeightPx > 0) setSpan(
                     LineHeightSpan.Standard(scaledLineHeightPx),
                     0,
                     length,

@@ -4,7 +4,7 @@ import {
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withWidgetLinking } from './androidLinking';
-import { renderTemplate, stageBundle, writeIfMissing } from './files';
+import { renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedAndroidWidget, ResolvedOpts } from './options';
 
 const MANAGED_RECEIVER = /\.Rnw[A-Za-z0-9_]*WidgetProvider$/;
@@ -23,6 +23,7 @@ export const withWidgetAndroid: ConfigPlugin<ResolvedOpts> = (config, opts) => {
       path.join(main, 'res/layout/rnw_widget_loading.xml'),
       renderTemplate('android-widget/rnw_widget_loading.xml')
     );
+    stageFonts(projectRoot, opts.fonts, path.join(main, 'assets/rnw_fonts'));
     stageBundle(projectRoot, opts.bundlePath, path.join(main, 'assets'));
     return cfg;
   }]);
@@ -47,12 +48,14 @@ const withWidgetReceivers: ConfigPlugin<ResolvedOpts> = (config, opts) =>
         // Preserve custom labels. Expo does not type this attribute on receivers.
         const attrs = existing.$ as Record<string, string | undefined>;
         attrs['android:label'] ??= label;
+        attrs['android:enabled'] = '@bool/rnw_widgets_enabled';
         continue;
       }
       receivers.push({
         $: {
           'android:name': widget.fqcn,
           'android:exported': 'true',
+          'android:enabled': '@bool/rnw_widgets_enabled',
           'android:label': label,
         },
         'intent-filter': [{
@@ -64,7 +67,7 @@ const withWidgetReceivers: ConfigPlugin<ResolvedOpts> = (config, opts) =>
             'android:resource': `@xml/${widget.infoResource}`,
           },
         }],
-      } as (typeof receivers)[number]);
+      } as unknown as (typeof receivers)[number]);
     }
     app.receiver = receivers;
     return cfg;
@@ -101,7 +104,22 @@ async function scaffoldWidget(projectRoot: string, main: string, widget: Resolve
 
   const preview = `${widget.infoResource}_preview`;
   copyAndroidPreviewImage(widget.previewImagePath, projectRoot, res, preview);
+  const size = widget.size;
+  // Launcher cells are estimates. Android 12 uses targetCell* for placement.
+  // A max bound has to fit the wider landscape cells as well as portrait.
+  // Using the minimum cell estimate here can lock a resizable widget at 2 columns.
+  const dp = (cells: number, cellDp = 70) => (cellDp * cells - 30) + 'dp';
   await updateProviderAttributes(infoXml, {
+    ...(size && {
+      'android:targetCellWidth': String(size.width),
+      'android:targetCellHeight': String(size.height),
+      'android:minWidth': dp(size.width),
+      'android:minHeight': dp(size.height),
+      'android:minResizeWidth': dp(size.minWidth ?? size.width),
+      'android:minResizeHeight': dp(size.minHeight ?? size.height),
+      'android:maxResizeWidth': size.maxWidth ? dp(size.maxWidth, 160) : undefined,
+      'android:maxResizeHeight': size.maxHeight ? dp(size.maxHeight, 110) : undefined,
+    }),
     'android:previewImage': drawableExists(res, preview) ? `@drawable/${preview}` : undefined,
     'android:configure': widget.configureActivity?.trim() || undefined,
   });

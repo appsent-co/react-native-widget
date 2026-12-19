@@ -23,6 +23,8 @@ data class RenderResult(
     val ok: Boolean = true,
     val error: String? = null,
     val sizeTrees: List<String> = emptyList(),
+    val alternateTrees: List<String> = emptyList(),
+    val primaryDark: Boolean = false,
 )
 
 /**

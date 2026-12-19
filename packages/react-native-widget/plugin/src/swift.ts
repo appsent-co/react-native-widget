@@ -28,7 +28,7 @@ function renderIosWidgetStruct(w: ResolvedIosWidget): string {
   let intentArg = '';
   let provider = 'RNWTimelineProvider';
   if (params.length) {
-    const name = `${w.kind}ConfigIntent`;
+    const name = `${w.swiftName}ConfigIntent`;
     configuration = 'AppIntentConfiguration';
     intentArg = `\n      intent: ${name}.self,`;
     provider = 'RNWAppIntentTimelineProvider';
@@ -46,7 +46,7 @@ ${params.map(swiftConfigParam).join('\n\n')}
 
 `;
   }
-  return `${intent}struct ${w.kind}: Widget {
+  return `${intent}struct ${w.swiftName}: Widget {
   let kind = ${swiftString(w.kind)}
 
   var body: some WidgetConfiguration {
@@ -67,7 +67,7 @@ ${params.map(swiftConfigParam).join('\n\n')}
 }
 
 export function renderIosWidgetBundle(widgets: ResolvedIosWidget[]): string {
-  const body = widgets.map((w) => `    ${w.kind}()`).join('\n');
+  const body = widgets.map((w) => `    ${w.swiftName}()`).join('\n');
   const structs = widgets.map(renderIosWidgetStruct).join('\n\n');
   const needsAppIntents = widgets.some((w) => (w.configParams?.length ?? 0) > 0);
   const imports = needsAppIntents

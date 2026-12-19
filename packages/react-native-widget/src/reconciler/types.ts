@@ -13,6 +13,7 @@ export type Style = Record<string, unknown>;
 /** Props common to every widget element. */
 export interface CommonProps {
   style?: Style;
+  accessibilityLabel?: string;
   children?: ReactNode;
   /** iOS 18+ WidgetKit Tinted/Accented/StandBy rendering: opt this element
    *  into the accent group (`.widgetAccentable(true)`). Ignored on Android. */

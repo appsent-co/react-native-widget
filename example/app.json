@@ -3,10 +3,11 @@
     "name": "RN Widget Example",
     "slug": "widget-example",
     "scheme": "widgetexample",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "buildNumber": "12",
       "bundleIdentifier": "com.appsent.widgetexample",
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -21,7 +22,16 @@
       [
         "@appsent-co/react-native-widget",
         {
+          "fonts": ["./widget/fonts/Nunito-Regular.ttf", "./widget/fonts/Nunito-ExtraBold.ttf"],
           "widgets": [
+            {
+              "name": "focus",
+              "displayName": "Daily Focus",
+              "description": "Finish a four-step desk reset. Tap the card to open your checklist.",
+              "iosKind": "Daily Focus",
+              "families": ["systemSmall", "systemMedium", "systemLarge"],
+              "androidSize": { "width": 2, "height": 2, "maxWidth": 4, "maxHeight": 4 }
+            },
             {
               "name": "sample",
               "props": { "greeting": "Hello from app.json 👋" },
@@ -48,8 +58,8 @@
       [
         "expo-build-properties",
         {
-          "ios": { "deploymentTarget": "17.0" },
-          "android": { "minSdkVersion": 31 }
+          "ios": { "deploymentTarget": "16.4" },
+          "android": { "minSdkVersion": 24 }
         }
       ]
     ]

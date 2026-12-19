@@ -5,9 +5,28 @@ description: "Measure text with the native platform and bundle local images with
 
 ## Text
 
-Place strings and numbers inside `Text`. Use separate elements when the
-pieces need different styles. The renderer combines descendant text for
-measurement. Native measurement uses CoreText on iOS and StaticLayout on Android.
+Place strings and numbers inside `Text`. Nested text inherits `color`,
+`fontFamily`, `fontSize` and `fontWeight`. Set line limits, alignment and
+line height on the outer element. CoreText and StaticLayout measure the same
+runs that the widget displays.
+
+Add `fonts: ["./assets/Nunito-Regular.ttf", "./assets/Nunito-Bold.ttf"]` to the
+plugin options alongside `widgets` and run prebuild again. Use the PostScript
+name for both the filename and `fontFamily`. Select each custom weight by its
+face name. Missing faces fall back to system fonts. Android draws rich text
+into the widget bitmap budget and supplies the original text to TalkBack.
+
+```tsx
+<View widgetURL="demo://schedule" accessibilityLabel="Schedule">
+  <Text style={{ fontFamily: 'Nunito-Regular', fontSize: 16 }}>
+    Next up <Text style={{ fontFamily: 'Nunito-Bold', color: '#0066EE' }}>Sink</Text>
+  </Text>
+</View>
+```
+
+Register the URL in your app. Set `widgetURL` on the root view for taps
+outside child buttons and links. Use `accessibilityLabel` on views, images
+and buttons to describe their content or action.
 
 ```tsx
 <Text numberOfLines={2} ellipsizeMode="tail"

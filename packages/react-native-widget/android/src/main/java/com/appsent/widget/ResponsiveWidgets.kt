@@ -8,6 +8,9 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import com.appsent.widget.model.WidgetNode
 import kotlin.math.roundToInt
+import com.appsent.widget.model.WidgetTree
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 private const val DEFAULT_WIDTH_DP = 250
 private const val DEFAULT_HEIGHT_DP = 160
@@ -32,7 +35,9 @@ internal fun requestedSizes(
     optionsOverride: Bundle? = null,
 ): List<RequestedSize> {
     val options = optionsOverride ?: manager.getAppWidgetOptions(id)
-    val sizes: List<SizeF>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val sizes: List<SizeF>? = if (Build.VERSION.SDK_INT < 31) {
+        null
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
     } else {
         @Suppress("DEPRECATION")
@@ -54,20 +59,55 @@ internal fun requestedSizes(
     return listOf(RequestedSize(SizeF(width.toFloat(), height.toFloat())))
 }
 
+/** Keep both schemes in a single atomic snapshot. Older snapshots are plain arrays. */
+@Serializable
+internal data class AppearanceTrees(val light: String, val dark: String? = null) {
+    fun decode(): AppearanceNodes? = runCatching {
+        val nodes = WidgetTree.parse(light)
+        if (nodes.isEmpty()) return null
+        val other = dark?.takeUnless { it == light }?.let { WidgetTree.parse(it) }
+        AppearanceNodes(nodes, other, if (other == null) light else Json.encodeToString(serializer(), this))
+    }.getOrNull()
+
+    companion object {
+        fun fromSnapshot(json: String): AppearanceNodes? = runCatching {
+            if (json.trimStart().startsWith("[")) AppearanceTrees(json).decode()
+            else Json.decodeFromString(serializer(), json).decode()
+        }.getOrNull()
+    }
+}
+
+internal class AppearanceNodes(
+    val light: List<WidgetNode>,
+    val dark: List<WidgetNode>?,
+    val snapshot: String,
+)
+
 /** Fresh and cached trees share a single bitmap budget in the launcher's Binder parcel. */
 internal fun buildResponsiveRemoteViews(
     context: Context,
     variants: List<RequestedSize>,
-    trees: List<List<WidgetNode>>,
+    trees: List<AppearanceNodes?>,
     action: ActionContext,
 ): RemoteViews? {
-    if (trees.isEmpty()) return null
+    if (Build.VERSION.SDK_INT < 31 || trees.isEmpty()) return null
     val budget = (WidgetRenderer.DEFAULT_BITMAP_BUDGET_BYTES / trees.size)
         .coerceAtLeast(WidgetRenderer.MIN_VARIANT_BITMAP_BUDGET_BYTES)
     val sizeMap = LinkedHashMap<SizeF, RemoteViews>()
     trees.forEachIndexed { index, nodes ->
-        if (nodes.isNotEmpty()) {
-            sizeMap[variants[index].sizeF] = WidgetRenderer(context, budget).render(nodes, action)
+        if (nodes == null) return@forEachIndexed
+        sizeMap[variants[index].sizeF] = if (nodes.dark == null) {
+            WidgetRenderer(context, budget).render(nodes.light, action)
+        } else {
+            // The launcher re-inflates this layout using layout-night on a uiMode change.
+            RemoteViews(context.packageName, R.layout.rnw_appearance).apply {
+                removeAllViews(R.id.rnw_light)
+                removeAllViews(R.id.rnw_dark)
+                addView(R.id.rnw_light, WidgetRenderer(context, budget / 2)
+                    .render(nodes.light, action.copy(appearance = "light")))
+                addView(R.id.rnw_dark, WidgetRenderer(context, budget / 2)
+                    .render(nodes.dark, action.copy(appearance = "dark")))
+            }
         }
     }
     return when (sizeMap.size) {

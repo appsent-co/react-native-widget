@@ -34,7 +34,7 @@ export type WidgetSpec = {
   androidConfigureActivity?: string;
   /** Defaults to systemMedium. */
   families?: WidgetFamily[];
-  /** Override the generated WidgetKit kind and Swift struct name. */
+  /** Stable WidgetKit kind, including spaces or punctuation. */
   iosKind?: string;
   /** Override the generated Android provider class name. */
   androidClassName?: string;
@@ -42,11 +42,22 @@ export type WidgetSpec = {
   androidInfoResource?: string;
   /** Static Android picker preview. Absolute or relative to the app root. */
   androidPreviewImage?: string;
+  /** Launcher grid cells for initial placement and resize bounds. */
+  androidSize?: {
+    width: number;
+    height: number;
+    minWidth?: number;
+    minHeight?: number;
+    maxWidth?: number;
+    maxHeight?: number;
+  };
 };
 
 export type WithWidgetProps = {
   /** Required at prebuild. Both platforms use this list. */
   widgets?: WidgetSpec[];
+  /** Static font files named after their PostScript face. */
+  fonts?: string[];
   /** Shared App Group. Defaults to group.<ios.bundleIdentifier>. */
   appGroup?: string;
   /** Directory under targets/ and the matching Xcode target name. */
@@ -64,6 +75,7 @@ export type WithWidgetProps = {
 };
 
 export type ResolvedAndroidWidget = {
+  size?: WidgetSpec['androidSize'];
   className: string;
   fqcn: string;
   name: string;
@@ -87,6 +99,7 @@ export type ResolvedConfigParam = {
 };
 
 export type ResolvedIosWidget = {
+  swiftName: string;
   kind: string;
   widgetName: string;
   dataDriven: boolean;
@@ -233,8 +246,19 @@ function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): Resolve
     }
     resources.add(infoResource);
 
+    const size = spec.androidSize;
+    if (size) {
+      for (const [target, min, max] of [
+        [size.width, size.minWidth ?? size.width, size.maxWidth ?? Number.MAX_SAFE_INTEGER],
+        [size.height, size.minHeight ?? size.height, size.maxHeight ?? Number.MAX_SAFE_INTEGER],
+      ]) {
+        if (![min, target, max].every(Number.isSafeInteger) || min < 1 || min > target ||
+            max < target) throw new Error('Invalid androidSize for ' + spec.name);
+      }
+    }
     const defaults = Object.fromEntries(configParams.map(p => [p.name, p.defaultValue]));
     return {
+      size,
       className,
       fqcn: `${androidPkg}.${className}`,
       name: spec.name,
@@ -253,11 +277,16 @@ function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): Resolve
 }
 
 function iosWidgets(widgets: NormalizedWidgets): ResolvedIosWidget[] {
+  const kinds = new Set<string>();
   const types = new Set(['RNWWidgetBundle']);
   return widgets.map(({ spec, suffix, dataDriven, displayName, propsJSON, configParams }) => {
     const kind = spec.iosKind ?? `RNW${suffix}Widget`;
-    assertIdentifier(kind, 'iOS widget kind', spec.name);
-    const generated = configParams.length ? [kind, `${kind}ConfigIntent`] : [kind];
+    if (!kind.trim()) throw new Error('Empty iOS widget kind');
+    if (kinds.has(kind)) throw new Error('duplicate iOS widget kind ' + kind);
+    kinds.add(kind);
+    const swiftName = /^[A-Z][A-Za-z0-9_]*$/.test(kind) ? kind : `RNW${suffix}Widget`;
+    assertIdentifier(swiftName, 'Swift type', spec.name);
+    const generated = configParams.length ? [swiftName, `${swiftName}ConfigIntent`] : [swiftName];
     for (const name of generated) {
       if (types.has(name)) {
         throw new Error(`[react-native-widget] duplicate iOS widget kind or generated type "${name}".`);
@@ -271,6 +300,7 @@ function iosWidgets(widgets: NormalizedWidgets): ResolvedIosWidget[] {
       );
     }
     return {
+      swiftName,
       kind,
       widgetName: spec.name,
       dataDriven,
@@ -297,8 +327,12 @@ export function normalizeOpts(
   if (!p.widgets?.length) {
     throw new Error('[react-native-widget] the `widgets` option is required. Specify at least one widget.');
   }
+  if (p.iosDeploymentTarget && !/^(?:1[7-9]|[2-9][0-9])(?:\.\d+){0,2}$/.test(p.iosDeploymentTarget)) {
+    throw new Error('iosDeploymentTarget is the extension target and must be iOS 17 or later.');
+  }
   const widgets = normalizeWidgets(p.widgets);
   return {
+    fonts: p.fonts ?? [],
     appGroup: p.appGroup ?? `group.${iosBundleId}`,
     iosWidgetTargetName: p.iosWidgetTargetName ?? 'widget',
     iosWidgetDisplayName: p.iosWidgetDisplayName ?? 'RN Widget',

@@ -29,7 +29,7 @@ Pod::Spec.new do |s|
   s.author           = { "Appsent" => "maxence@appsent.com" }
   s.source           = { :git => "https://github.com/appsent-co/react-native-widget.git", :tag => "v#{s.version}" }
 
-  s.platforms        = { :ios => "17.0" }
+  s.platforms        = { :ios => "15.1" }
   s.swift_version    = "5.0"
   s.requires_arc     = true
 

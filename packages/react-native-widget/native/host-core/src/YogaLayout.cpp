@@ -75,8 +75,16 @@ void applyYogaStyle(jsi::Runtime& rt, YGNodeRef node, const jsi::Object& style) 
     YGNodeStyleSetFlexDirection(node,
                                 static_cast<YGFlexDirection>((int)v.getNumber()));
   v = style.getProperty(rt, "justifyContent");
-  if (v.isNumber())
-    YGNodeStyleSetJustifyContent(node, static_cast<YGJustify>((int)v.getNumber()));
+  if (v.isNumber()) {
+    // The JS wire format starts at FlexStart. Newer Yoga inserts Auto before it.
+    constexpr YGJustify values[] = {
+        YGJustifyFlexStart, YGJustifyCenter, YGJustifyFlexEnd,
+        YGJustifySpaceBetween, YGJustifySpaceAround, YGJustifySpaceEvenly};
+    const double index = v.getNumber();
+    if (index >= 0 && index < sizeof(values) / sizeof(values[0])) {
+      YGNodeStyleSetJustifyContent(node, values[static_cast<size_t>(index)]);
+    }
+  }
   v = style.getProperty(rt, "alignItems");
   if (v.isNumber())
     YGNodeStyleSetAlignItems(node, static_cast<YGAlign>((int)v.getNumber()));
@@ -237,6 +245,8 @@ void installYogaLayout(jsi::Runtime& rt, TextMeasurer* textMeasurer) {
               if (fsv.isNumber() && fsv.getNumber() > 0) {
                 ctx->request.fontSize = static_cast<float>(fsv.getNumber());
               }
+              auto runs = tm.getProperty(rt, "textRunsJSON");
+              if (runs.isString()) ctx->request.textRunsJSON = runs.getString(rt).utf8(rt);
               jsi::Value fwv = tm.getProperty(rt, "fontWeight");
               if (fwv.isString()) {
                 ctx->request.fontWeight = fwv.getString(rt).utf8(rt);

@@ -1,6 +1,6 @@
 {
   "name": "@appsent-co/react-native-widget",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Build native iOS (WidgetKit) and Android (RemoteViews) home-screen widgets in React with Hermes + Yoga",
   "license": "MIT",
   "author": "Appsent <maxence@appsent.com> (https://appsent.com)",
@@ -108,6 +108,7 @@
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
+    "@expo/plist": "0.10.2",
     "base64-js": "^1.5.1",
     "esbuild": "^0.24.2",
     "image-size": "^1.2.1",

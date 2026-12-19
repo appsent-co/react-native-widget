@@ -4,11 +4,11 @@ import {
   withEntitlementsPlist,
   withInfoPlist,
   withPodfile,
-  withPodfileProperties,
 } from 'expo/config-plugins';
+import plist, { type PlistObject } from '@expo/plist';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { renderTemplate, stageBundle, writeIfMissing } from './files';
+import { renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedOpts } from './options';
 import { renderIosWidgetBundle } from './swift';
 
@@ -44,7 +44,12 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
   });
 
   if (!opts.manageAppleTarget) return config;
-  ensureIosWidgetTargetScaffold(config._internal?.projectRoot ?? process.cwd(), opts);
+  ensureIosWidgetTargetScaffold(
+    config._internal?.projectRoot ?? process.cwd(),
+    opts,
+    config.ios?.version ?? config.version,
+    process.env.EAS_BUILD_IOS_BUILD_NUMBER || config.ios?.buildNumber
+  );
   config = withApple(config);
   config = withDangerousMod(config, ['ios', async cfg => {
     const root = cfg.modRequest.projectRoot;
@@ -52,23 +57,14 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
     return cfg;
   }]);
 
-  // Expo can override the Podfile's literal fallback via Podfile.properties.json.
-  config = withPodfileProperties(config, cfg => {
-    const current = cfg.modResults['ios.deploymentTarget'];
-    if (current && belowMinimum(current, opts.iosDeploymentTarget)) {
-      cfg.modResults['ios.deploymentTarget'] = opts.iosDeploymentTarget;
-    }
-    return cfg;
-  });
+  // Only the extension targets iOS 17. Leave the app's deployment target alone.
   return withPodfile(config, cfg => {
-    const { contents } = cfg.modResults;
-    const raised = raisePodfilePlatform(contents, opts.iosDeploymentTarget);
-    cfg.modResults.contents = attachWidgetPods(raised, opts.nativePodPath);
+    cfg.modResults.contents = attachWidgetPods(cfg.modResults.contents, opts.nativePodPath);
     return cfg;
   });
 };
 
-function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts): void {
+function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, version = '1.0.0', build = '1'): void {
   const dir = path.join(projectRoot, 'targets', opts.iosWidgetTargetName);
   writeIfMissing(
     path.join(dir, 'expo-target.config.js'),
@@ -79,7 +75,7 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts):
     })
   );
 
-  // Only index.swift is regenerated. Leave customized scaffold files intact.
+  // Preserve user changes outside the managed version and font keys.
   fs.writeFileSync(path.join(dir, 'index.swift'), renderIosWidgetBundle(opts.iosWidgets));
   // An Objective-C++ file causes Xcode to link libc++ for Yoga and the host core.
   writeIfMissing(path.join(dir, 'RNWidgetLink.mm'), renderTemplate('ios-widget/RNWidgetLink.mm'));
@@ -94,6 +90,16 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts):
       displayName: xmlEscape(opts.iosWidgetDisplayName),
     })
   );
+  const file = path.join(dir, 'Info.plist');
+  const info = plist.parse(fs.readFileSync(file, 'utf8')) as PlistObject;
+  const fonts = stageFonts(projectRoot, opts.fonts, dir);
+  const existing = Array.isArray(info.UIAppFonts) ? info.UIAppFonts : [];
+  fs.writeFileSync(file, plist.build({
+    ...info,
+    CFBundleShortVersionString: version,
+    CFBundleVersion: build,
+    ...(fonts.length && { UIAppFonts: Array.from(new Set([...existing, ...fonts])) }),
+  }));
 }
 
 function belowMinimum(version: string, minimum: string): boolean {

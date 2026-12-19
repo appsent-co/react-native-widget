@@ -6,6 +6,7 @@ import SwiftUI
 import WidgetKit
 
 /// Canonical cross-platform family string matching JS `WidgetFamily`.
+@available(iOS 17.0, *)
 public enum RNWWidgetFamily {
   public static func name(for family: WidgetFamily) -> String {
     if family == .systemSmall { return "systemSmall" }
@@ -72,6 +73,7 @@ public enum RNWReload: Sendable {
 }
 
 /// Timeline provider for a registered widget.
+@available(iOS 17.0, *)
 public struct RNWTimelineProvider: TimelineProvider {
   public let widgetName: String?
   public let mode: RNWRenderMode
@@ -170,6 +172,7 @@ private extension RNWEntry {
 
 /// UITraitCollection.current is thread-local. Read appearance and type size on
 /// the WidgetKit callback thread before rendering off the main thread.
+@available(iOS 17.0, *)
 private struct TimelineRequest: Sendable {
   let size: CGSize
   let family: String
@@ -267,6 +270,7 @@ public struct RNWAppIntentTimelineProvider<Intent: WidgetConfigurationIntent>: A
 }
 
 /// Select the pre-rendered appearance and adapt its background to WidgetKit's rendering mode.
+@available(iOS 17.0, *)
 public struct RNWWidgetView: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.widgetRenderingMode) private var widgetRenderingMode
