@@ -58,8 +58,11 @@ These apply to the whole app and sit alongside `widgets`.
 | --- | --- |
 | `widgets` | Required nonempty array. |
 | `fonts` | Array of paths to static .ttf or .otf files named after their PostScript faces. Paths are absolute or relative to the project. |
+| `entry` | Optional app-relative widget entry, for example `widget/index.tsx`. Prebuild builds source and bytecode before staging. Omit to stage existing assets. When set, `bundlePath` must end in `widget.bundle.js`. |
+| `maxImageBytes` | Optional byte limit on all generated image modules including inline base64. Applies to builds and checks. |
 | `bundlePath` | `widget/dist/widget.bundle.js` relative to the app root, or an absolute path. A sibling `widget.hbc` takes priority at runtime. |
 | `appGroup` | `group.<ios.bundleIdentifier>` for shared iOS storage. |
+| `iosWidgetBundleIdentifier` | Full identifier or a suffix such as `.legacy` appended to the app identifier. Omit to use the Apple target default. |
 | `iosWidgetTargetName` | `widget`. Names the target and directory under `targets/`. |
 | `iosWidgetDisplayName` | `RN Widget`. The extension's display name. |
 | `iosDeploymentTarget` | `17.0`. Applies only to the extension. The app keeps its own deployment target. |
@@ -67,7 +70,25 @@ These apply to the whole app and sit alongside `widgets`.
 | `manageAppleTarget` | `true`. Set to `false` if you own the extension, pods and bundle staging. The plugin still configures the app's shared group. |
 | `androidNativeProjectPath` | Unset. Only supply a manual Gradle project path if you disabled React Native autolinking for this package. |
 
+## Localize the picker
+
+Both `displayName` and `description` accept a string or a locale map such as
+`{ en: 'Today', fr: "Aujourd’hui", 'pt-BR': 'Hoje' }`. English is the fallback
+when available, otherwise the first entry is used. The plugin generates
+`RNWidget.strings` in the extension and `rnw_picker.xml` in Android resources.
+
 ## What changes on prebuild
+
+With `@bacons/apple-targets` 5.0.0, prebuilding over an existing extension
+can fail in `removeFromProject`. Save manual native changes before running
+`npx expo prebuild --clean`, which recreates the native directories.
+
+The extension plist uses literal versions for EAS. The build number comes from
+`EAS_BUILD_IOS_BUILD_NUMBER`, then `ios.buildNumber`, then `1`. When using
+remote versioning, check that the archived app and extension have matching
+`CFBundleVersion` values. Review an existing `PrivacyInfo.xcprivacy` manually.
+The plugin only creates it when missing.
+
 
 The plugin stages the bundle for both platforms. It regenerates
 `targets/widget/index.swift`, updates the extension plist with the Expo app version,
@@ -77,3 +98,7 @@ changing props, loaders, names, configuration or the App Group. For a project
 with disposable native directories, a clean prebuild regenerates Android
 providers. Preserve any manual edits first. The iOS `targets/` directory is
 outside the generated `ios/` project.
+
+The plugin updates the deployment target and App Group in its generated
+`expo-target.config.js` and manages the extension identifier override.
+It replaces changed files atomically and leaves unchanged files alone.

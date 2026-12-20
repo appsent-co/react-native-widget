@@ -551,6 +551,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
                     put("widget", widgetName)
                 }
                 put("colorScheme", colorScheme)
+                put("platform", "android")
+                put("osVersion", android.os.Build.VERSION.RELEASE)
                 put("fontScale", fontScale.toDouble())
                 if (!family.isNullOrEmpty()) {
                     put("family", family)

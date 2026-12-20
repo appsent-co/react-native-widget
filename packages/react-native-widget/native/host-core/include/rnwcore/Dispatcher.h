@@ -44,6 +44,8 @@ struct RenderOpts {
   // Optional multi-size batch (used by Android OPTION_APPWIDGET_SIZES): renders
   // every requested size variant in ONE Hermes boot (and ONE loader fetch).
   std::vector<RenderSizeVariant> sizes;
+  std::string platform;
+  std::string osVersion;
 };
 
 // Result of a single-boot render (+ policy read). Eliminates the second Hermes

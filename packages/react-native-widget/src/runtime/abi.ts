@@ -1,7 +1,7 @@
 import { invokeAction } from '../authoring/registry/actions';
 import { runLoader } from '../authoring/registry/loader';
 import { renderWithResult } from '../authoring/registry/renderRegisteredWidget';
-import { getWidgetLoaderName, getWidgetPolicy } from '../authoring/registry/registerWidget';
+import { getWidgetLoaderName, getWidgetPolicy, registeredWidgetNames } from '../authoring/registry/registerWidget';
 import { bridge } from './bridge';
 
 export function installAbi(): void {
@@ -15,6 +15,7 @@ export function installAbi(): void {
       });
     },
     invokeAction,
+    registeredWidgetNames,
     load(widget, context) {
       const loader = getWidgetLoaderName(widget);
       return loader == null

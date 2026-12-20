@@ -11,13 +11,12 @@ the embedded widget code unchanged.
 
 ```sh
 npx expo install --check
-node build-widget.mjs --hbc
+npx react-native-widget build --check
 npx expo prebuild
 ```
 
-The script is in [Your first widget](../getting-started/your-first-widget.md).
-If your build service runs prebuild, arrange for the bundle to exist before
-that step. If you commit native projects, verify the staged resources before
+With the plugin’s `entry` option, prebuild generates both assets.
+If you commit native projects, verify the staged resources before
 building. Preserve any native edits before running a clean prebuild.
 
 ## Inspect each build

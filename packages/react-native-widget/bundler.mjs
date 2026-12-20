@@ -1,11 +1,11 @@
 // esbuild emits a standalone widget bundle for Metro and embedded builds.
 import { imageSize } from 'image-size';
-import { context } from 'esbuild';
+import { build, context } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   existsSync,
   mkdirSync,
@@ -423,7 +423,10 @@ export function compileWidgetHbc(jsPath, hbcPath, projectRoot = process.cwd()) {
     );
   }
   mkdirSync(dirname(hbcPath), { recursive: true });
-  execFileSync(hermesc, ['-emit-binary', '-O', '-w', '-out', hbcPath, jsPath], {
+  const cwd = dirname(resolve(hbcPath));
+  const input = dirname(resolve(jsPath)) === cwd ? basename(jsPath) : resolve(jsPath);
+  execFileSync(hermesc, ['-emit-binary', '-O', '-w', '-out', basename(hbcPath), input], {
+    cwd,
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   return hbcPath;
@@ -446,4 +449,81 @@ export function compileWidgetHbcFromSource(code, projectRoot = process.cwd()) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+const familySizes = {
+  systemSmall: [158, 158], systemMedium: [338, 158], systemLarge: [338, 354],
+  systemExtraLarge: [720, 338], accessoryCircular: [76, 76],
+  accessoryRectangular: [160, 72], accessoryInline: [160, 24],
+};
+
+function checkInputs(inputs, maxImageBytes) {
+  let bytes = 0;
+  for (const [file, input] of Object.entries(inputs)) {
+    if (file.startsWith('rnw-image:')) bytes += input.bytes;
+    for (const dependency of input.imports) {
+      if (dependency.external && dependency.path !== '<runtime>' && !dependency.path.startsWith('<define:')) {
+        throw new Error(file + ': external import "' + dependency.path + '" is unavailable in widgets');
+      }
+    }
+  }
+  if (maxImageBytes !== undefined) {
+    if (!Number.isSafeInteger(maxImageBytes) || maxImageBytes < 0) throw new Error('Invalid maxImageBytes');
+    if (bytes > maxImageBytes) throw new Error('Widget images use ' + bytes + ' bytes, limit ' + maxImageBytes);
+  }
+  return bytes;
+}
+
+/** Build the embedded source and bytecode, or validate the same source entirely in memory. */
+export async function buildWidgetBundle({
+  entry = 'widget/index.tsx', projectRoot = process.cwd(), outDir = 'widget/dist',
+  widgets, check = false, maxImageBytes,
+} = {}) {
+  const root = resolve(projectRoot);
+  const folder = resolve(root, outDir);
+  const js = join(folder, 'widget.bundle.js');
+  const hbc = join(folder, 'widget.hbc');
+  const result = await build(bundleOptions({
+    entry: resolve(root, entry), projectRoot: root, outfile: js, write: false, metafile: true,
+  }));
+  const imageBytes = checkInputs(result.metafile.inputs, maxImageBytes);
+  const code = patchHermesInterop(result.outputFiles.find(file => file.path === js)?.text ?? '');
+  if (!code.trim()) throw new Error('No widget bundle generated for ' + entry);
+  if (check) {
+    const { widgetBundleFromSource } = await import('./testing.mjs');
+    const bundle = widgetBundleFromSource(code, { filename: entry });
+    const specs = widgets ?? bundle.names().map(name => ({ name }));
+    if (!specs.length) throw new Error('No registered widgets to check');
+    for (const { name, props, families = ['systemMedium'] } of specs) {
+      if (!name || !families.length) throw new Error('Each widget needs a name and a family');
+      for (const family of families) {
+        if (!Object.hasOwn(familySizes, family)) throw new Error('Unknown widget family: ' + family);
+        const [width, height] = familySizes[family];
+        for (const platform of ['ios', 'android']) {
+          for (const colorScheme of ['light', 'dark']) {
+            try {
+              bundle.render(name, { props, family, platform, width, height, colorScheme });
+            } catch (error) {
+              throw new Error([name, platform, family, colorScheme].join(' ') + ': ' + error.message);
+            }
+          }
+        }
+      }
+      bundle.getPolicy(name);
+    }
+  } else {
+    mkdirSync(folder, { recursive: true });
+    rmSync(hbc, { force: true });
+    writeFileSync(js, code);
+    try {
+      compileWidgetHbc(js, hbc, root);
+      if (!readFileSync(hbc).subarray(0, HBC_MAGIC.length).equals(HBC_MAGIC)) {
+        throw new Error('Invalid Hermes bytecode from hermesc: ' + hbc);
+      }
+    } catch (error) {
+      rmSync(hbc, { force: true });
+      throw error;
+    }
+  }
+  return { code, imageBytes };
 }

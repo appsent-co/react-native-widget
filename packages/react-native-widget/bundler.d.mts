@@ -60,3 +60,13 @@ export function compileWidgetHbc(jsPath: string, hbcPath: string, projectRoot?: 
 
 /** Compile a JS bundle SOURCE STRING to Hermes bytecode bytes. */
 export function compileWidgetHbcFromSource(code: string, projectRoot?: string): Buffer;
+
+export interface BuildWidgetBundleOptions {
+  entry?: string;
+  projectRoot?: string;
+  outDir?: string;
+  widgets?: Array<{ name: string; props?: Record<string, unknown>; families?: readonly string[] }>;
+  check?: boolean;
+  maxImageBytes?: number;
+}
+export function buildWidgetBundle(options?: BuildWidgetBundleOptions): Promise<{ code: string; imageBytes: number }>;

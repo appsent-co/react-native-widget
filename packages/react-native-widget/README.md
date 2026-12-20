@@ -38,7 +38,6 @@ counter to the system widget picker.
 ```sh
 npm install @appsent-co/react-native-widget
 npx expo install expo-build-properties
-npm install --save-dev esbuild@0.24.2
 npx expo install --check
 ```
 
@@ -52,6 +51,7 @@ higher deployment targets, and add each plugin only once.
     "android": { "package": "com.example.counter" },
     "plugins": [
       ["@appsent-co/react-native-widget", {
+        "entry": "widget/index.tsx",
         "widgets": [{ "name": "counter", "displayName": "Counter" }]
       }],
       ["expo-build-properties", {
@@ -106,33 +106,24 @@ module scope so the new runtime can find them.
 
 ### 3. Build the widget bundle
 
-Save this as `build-widget.mjs` at the app root. The widget has its own entry
-point and build step, separate from Metro's app bundle.
+With `entry` set, Expo prebuild creates `widget.bundle.js` and `widget.hbc`
+and copies them into each native target. Run the in-memory check first.
+It renders each configured family in both themes without writing files.
 
-```js
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { build } from 'esbuild';
-import {
-  bundleOptions, patchHermesInterop, compileWidgetHbc,
-} from '@appsent-co/react-native-widget/bundler';
-
-const js = 'widget/dist/widget.bundle.js';
-const hbc = 'widget/dist/widget.hbc';
-const result = await build(bundleOptions({
-  entry: 'widget/index.tsx', outfile: js, write: false,
-}));
-mkdirSync('widget/dist', { recursive: true });
-rmSync(hbc, { force: true });
-writeFileSync(js, patchHermesInterop(result.outputFiles[0].text));
-if (process.argv.includes('--hbc')) compileWidgetHbc(js, hbc);
+```sh
+npx react-native-widget build --check
 ```
+
+For a standalone build, run `npx react-native-widget build`. Use
+`--entry widget/index.tsx` and `--out-dir widget/dist` to override the defaults.
+The CLI reads static plugin options from `app.json`. For dynamic Expo configs,
+pass the equivalent options as JSON with `--config widget-options.json`.
 
 ### 4. Run the app and add Counter
 
-Run the bundle and prebuild commands, then launch the platform you want.
+Run prebuild, then launch the platform you want.
 
 ```sh
-node build-widget.mjs --hbc
 npx expo prebuild
 npx expo run:ios
 # Or on Android
@@ -143,9 +134,7 @@ Open the app once. On the home screen, open the widget picker, find your app,
 and add **Counter**. Close the app and tap **+1**. The label should change
 from **Count: 0** to **Count: 1**.
 
-Repeat the bundle and prebuild steps before each native release and after
-upgrading the SDK. Both platforms prefer `widget.hbc` when present. Omit
-`--hbc` for source-only builds. The script removes old bytecode either way.
+Repeat prebuild and rebuild the native app after changing widget code.
 
 ## Update the counter from the app
 

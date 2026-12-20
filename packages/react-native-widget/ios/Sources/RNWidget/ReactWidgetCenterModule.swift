@@ -64,7 +64,7 @@ public final class ReactWidgetCenterModule: NSObject {
   public typealias Resolve = (Any?) -> Void
   public typealias Reject = (String, String, NSError) -> Void
 
-  private func perform(_ resolve: Resolve, _ reject: Reject, _ operation: () throws -> String?) {
+  private func perform(_ resolve: Resolve, _ reject: Reject, _ operation: () throws -> Any?) {
     do { resolve(try operation()) }
     catch { reject("E_WIDGET_STORAGE", error.localizedDescription, error as NSError) }
   }
@@ -75,6 +75,16 @@ public final class ReactWidgetCenterModule: NSObject {
     perform(resolve, reject) {
       try ReactWidgetCenterEngine.mergeWidgetStateChecked(patchJson as String, kind: kind(widgetId))
       return nil
+    }
+  }
+
+  @objc(compareAndRemoveWidgetState:expectedJson:resolve:reject:)
+  public func compareAndRemoveWidgetState(_ key: String, expectedJson: String,
+                                          resolve: Resolve, reject: Reject) {
+    perform(resolve, reject) {
+      let removed = try RNWidgetStorage.compareAndRemove(key, expectedJSON: expectedJson)
+      if removed { ReactWidgetCenterEngine.reloadWidget() }
+      return removed
     }
   }
 

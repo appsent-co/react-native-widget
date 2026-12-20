@@ -4,7 +4,8 @@ import {
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withWidgetLinking } from './androidLinking';
-import { renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
+import { writePickerStrings } from './locales';
+import { copyChanged, renderTemplate, prepareBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedAndroidWidget, ResolvedOpts } from './options';
 
 const MANAGED_RECEIVER = /\.Rnw[A-Za-z0-9_]*WidgetProvider$/;
@@ -23,8 +24,9 @@ export const withWidgetAndroid: ConfigPlugin<ResolvedOpts> = (config, opts) => {
       path.join(main, 'res/layout/rnw_widget_loading.xml'),
       renderTemplate('android-widget/rnw_widget_loading.xml')
     );
+    writePickerStrings(path.join(main, 'res'), opts.androidWidgets);
     stageFonts(projectRoot, opts.fonts, path.join(main, 'assets/rnw_fonts'));
-    stageBundle(projectRoot, opts.bundlePath, path.join(main, 'assets'));
+    await prepareBundle(projectRoot, opts, path.join(main, 'assets'));
     return cfg;
   }]);
 
@@ -193,7 +195,7 @@ export function copyAndroidPreviewImage(
       if (fs.existsSync(stale)) fs.rmSync(stale);
     }
   }
-  fs.copyFileSync(src, path.join(drawableDir, `${previewName}.${ext}`));
+  copyChanged(src, path.join(drawableDir, `${previewName}.${ext}`));
 }
 
 // Kotlin interpolates dollar signs and does not accept JSON's form-feed escape.

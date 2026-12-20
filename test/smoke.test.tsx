@@ -3,7 +3,7 @@
 import { Component, createElement } from 'react';
 import { resolveColor } from '../packages/react-native-widget/src/reconciler/resolveStyle';
 import { styleToYoga } from '../packages/react-native-widget/src/layout/style';
-import { registerWidget, renderRegisteredWidget, renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
+import { useWidgetContext, registerWidget, renderRegisteredWidget, renderWidgetOnce, View, Text, Image } from '../packages/react-native-widget/src/index';
 import type { SerializedElement, SerializedNode } from '../packages/react-native-widget/src/reconciler/types';
 
 let failures = 0;
@@ -32,6 +32,15 @@ function Counter({ count }: { count: number }) {
     </View>
   );
 }
+
+registerWidget(() => {
+  const {platform, osVersion} = useWidgetContext();
+  return <Text accessibilityHidden>{platform + '/' + osVersion}</Text>;
+}, 'platform-test');
+const platformTree = renderRegisteredWidget('{}', '{"widget":"platform-test","platform":"android","osVersion":"15"}');
+const platformLabel = asEl(JSON.parse(platformTree)[0]);
+check('native platform and decorative text', platformLabel.props.accessibilityHidden === true &&
+  JSON.stringify(platformLabel.children).includes('android/15'));
 
 // A standalone caller can supply layout without installing a Hermes host.
 registerWidget(() => <View />, 'standalone');

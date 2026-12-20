@@ -52,15 +52,26 @@ class WidgetRenderer(
     private val context: Context,
     private val bitmapBudgetBytes: Int = DEFAULT_BITMAP_BUDGET_BYTES,
 ) {
+    private var widget = "preview"
     private val pkg = context.packageName
 
     fun render(nodes: List<WidgetNode>, action: ActionContext? = null): RemoteViews {
+        widget = action?.let { "${it.provider.shortClassName}#${it.appWidgetId}" } ?: "preview"
+        val dm = context.resources.displayMetrics
+        // AppWidgetManager limits decoded bitmaps to 1.5 ARGB screens. Reserve
+        // space for inline images, then divide the rest across sizes and themes.
+        val fraction = bitmapBudgetBytes.toDouble() / DEFAULT_BITMAP_BUDGET_BYTES
+        val decodedLimit = minOf(dm.widthPixels.toLong() * dm.heightPixels * 6, 16L * 1024 * 1024)
+        sharedTextBytes = ((decodedLimit - DEFAULT_BITMAP_BUDGET_BYTES).coerceAtLeast(0) * fraction).toInt()
+        sharedTextTags.clear()
         val pixels = textArea(nodes)
         // Share the parcel budget across all custom text leaves, including small labels.
-        val textBudget = minOf(bitmapBudgetBytes / 2, (pixels * 4).toInt())
+        val images = WidgetImageDecoder(context, nodes, widget)
+        val textBudget = minOf(bitmapBudgetBytes - minOf(images.requestedBytes, bitmapBudgetBytes / 3),
+            (pixels * 4).toInt())
         remainingTextBytes = textBudget
         remainingTextPixels = pixels
-        val images = WidgetImageDecoder(context, bitmapBudgetBytes - textBudget)
+        images.allocate(bitmapBudgetBytes - textBudget)
         val root = RemoteViews(pkg, R.layout.rnw_root)
         // Launchers can reapply a snapshot to the existing hierarchy.
         root.removeAllViews(R.id.rnw_root)
@@ -73,8 +84,7 @@ class WidgetRenderer(
             }?.let { root.setOnClickPendingIntent(R.id.rnw_root, activityIntent(it, 0)) }
         }
         nodes.forEach { node ->
-            val rv = buildNode(node, action, images)
-            applyFrame(rv, node)
+            val rv = framedNode(node, action, images)
             root.addView(R.id.rnw_root, rv)
         }
         return root
@@ -89,10 +99,20 @@ class WidgetRenderer(
         return null
     }
 
+    private fun framedNode(node: WidgetNode, action: ActionContext?, images: WidgetImageDecoder): RemoteViews {
+        val view = buildNode(node, action, images)
+        applyFrame(view, node)
+        if (node !is ElementNode || (node.props["accessibilityHidden"] as? JsonPrimitive)?.content != "true") {
+            return view
+        }
+        view.setContentDescription(rootViewIdOf(node), null)
+        return RemoteViews(pkg, R.layout.rnw_hidden).apply { addView(R.id.rnw_hidden, view) }
+    }
+
     private fun buildNode(node: WidgetNode, action: ActionContext?, images: WidgetImageDecoder): RemoteViews = when (node) {
         is TextNode -> buildText(node.text, null, null)
         is ElementNode -> when (node.type) {
-            "Text" -> buildText(collectText(node), Style.of(node.props), node.props, node.layout)
+            "Text" -> buildText(collectText(node), Style.of(node.props), node.props, node.layout, node.tag)
             "Timer" -> buildTimer(node)
             "Image" -> buildImage(node, images)
             else -> buildBox(node, action, images) // View, Button, Link, unknown
@@ -151,8 +171,7 @@ class WidgetRenderer(
             )
         }
         node.children.forEach { child ->
-            val childRv = buildNode(child, action, images)
-            applyFrame(childRv, child)
+            val childRv = framedNode(child, action, images)
             rv.addView(R.id.rnw_container, childRv)
         }
         if (action != null) wireInteraction(rv, node, action)
@@ -174,6 +193,7 @@ class WidgetRenderer(
         style: Style?,
         props: JsonObject?,
         frame: Frame? = null,
+        tag: Int = 0,
     ): RemoteViews {
         val ellipsizeMode = (props?.get("ellipsizeMode") as? JsonPrimitive)?.contentOrNull?.lowercase()
         val numberOfLines = (props?.get("numberOfLines") as? JsonPrimitive)?.intOrNull
@@ -181,7 +201,7 @@ class WidgetRenderer(
         val runs = props?.get("textRuns") as? JsonArray
         if (runs != null && frame != null && style != null && content.isNotEmpty() &&
             frame.width > 0 && frame.height > 0) {
-            return drawRuns(content, style, runs, frame, numberOfLines, ellipsizeMode)
+            return drawRuns(tag, content, style, runs, frame, numberOfLines, ellipsizeMode)
         }
         val rv = RemoteViews(pkg, textLayoutFor(ellipsizeMode, numberOfLines))
 
@@ -203,6 +223,10 @@ class WidgetRenderer(
         return rv
     }
 
+    // RemoteViews parcels shared bitmaps by descriptor. Bound decoded memory
+    // separately from inline PNG bytes, across all sizes and appearances.
+    private val sharedTextTags = mutableSetOf<Int>()
+    private var sharedTextBytes = 0
     private var remainingTextBytes = 0
     private var remainingTextPixels = 0f
 
@@ -212,7 +236,16 @@ class WidgetRenderer(
             if (node.type != "Text") area += textArea(node.children)
             else if (node.props["textRuns"] is JsonArray) node.layout?.let {
                 val d = context.resources.displayMetrics.density
-                area += ceil(it.width * d) * ceil(it.height * d)
+                val width = ceil(it.width * d)
+                val height = ceil(it.height * d)
+                val pixels = width * height
+                if (pixels in 16384f..1000000f && pixels * 4 <= sharedTextBytes &&
+                    width <= 4096 && height <= 4096) {
+                    sharedTextTags.add(node.tag)
+                    sharedTextBytes -= (pixels * 4).toInt()
+                } else {
+                    area += pixels
+                }
             }
         }
         return area
@@ -220,6 +253,7 @@ class WidgetRenderer(
 
     // A Typeface loaded from app assets cannot be parceled to a launcher TextView.
     private fun drawRuns(
+        tag: Int,
         content: String, style: Style, runs: JsonArray, frame: Frame, lines: Int?, mode: String?,
     ): RemoteViews {
         val dm = context.resources.displayMetrics
@@ -253,27 +287,52 @@ class WidgetRenderer(
         val views = RemoteViews(pkg, R.layout.rnw_text_runs)
         views.setContentDescription(R.id.rnw_text, content)
 
+        // Keep large runs at the measured resolution when a shared buffer
+        // fits. Small labels are cheaper inline than a file descriptor each.
+        if (tag in sharedTextTags) {
+            val full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            layout.draw(Canvas(full))
+            val shared = full.asShared()
+            if (shared !== full) full.recycle()
+            views.setImageViewBitmap(R.id.rnw_text, shared)
+            return views
+        }
+
         // Text on a transparent background compresses well. Send full-density PNG
         // data when possible, reserving space for later labels in this variant.
         val share = (pixels / remainingTextPixels.coerceAtLeast(pixels)) * remainingTextBytes
         remainingTextPixels -= pixels
         if (pixels <= 1_000_000 && width <= 4096 && height <= 4096 && pixels * 4 > share) {
-            val full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            layout.draw(Canvas(full))
-            val encoded = ByteArrayOutputStream()
-            val ok = full.compress(Bitmap.CompressFormat.PNG, 100, encoded)
-            full.recycle()
-            if (ok && encoded.size() <= (remainingTextBytes + share) / 2) {
-                val data = encoded.toByteArray()
-                remainingTextBytes -= data.size
-                views.setImageViewIcon(R.id.rnw_text, Icon.createWithData(data, 0, data.size))
-                return views
+            // Fit the encoded glyphs, not the mostly transparent ARGB rectangle.
+            // Re-rasterize at the estimated scale to preserve thin strokes.
+            var factor = 1f
+            repeat(4) {
+                val w = (width * factor).toInt().coerceAtLeast(1)
+                val h = (height * factor).toInt().coerceAtLeast(1)
+                val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                layout.draw(Canvas(full).apply { scale(w.toFloat() / width, h.toFloat() / height) })
+                val encoded = ByteArrayOutputStream()
+                val ok = full.compress(Bitmap.CompressFormat.PNG, 100, encoded)
+                full.recycle()
+                if (ok && encoded.size() <= share) {
+                    val data = encoded.toByteArray()
+                    remainingTextBytes -= data.size
+                    views.setImageViewIcon(R.id.rnw_text, Icon.createWithData(data, 0, data.size))
+                    if (w < width || h < height) {
+                        android.util.Log.w("rnwidget", "$widget Text#$tag ${width}x$height -> ${w}x$h")
+                    }
+                    return views
+                }
+                factor *= 0.94f * kotlin.math.sqrt(share / encoded.size().coerceAtLeast(1)).coerceAtMost(1f)
             }
         }
 
         val scale = kotlin.math.sqrt(share / (4f * pixels)).coerceAtMost(1f)
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceIn(1, 4096),
             (height * scale).toInt().coerceIn(1, 4096), Bitmap.Config.ARGB_8888)
+        if (bitmap.width < width || bitmap.height < height) {
+            android.util.Log.w("rnwidget", "$widget Text#$tag ${width}x$height -> ${bitmap.width}x${bitmap.height}")
+        }
         remainingTextBytes = (remainingTextBytes - bitmap.allocationByteCount).coerceAtLeast(0)
         val canvas = Canvas(bitmap)
         canvas.scale(bitmap.width.toFloat() / width, bitmap.height.toFloat() / height)
@@ -294,10 +353,11 @@ class WidgetRenderer(
         val weight = style.fontWeight()
         val align = style.textAlign()
         val lineHeight = style.lineHeight()
-        if (weight == null && align == null && lineHeight == null) return content
+        if (weight == null && align == null && lineHeight == null && style.str("textDecorationLine") == null) return content
 
         val spannable = SpannableString(content)
         val len = spannable.length
+        WidgetTextRuns.decorate(spannable, style, 0, len)
 
         WidgetFont.forWeight(weight).span()?.let { span ->
             spannable.setSpan(span, 0, len, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)

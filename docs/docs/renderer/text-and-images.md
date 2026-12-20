@@ -6,7 +6,12 @@ description: "Measure text with the native platform and bundle local images with
 ## Text
 
 Place strings and numbers inside `Text`. Nested text inherits `color`,
-`fontFamily`, `fontSize` and `fontWeight`. Set line limits, alignment and
+`fontFamily`, `fontSize`, `fontWeight` and `textDecorationLine`. Use
+`'line-through'` for completed tasks, `'underline'` for an underline or
+`'underline line-through'` for both. A nested span can use `'none'` to clear
+an inherited decoration. Lines follow the text color without changing layout.
+
+Set line limits, alignment and
 line height on the outer element. CoreText and StaticLayout measure the same
 runs that the widget displays.
 
@@ -26,7 +31,9 @@ into the widget bitmap budget and supplies the original text to TalkBack.
 
 Register the URL in your app. Set `widgetURL` on the root view for taps
 outside child buttons and links. Use `accessibilityLabel` on views, images
-and buttons to describe their content or action.
+and buttons to describe their content or action. Set `accessibilityHidden` on
+a decorative leaf or subtree. A labelled iOS `View` becomes one focus stop,
+so keep independently actionable buttons and links outside that group.
 
 ```tsx
 <Text numberOfLines={2} ellipsizeMode="tail"

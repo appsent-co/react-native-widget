@@ -2,6 +2,7 @@
 
 #import "RNWidgetHermesHost.h"
 #import "CoreTextMeasurer.h"
+#import <UIKit/UIKit.h>
 #import <os/log.h>
 
 #include "rnwcore/AsyncPump.h"
@@ -286,6 +287,8 @@ rnwcore::RenderOpts renderOptions(double width, double height,
   options.widgetName = toStd(widgetName);
   options.colorScheme = toStd(colorScheme);
   options.fontScale = fontScale;
+  options.platform = "ios";
+  options.osVersion = toStd(UIDevice.currentDevice.systemVersion);
   options.renderBothColorSchemes = renderBothColorSchemes;
   options.family = toStd(family);
   options.configJson = toStd(configJson);

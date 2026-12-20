@@ -73,19 +73,34 @@ public enum RNWidgetStorage {
     }
   }
 
-  private static func updateChecked(_ transform: (String) -> String) throws -> String {
+  public static func compareAndRemove(_ key: String, expectedJSON: String) throws -> Bool {
+    let expected = try JSONSerialization.jsonObject(with: Data(expectedJSON.utf8), options: .fragmentsAllowed)
+    var removed = false
+    _ = try updateChecked { current in
+      var state = parseObject(current)
+      guard valuesEqual(state[key], expected) else { return current }
+      state.removeValue(forKey: key)
+      removed = true
+      return serializeObject(state)
+    }
+    return removed
+  }
+
+  static func updateChecked(_ transform: (String) -> String) throws -> String {
     lock.lock()
     defer { lock.unlock() }
 
     guard let url = stateFileURL else {
       let current = fallbackDefaults.string(forKey: legacyKey) ?? "{}"
       let next = transform(current)
+      guard next != current else { return current }
       fallbackDefaults.set(next, forKey: legacyKey)
       signalChange()
       return next
     }
 
     ensureParentDirectory(url)
+    var changed = false
     var result: Result<String, Error>?
     var coordError: NSError?
     let coordinator = NSFileCoordinator(filePresenter: nil)
@@ -94,6 +109,8 @@ public enum RNWidgetStorage {
       let current = readStateFileOrMigrate(at: coordinatedURL)
       let next = transform(current)
       result = Result {
+        guard next != current else { return current }
+        changed = true
         try Data(next.utf8).write(to: coordinatedURL, options: [.atomic])
         return next
       }
@@ -101,7 +118,7 @@ public enum RNWidgetStorage {
     if let coordError { throw coordError }
     guard let result else { throw CocoaError(.fileWriteUnknown) }
     let state = try result.get()
-    signalChange()
+    if changed { signalChange() }
     return state
   }
 

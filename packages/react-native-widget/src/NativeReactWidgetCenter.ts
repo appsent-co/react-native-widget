@@ -17,6 +17,7 @@ export interface Spec extends TurboModule {
   mergeWidgetState(widgetId: string | null, patchJson: string): void;
   /** Read the persisted widget state as a JSON string (null if none). */
   getWidgetState(widgetId: string | null): string | null;
+  compareAndRemoveWidgetState(key: string, expectedJson: string): Promise<boolean>;
   mergeWidgetStateAsync(widgetId: string | null, patchJson: string): Promise<void>;
   /** Android NativeEventEmitter lifecycle. iOS has a dedicated RCTEventEmitter. */
   addListener(eventName: string): void;

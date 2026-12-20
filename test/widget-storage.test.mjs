@@ -17,6 +17,11 @@ function app(os) {
   let signal, lifecycle;
   const native = {
     getWidgetState: () => JSON.stringify(state),
+    async compareAndRemoveWidgetState(key, expected) {
+      if (JSON.stringify(state[key]) !== expected) return false;
+      delete state[key];
+      return true;
+    },
     async mergeWidgetStateAsync(kind, json) {
       await tick();
       for (const [key, value] of Object.entries(JSON.parse(json))) {
@@ -69,7 +74,15 @@ widget.defineAction('abort', () => {
 
 for (const os of ['ios', 'android']) {
   const {api, state, signal, resume, stopped} = app(os);
+  state.pending = {action: 'done'};
+  assert.equal(await api.compareAndRemoveWidgetState('pending', {action: 'skip'}), false);
+  assert.equal(await api.compareAndRemoveWidgetState('pending', {action: 'done'}), true);
+  assert.equal(await api.compareAndRemoveWidgetState('pending', {action: 'done'}), false);
+  await assert.rejects(api.compareAndRemoveWidgetState('pending', undefined), TypeError);
   const paris = api.createWidgetStore('weather', 'Paris');
+  await paris.merge({pending: 'done'});
+  assert.equal(await paris.compareAndRemove('pending', 'done'), true);
+  assert.equal(paris.get().pending, undefined);
   const lyon = api.createWidgetStore('weather', 'Lyon');
   const weather = api.createWidgetStore('weather');
   assert.throws(() => api.createWidgetStore('weather', ''));

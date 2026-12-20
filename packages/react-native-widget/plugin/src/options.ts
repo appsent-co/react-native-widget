@@ -18,13 +18,26 @@ export type WidgetConfigParam = {
   default?: string | boolean | number;
 };
 
+type PickerText = string | Record<string, string>;
+type Translations = { translations?: { displayName?: Record<string, string>; description?: Record<string, string> } };
+
+function fallback(text: PickerText | undefined): string | undefined {
+  if (typeof text === 'string' || text === undefined) return text;
+  if (!Object.keys(text).length) throw new Error('Empty picker translation map');
+  for (const [locale, value] of Object.entries(text)) {
+    if (!/^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$/.test(locale) ||
+        typeof value !== 'string') throw new Error('Invalid picker translation for ' + locale);
+  }
+  return text.en ?? Object.values(text)[0];
+}
+
 /** Both platforms use the same registration name. Keep generated identities stable after release. */
 export type WidgetSpec = {
   /** Must match the unique name passed to registerWidget. */
   name: string;
   /** Picker title. Defaults to RN <Name>. */
-  displayName?: string;
-  description?: string;
+  displayName?: PickerText;
+  description?: PickerText;
   /** Run the loader instead of rendering static props. */
   dataDriven?: boolean;
   props?: Record<string, unknown>;
@@ -60,12 +73,17 @@ export type WithWidgetProps = {
   fonts?: string[];
   /** Shared App Group. Defaults to group.<ios.bundleIdentifier>. */
   appGroup?: string;
+  /** Full extension identifier or a suffix beginning with a dot. */
+  iosWidgetBundleIdentifier?: string;
   /** Directory under targets/ and the matching Xcode target name. */
   iosWidgetTargetName?: string;
   iosWidgetDisplayName?: string;
   iosDeploymentTarget?: string;
   /** Absolute or project-relative. Defaults to widget/dist/widget.bundle.js. */
   bundlePath?: string;
+  /** Build this entry during prebuild. Omit to stage an existing bundle. */
+  entry?: string;
+  maxImageBytes?: number;
   /** RNWidget pod path relative to ios/. */
   nativePodPath?: string;
   /** Set false to manage the WidgetKit extension yourself. */
@@ -74,7 +92,7 @@ export type WithWidgetProps = {
   androidNativeProjectPath?: string;
 };
 
-export type ResolvedAndroidWidget = {
+export type ResolvedAndroidWidget = Translations & {
   size?: WidgetSpec['androidSize'];
   className: string;
   fqcn: string;
@@ -98,7 +116,7 @@ export type ResolvedConfigParam = {
   defaultValue: string | boolean | number;
 };
 
-export type ResolvedIosWidget = {
+export type ResolvedIosWidget = Translations & {
   swiftName: string;
   kind: string;
   widgetName: string;
@@ -110,7 +128,8 @@ export type ResolvedIosWidget = {
   configParams?: ResolvedConfigParam[];
 };
 
-export type ResolvedOpts = Required<Omit<WithWidgetProps, 'widgets'>> & {
+export type ResolvedOpts = Required<Omit<WithWidgetProps, 'widgets' | 'maxImageBytes'>> & {
+  maxImageBytes?: number;
   androidWidgets: ResolvedAndroidWidget[];
   iosWidgets: ResolvedIosWidget[];
 };
@@ -218,7 +237,11 @@ function normalizeWidgets(widgets: WidgetSpec[]) {
       spec,
       suffix,
       dataDriven: spec.dataDriven === true,
-      displayName: spec.displayName ?? `RN ${suffix}`,
+      translations: {
+        displayName: typeof spec.displayName === 'object' ? spec.displayName : undefined,
+        description: typeof spec.description === 'object' ? spec.description : undefined,
+      },
+      displayName: fallback(spec.displayName) ?? `RN ${suffix}`,
       propsJSON: JSON.stringify(spec.props ?? {}),
       configParams: resolveConfigParams(spec),
     };
@@ -230,7 +253,7 @@ type NormalizedWidgets = ReturnType<typeof normalizeWidgets>;
 function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): ResolvedAndroidWidget[] {
   const classes = new Set<string>();
   const resources = new Set<string>();
-  return widgets.map(({ spec, suffix, dataDriven, displayName, propsJSON, configParams }) => {
+  return widgets.map(({ spec, suffix, dataDriven, translations, displayName, propsJSON, configParams }) => {
     const className = spec.androidClassName ?? `Rnw${suffix}WidgetProvider`;
     assertIdentifier(className, 'Android provider class', spec.name);
     // Provider filenames also have to be unique on case-insensitive filesystems.
@@ -266,7 +289,8 @@ function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): Resolve
       propsJSON,
       infoResource,
       descriptionStringName: `${infoResource}_description`,
-      description: spec.description ?? 'React-rendered widget',
+      translations,
+      description: fallback(spec.description) ?? 'React-rendered widget',
       labelStringName: `${infoResource}_label`,
       label: displayName,
       previewImagePath: spec.androidPreviewImage,
@@ -279,7 +303,7 @@ function androidWidgets(widgets: NormalizedWidgets, androidPkg: string): Resolve
 function iosWidgets(widgets: NormalizedWidgets): ResolvedIosWidget[] {
   const kinds = new Set<string>();
   const types = new Set(['RNWWidgetBundle']);
-  return widgets.map(({ spec, suffix, dataDriven, displayName, propsJSON, configParams }) => {
+  return widgets.map(({ spec, suffix, dataDriven, translations, displayName, propsJSON, configParams }) => {
     const kind = spec.iosKind ?? `RNW${suffix}Widget`;
     if (!kind.trim()) throw new Error('Empty iOS widget kind');
     if (kinds.has(kind)) throw new Error('duplicate iOS widget kind ' + kind);
@@ -305,7 +329,8 @@ function iosWidgets(widgets: NormalizedWidgets): ResolvedIosWidget[] {
       widgetName: spec.name,
       dataDriven,
       displayName,
-      description: spec.description ?? 'A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).',
+      translations,
+      description: fallback(spec.description) ?? 'A React-rendered home-screen widget (Hermes + Yoga + SwiftUI).',
       families,
       propsJSON,
       configParams,
@@ -330,10 +355,17 @@ export function normalizeOpts(
   if (p.iosDeploymentTarget && !/^(?:1[7-9]|[2-9][0-9])(?:\.\d+){0,2}$/.test(p.iosDeploymentTarget)) {
     throw new Error('iosDeploymentTarget is the extension target and must be iOS 17 or later.');
   }
+  if (p.entry !== undefined && !p.entry.trim()) throw new Error('Widget entry must be a non-empty path');
+  if (p.entry && p.bundlePath && path.basename(p.bundlePath) !== BUNDLE_FILE_NAME) {
+    throw new Error('With entry, bundlePath must end in ' + BUNDLE_FILE_NAME);
+  }
   const widgets = normalizeWidgets(p.widgets);
   return {
+    entry: p.entry ?? '',
+    maxImageBytes: p.maxImageBytes,
     fonts: p.fonts ?? [],
     appGroup: p.appGroup ?? `group.${iosBundleId}`,
+    iosWidgetBundleIdentifier: p.iosWidgetBundleIdentifier ?? '',
     iosWidgetTargetName: p.iosWidgetTargetName ?? 'widget',
     iosWidgetDisplayName: p.iosWidgetDisplayName ?? 'RN Widget',
     iosDeploymentTarget: p.iosDeploymentTarget ?? '17.0',

@@ -16,6 +16,12 @@ function swiftConfigParam(p: ResolvedConfigParam): string {
 }
 
 function renderIosWidgetStruct(w: ResolvedIosWidget): string {
+  function picker(field: 'displayName' | 'description') {
+    const value = swiftString(w[field]);
+    if (!w.translations?.[field]) return value;
+    const key = swiftString(w.swiftName + '.' + field);
+    return 'Text(verbatim: NSLocalizedString(' + key + ', tableName: "RNWidget", value: ' + value + ', comment: ""))';
+  }
   const args = [`widgetName: ${swiftString(w.widgetName)}`];
   if (w.dataDriven) args.push('mode: .load');
   else if (w.propsJSON !== '{}') args.push(`mode: .render(propsJSON: ${swiftString(w.propsJSON)})`);
@@ -58,8 +64,8 @@ ${params.map(swiftConfigParam).join('\n\n')}
     ) { entry in
       RNWWidgetView(entry: entry)
     }
-    .configurationDisplayName(${swiftString(w.displayName)})
-    .description(${swiftString(w.description)})
+    .configurationDisplayName(${picker('displayName')})
+    .description(${picker('description')})
     .supportedFamilies([${families}])
     .contentMarginsDisabled()
   }

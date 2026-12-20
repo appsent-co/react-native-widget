@@ -16,6 +16,8 @@ export interface LoaderContext {
   family?: WidgetFamily;
   config?: Record<string, unknown>;
   colorScheme?: ColorScheme;
+  platform?: 'ios' | 'android';
+  osVersion?: string;
   fontScale?: number;
 }
 

@@ -214,25 +214,27 @@ public enum RNWidgetRuntime {
       log.error("invoke '\(name, privacy: .public)': widget bundle missing")
       return "{\"ok\":false,\"error\":\"bundle resource missing\"}"
     }
-    let beforeStorage = RNWidgetStorage.load()
-    let envelopeJSON = RNWidgetHermesHost.invokeAction(
-      withBundlePath: url.path,
-      name: name,
-      params: paramsJSON,
-      storage: beforeStorage,
-      deadlineMs: deadlineMs
-    )
-    let envelope = RNWidgetStorage.parseObject(envelopeJSON)
-    if envelope["ok"] as? Bool == false {
-      let message = (envelope["error"] as? String) ?? "unknown error"
-      #if DEBUG
-      log.error("action '\(name, privacy: .public)' failed: \(message, privacy: .public)")
-      #else
-      log.error("action '\(name, privacy: .public)' failed: \(message, privacy: .private)")
-      #endif
-    }
-    if let state = envelope["state"] as? [String: Any] {
-      RNWidgetStorage.applyActionState(before: beforeStorage, after: state)
+    var envelopeJSON = #"{"ok":false,"error":"storage unavailable"}"#
+    do {
+      _ = try RNWidgetStorage.updateChecked { current in
+        envelopeJSON = RNWidgetHermesHost.invokeAction(
+          withBundlePath: url.path,
+          name: name,
+          params: paramsJSON,
+          storage: current,
+          deadlineMs: deadlineMs
+        )
+        let envelope = RNWidgetStorage.parseObject(envelopeJSON)
+        guard envelope["ok"] as? Bool != false else {
+          log.error("action '\(name, privacy: .public)' failed")
+          return current
+        }
+        guard let state = envelope["state"] as? [String: Any] else { return current }
+        return RNWidgetStorage.serializeObject(state)
+      }
+    } catch {
+      log.error("Action storage failed: \(error.localizedDescription, privacy: .public)")
+      return #"{"ok":false,"error":"storage unavailable"}"#
     }
     return envelopeJSON
   }
@@ -281,6 +283,8 @@ public enum RNWidgetRuntime {
         "width": Int(cellSize.width),
         "height": Int(cellSize.height),
         "colorScheme": colorScheme,
+        "platform": "ios",
+        "osVersion": UIDevice.current.systemVersion,
         "fontScale": Double(fontScale),
       ]
       if let widget, !widget.isEmpty { context["widget"] = widget }

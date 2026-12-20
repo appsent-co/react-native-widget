@@ -21,6 +21,8 @@ RCT_EXTERN_METHOD(setWidgetState : (NSString *)widgetId stateJson : (NSString *)
 RCT_EXTERN_METHOD(mergeWidgetState : (NSString *)widgetId patchJson : (NSString *)patchJson)
 RCT_EXTERN_METHOD(mergeWidgetStateAsync : (NSString *)widgetId patchJson : (NSString *)patchJson
                   resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(compareAndRemoveWidgetState : (NSString *)key expectedJson : (NSString *)expectedJson
+                  resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(saveWidgetAsset : (NSString *)name sourceUri : (NSString *)sourceUri
                   resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(getWidgetAsset : (NSString *)name resolve : (RCTPromiseResolveBlock)resolve

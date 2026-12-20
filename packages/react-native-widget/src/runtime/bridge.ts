@@ -9,6 +9,7 @@ export interface WidgetHost {
 }
 
 export interface WidgetRuntime {
+  registeredWidgetNames(): string[];
   render(props: string, options?: string, storage?: string, data?: string): RenderResult;
   load(widget: string, context?: string): Promise<string>;
   invokeAction(name: string, params?: string, storage?: string): string | Promise<string>;

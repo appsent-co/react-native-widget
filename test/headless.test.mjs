@@ -151,8 +151,8 @@ check('Daily Focus adapts to theme and size',
   large.children[2].children.length === 4);
 const nextButton = small.children.at(-1);
 check('Daily Focus has accessible progress, image and action',
-  small.props.accessibilityLabel.includes('0 of 4') &&
-  small.children[0].children[0].props.accessibilityLabel === 'Checklist' &&
+  small.children[0].props.accessibilityLabel.includes('0 of 4') &&
+  small.children[0].children[0].props.accessibilityHidden === true &&
   nextButton.props.accessibilityLabel === 'Complete Clear desk');
 function finish(card, step) {
   const { name, params } = card.children.at(-1).props.action;

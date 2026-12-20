@@ -46,6 +46,9 @@ constexpr auto kBundle = R"JS(
   };
   globalThis.__RNWidget.runtime.render = function(props, options, storage, data) {
     var o = JSON.parse(options);
+    if (o.widget === "platform-test") {
+      return {error: null, treeJson: JSON.stringify([o.platform, o.osVersion])};
+    }
     var error = o.width === 404 ? "bad size" : null;
     return {error: error, treeJson: JSON.stringify([o.width, o.height, o.widget, o.family, o.colorScheme,
                            o.fontScale, o.config, arguments.length, data && JSON.parse(data)])};
@@ -78,6 +81,11 @@ int main() {
 
   Dispatcher dispatcher(bufferFromBytes(kBundle), host);
   RenderOpts opts;
+  opts.widgetName = "platform-test";
+  opts.platform = "android";
+  opts.osVersion = "15";
+  auto platform = dispatcher.renderWithPolicy("", opts, "");
+  assert(platform.ok && platform.treeJson == R"(["android","15"])");
   opts.width = 150.9;
   opts.height = 110;
   opts.widgetName = "w\"id";

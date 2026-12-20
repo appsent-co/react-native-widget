@@ -15,7 +15,7 @@
 //   node test/plugin.test.mjs
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, statSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -206,7 +206,7 @@ const { XML } = require('@expo/config-plugins');
 const local = withWidget(freshConfig(tmpDir), {
   manageAppleTarget: false,
   fonts: ['Nunito-Regular.ttf'],
-  widgets: [{ name: 'clock', androidSize: { width: 2, height: 2, maxWidth: 4, maxHeight: 4 }, displayName: 'Clock', description: "Today’s <weather> & Tom's $& $1" }],
+  widgets: [{ name: 'clock', androidSize: { width: 2, height: 2, maxWidth: 4, maxHeight: 4 }, displayName: { en: 'Clock', fr: 'Heure & date' }, description: "Today’s <weather> & Tom's $& $1" }],
 });
 const runAndroidMod = async (name, modResults, target = local) => {
   const result = await target.mods.android[name]({
@@ -275,6 +275,7 @@ for (const [language, contents] of [
 await runAndroidMod('dangerous', {});
 const mainDir = path.join(tmpDir, 'android/app/src/main');
 assert.equal(readFileSync(path.join(mainDir, 'assets/rnw_fonts/Nunito-Regular.ttf'), 'utf8'), 'test face');
+assert.match(readFileSync(path.join(mainDir, 'res/values-fr/rnw_picker.xml'), 'utf8'), /Heure &amp; date/);
 const providerXml = readFileSync(path.join(mainDir, 'res/xml/rnw_clock_widget_provider_info.xml'), 'utf8');
 assert.match(providerXml, /targetCellWidth="2"/);
 assert.match(providerXml, /maxResizeHeight="410dp"/);
@@ -396,9 +397,28 @@ const { config: config2, tmpDir: tmpDir2 } = makeProject();
 const rerun1 = withWidget(config2, { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
 assert.ok(rerun1.mods.ios && rerun1.mods.android, 'first run registers mods');
 // Fresh config object, same projectRoot — re-globs the existing target dir.
+const managed = ['index.swift', 'Info.plist', 'PrivacyInfo.xcprivacy', 'expo-target.config.js'].map(name =>
+  path.join(tmpDir2, 'targets/widget', name));
+const times = () => managed.map(file => statSync(file, { bigint: true }).mtimeNs);
+const originalTimes = times();
 const rerun2 = withWidget(freshConfig(tmpDir2), { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
 assert.ok(rerun2.mods.ios && rerun2.mods.android, 'idempotent re-run still registers mods');
 
+assert.deepEqual(times(), originalTimes);
+assert.match(readFileSync(managed[2], 'utf8'), /1C8F\.1/);
+withWidget(freshConfig(tmpDir2), {
+  iosDeploymentTarget: '18.0',
+  iosWidgetBundleIdentifier: 'com.appsent.widgetexample.legacy',
+  widgets: [{ name: 'sample', displayName: { fr: 'Demain', en: 'Tomorrow' } }],
+});
+const target2 = path.dirname(managed[0]);
+assert.match(readFileSync(managed[3], 'utf8'), /deploymentTarget: "18.0"/);
+assert.match(readFileSync(path.join(target2, 'expo-target.config.js'), 'utf8'), /widgetexample\.legacy/);
+assert.match(readFileSync(path.join(target2, 'fr.lproj/RNWidget.strings'), 'utf8'), /Demain/);
+assert.match(readFileSync(managed[0], 'utf8'), /NSLocalizedString.*Tomorrow/);
+withWidget(freshConfig(tmpDir2), { widgets: WIDGETS });
+assert.ok(!existsSync(path.join(target2, 'fr.lproj/RNWidget.strings')));
+assert.doesNotMatch(readFileSync(path.join(target2, 'expo-target.config.js'), 'utf8'), /widgetexample\.legacy/);
 const groups2 = rerun2.ios?.entitlements?.[APP_GROUPS_KEY] ?? [];
 const occurrences = groups2.filter((g) => g === APP_GROUP).length;
 assert.equal(occurrences, 1, 'app group must not be duplicated across invocations');

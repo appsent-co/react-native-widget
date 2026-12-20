@@ -7,6 +7,7 @@
 // modified UTF-8 / CESU-8, which Hermes would misread).
 
 #include <jni.h>
+#include <sys/system_properties.h>
 #include <android/log.h>
 
 #include "rnwcore/AsyncPump.h"
@@ -362,6 +363,10 @@ rnwcore::RenderOpts renderOptions(JNIEnv *env, jbyteArray widgetName,
   opts.height = height;
   opts.colorScheme = toStdString(env, colorScheme);
   opts.fontScale = fontScale;
+  opts.platform = "android";
+  char release[PROP_VALUE_MAX] = {};
+  __system_property_get("ro.build.version.release", release);
+  opts.osVersion = release;
   opts.family = toStdString(env, family);
   opts.configJson = toStdString(env, config);
   opts.sizes = extractSizeVariants(env, sizeDims, sizeFamilies);

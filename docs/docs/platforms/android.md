@@ -32,6 +32,12 @@ distinct sizes and shares loaded data across the resulting snapshots.
 For each size the host renders light and dark appearances in a single Hermes
 session. The launcher selects the appropriate layout on night mode changes.
 Use `width` and `height` from `useWidgetContext()` to choose what fits.
+Widths below 280 dp use `systemSmall`. Wider widgets use `systemMedium`
+until they reach 290 dp tall, then `systemLarge`.
+
+Custom text and images share the parcel budget across sizes and distinct
+appearances. Look for `rnwidget` warnings in Logcat showing requested and
+actual pixels. A result of 0×0 means the image could not be displayed.
 
 Supply a static PNG with `androidPreviewImage` in the widget config. On
 Android 15 and later the app can also request a rendered picker preview.

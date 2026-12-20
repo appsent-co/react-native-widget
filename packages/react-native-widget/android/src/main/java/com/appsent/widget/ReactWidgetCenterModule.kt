@@ -173,7 +173,7 @@ class ReactWidgetCenterModule(
         }
     }
 
-    private fun runIO(promise: Promise, work: () -> String?) {
+    private fun runIO(promise: Promise, work: () -> Any?) {
         io.execute {
             try {
                 promise.resolve(work())
@@ -182,6 +182,14 @@ class ReactWidgetCenterModule(
             }
         }
     }
+
+    @ReactMethod
+    fun compareAndRemoveWidgetState(key: String, expectedJson: String, promise: Promise) =
+        runIO(promise) {
+            val removed = WidgetStorage(reactApplicationContext).compareAndRemove(key, expectedJson)
+            if (removed) ReactWidgetCenterEngine.reloadWidget(reactApplicationContext, null)
+            removed
+        }
 
     @ReactMethod
     fun mergeWidgetStateAsync(widgetId: String?, patchJson: String, promise: Promise) =

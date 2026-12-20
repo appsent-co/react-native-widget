@@ -41,7 +41,7 @@ and [Controls](./renderer/controls.md).
 | `setWidgetStorage(key, value)` | Changes the current snapshot. Only successful actions persist writes. |
 | `createWidgetStorage(widget, instanceId?)` | Scoped `get(key, fallback?)`, `set(key, value)` and `remove(key)`. |
 | `widgetAssetUri(name)` | Stable image reference. Also exported by `/app` and `/headless`. |
-| `useWidgetContext()` | `widget`, `colorScheme`, `fontScale` and optional `width`, `height`, `family` and `config`. |
+| `useWidgetContext()` | `widget`, `platform` ('ios' or 'android'), `colorScheme`, `fontScale` and optional `osVersion`, `width`, `height`, `family` and `config`. |
 | `useWidgetConfig<T>()` | Instance settings, defaulting to an empty object. |
 | `useWidgetFamily()` | Family name or `undefined`. |
 | `useColorScheme()` | `'light'` or `'dark'`. |
@@ -70,8 +70,11 @@ and [Controls](./renderer/controls.md).
   Custom development clients can use `stageDevBundle` or `stageDevBundleBytecode`
   followed by a reload.
 - [Bundling](./getting-started/your-first-widget.md#2-bundle-the-entry) uses
-  `bundleOptions`, `patchHermesInterop` and `compileWidgetHbc`. Custom tools can
-  use `devBundleOptions`, `watchWidgetBundle` and `resolveHermesc`.
+  `react-native-widget build` or `buildWidgetBundle` from `/bundler`.
+  Lower-level tools include `bundleOptions`, `patchHermesInterop`, `compileWidgetHbc`,
+  `devBundleOptions`, `watchWidgetBundle` and `resolveHermesc`.
+- [Node tests](./renderer/layout.md#test-a-built-widget-in-node) use
+  `loadWidgetBundle`, `widgetBundleFromSource` and `storageJSON` from `/testing`.
 - [Expo plugin options](./expo-plugin.md) control native generation.
 
 ## Low-level rendering
