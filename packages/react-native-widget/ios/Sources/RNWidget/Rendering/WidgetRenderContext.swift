@@ -18,39 +18,51 @@ struct WidgetRenderContext {
   let displayScale: CGFloat
   let colorScheme: ColorScheme
   let isAccentedOrVibrant: Bool
+}
 
-  /// Place a node at its Yoga frame origin within the parent's top-leading space.
-  @ViewBuilder func placed(_ node: WidgetNode, hidden: Bool = false) -> some View {
-    let f = node.layout ?? .zero
-    build(node, hidden: hidden).offset(x: f.left, y: f.top)
+/// A concrete View terminates the recursive generic type at each ForEach.
+@available(iOS 17.0, *)
+struct WidgetNodeView: View {
+  let node: WidgetNode
+  let context: WidgetRenderContext
+  var hidden = false
+
+  var body: some View {
+    let frame = node.layout ?? .zero
+    component.offset(x: frame.left, y: frame.top)
   }
 
-  private func build(_ node: WidgetNode, hidden: Bool) -> AnyView {
-    switch node {
-    case .text(let t):
-      // A bare text node carries no style of its own (the parent <Text> does).
-      return AnyView(textLeaf(t.text, style: nil, props: [:], layout: t.layout))
-    case .element(let e):
-      if e.type == "Text" { return renderText(e, hidden: hidden) }
-      if e.type == "Timer" {
-        return labeled(AnyView(timerLeaf(e)), e)
-      }
-      if e.type == "Image" {
-        return labeled(AnyView(imageLeaf(e)), e)
-      }
-      return labeled(container(e, hidden: hidden), e)  // View, Button, Link, (Toggle), unknown
+  @ViewBuilder private var component: some View {
+    switch RenderNode(node) {
+    case .raw(let t):
+      context.textLeaf(t.text, style: nil, props: [:], layout: t.layout)
+    case .text(let e):
+      context.renderText(e, hidden: hidden)
+    case .timer(let e):
+      context.timerLeaf(e).modifier(WidgetAccessibility(element: e))
+    case .image(let e):
+      context.imageLeaf(e).modifier(WidgetAccessibility(element: e))
+    case .box(let e):
+      context.container(e, hidden: hidden).modifier(WidgetAccessibility(element: e))
     }
   }
+}
 
-  func labeled(_ view: AnyView, _ element: ElementNode) -> AnyView {
+struct WidgetAccessibility: ViewModifier {
+  let element: ElementNode
+
+  func body(content: Content) -> some View {
     if element.props["accessibilityHidden"]?.boolValue == true {
-      return AnyView(view.accessibilityHidden(true))
+      content.accessibilityHidden(true)
+    } else if let label = element.props["accessibilityLabel"]?.stringValue {
+      if element.type == "View" {
+        content.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: label))
+      } else {
+        content.accessibilityLabel(Text(verbatim: label))
+      }
+    } else {
+      content
     }
-    guard let label = element.props["accessibilityLabel"]?.stringValue else { return view }
-    if element.type == "View" {
-      return AnyView(view.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: label)))
-    }
-    return AnyView(view.accessibilityLabel(Text(verbatim: label)))
   }
 }
 

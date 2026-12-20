@@ -55,12 +55,11 @@ public enum WidgetNode: Decodable, Sendable {
     }
   }
 
-  /// A `Text` element or a bare text node — laid out as a measured leaf (mirrors
-  /// `isTextLeaf` in src/layout/index.ts and WidgetRenderer.kt).
+  /// Both text forms are measured leaves.
   public var isTextLeaf: Bool {
-    switch self {
-    case .text: return true
-    case .element(let e): return e.type == "Text"
+    switch RenderNode(self) {
+    case .raw, .text: return true
+    default: return false
     }
   }
 }
@@ -90,6 +89,29 @@ public struct TextNode: Decodable, Sendable {
   public let tag: Int
   public let text: String
   public let layout: Frame?
+}
+
+/// Project one wire node at a time. Containers keep their original children,
+/// so this dispatch layer never has to copy or rebuild the snapshot tree.
+enum RenderNode {
+  case raw(TextNode)
+  case text(ElementNode)
+  case timer(ElementNode)
+  case image(ElementNode)
+  case box(ElementNode)
+
+  init(_ node: WidgetNode) {
+    switch node {
+    case .text(let t): self = .raw(t)
+    case .element(let e):
+      switch e.type {
+      case "Text": self = .text(e)
+      case "Timer": self = .timer(e)
+      case "Image": self = .image(e)
+      default: self = .box(e)
+      }
+    }
+  }
 }
 
 /// Parses the top-level `SerializedNode[]` snapshot (mirrors WidgetTree.parse).

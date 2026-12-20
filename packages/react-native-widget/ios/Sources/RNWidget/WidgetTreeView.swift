@@ -52,7 +52,7 @@ public struct WidgetTreeView: View {
     // frames are already relative to (0,0) of the cell.
     ZStack(alignment: .topLeading) {
       ForEach(nodes, id: \.tag) { node in
-        renderer.placed(node)
+        WidgetNodeView(node: node, context: renderer)
       }
     }
     .frame(width: cellSize.width, height: cellSize.height, alignment: .topLeading)

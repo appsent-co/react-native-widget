@@ -9,30 +9,32 @@ import SwiftUI
 
 @available(iOS 17.0, *)
 extension WidgetRenderContext {
-  func renderText(_ e: ElementNode, hidden: Bool) -> AnyView {
-    // Rich text already carries the complete string in resolved runs.
-    let fallback: String
-    if case .array = e.props["textRuns"] {
-      fallback = ""
-    } else {
-      fallback = collectText(e)
-    }
+  @ViewBuilder func renderText(_ e: ElementNode, hidden: Bool) -> some View {
+    let fallback = plainText(e)
     let leaf = textLeaf(fallback, style: Style(props: e.props), props: e.props, layout: e.layout)
     #if canImport(UIKit)
-    // WidgetKit can still export a hidden Text's original string to the
-    // launcher. Decorative text needs no native text node in the snapshot.
-    if hidden || e.props["accessibilityHidden"]?.boolValue == true,
-       let frame = e.layout, frame.width > 0, frame.height > 0,
-       frame.width * frame.height * displayScale * displayScale <= 512 * 1024 {
-      let renderer = ImageRenderer(content: leaf.environment(\.colorScheme, colorScheme))
-      renderer.scale = displayScale
-      if let image = renderer.cgImage {
-        return AnyView(Image(decorative: image, scale: displayScale).accessibilityHidden(true))
-      }
+    if let image = decorativeImage(leaf, element: e, hidden: hidden) {
+      Image(decorative: image, scale: displayScale).accessibilityHidden(true)
+    } else {
+      leaf.modifier(WidgetAccessibility(element: e))
     }
+    #else
+    leaf.modifier(WidgetAccessibility(element: e))
     #endif
-    return labeled(AnyView(leaf), e)
   }
+
+  #if canImport(UIKit)
+  // WidgetKit may export a hidden Text's string to the launcher. Only rasterize
+  // decorative leaves within the existing pixel budget.
+  private func decorativeImage(_ leaf: some View, element: ElementNode, hidden: Bool) -> CGImage? {
+    guard hidden || element.props["accessibilityHidden"]?.boolValue == true,
+          let frame = element.layout, frame.width > 0, frame.height > 0,
+          frame.width * frame.height * displayScale * displayScale <= 512 * 1024 else { return nil }
+    let renderer = ImageRenderer(content: leaf.environment(\.colorScheme, colorScheme))
+    renderer.scale = displayScale
+    return renderer.cgImage
+  }
+  #endif
 
   private func decorated(_ text: Text, style: Style?) -> Text {
     switch style?.str("textDecorationLine") {
@@ -121,6 +123,11 @@ extension WidgetRenderContext {
         .truncationMode(truncation)
         .fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private func plainText(_ element: ElementNode) -> String {
+    if case .array = element.props["textRuns"] { return "" }
+    return collectText(element)
   }
 
   private func collectText(_ e: ElementNode) -> String {

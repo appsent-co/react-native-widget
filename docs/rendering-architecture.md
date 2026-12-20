@@ -24,8 +24,18 @@ tree. The renderer has no native mounting queue or persistent view registry.
 ## Drawing
 
 `WidgetTreeView.swift` captures the SwiftUI environment. `WidgetRenderer.kt`
-starts a new render for each RemoteViews variant. Both delegate traversal to
-`WidgetRenderContext` in the adjacent rendering directory. Contexts hold
+starts a new render for each RemoteViews variant.
+
+On iOS, `RenderNode` maps each wire node to a native case as it is visited.
+`WidgetNodeView` switches over those cases. Containers recurse through
+`ForEach` using the same concrete view type. Bare strings, text, timers and
+images are leaves. Buttons, links and unknown elements use the box renderer.
+
+The built-in WidgetKit paths keep concrete SwiftUI types. `AnyView` is confined
+to the public `RNWInteraction` callback API for custom hosts. Replacing one
+callback leaves the other built-in interaction unchanged.
+
+On Android, `WidgetRenderContext` traverses the tree. Both platforms' contexts hold
 only the state for one render. The Android bitmap budget is shared by all
 siblings in that variant and discarded before the next render.
 

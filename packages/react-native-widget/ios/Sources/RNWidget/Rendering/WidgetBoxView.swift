@@ -11,7 +11,7 @@ import SwiftUI
 extension WidgetRenderContext {
   /// Every container is a ZStack(.topLeading) sized to its frame; children are
   /// placed inside by their own frames. Button/Link get wrapped per `interaction`.
-  func container(_ e: ElementNode, hidden: Bool) -> AnyView {
+  func container(_ e: ElementNode, hidden: Bool) -> some View {
     let style = Style(props: e.props)
     let rawBg = style.color("backgroundColor")
     // In iOS 18 Tinted/Accented/StandBy modes, convert opaque solid card fills
@@ -35,32 +35,16 @@ extension WidgetRenderContext {
       (e.type == "View" && e.props["accessibilityLabel"]?.stringValue != nil)
     let inner = ZStack(alignment: .topLeading) {
       ForEach(e.children, id: \.tag) { child in
-        placed(child, hidden: hideChildren)
+        WidgetNodeView(node: child, context: self, hidden: hideChildren)
       }
     }
 
-    // Size to the Yoga frame when one is present (the normal path); otherwise
-    // size to content so an un-laid-out tree (e.g. a native error card built
-    // without the engine) still draws instead of collapsing to 0x0.
-    let content: AnyView
-    if let f = e.layout {
-      content = AnyView(
-        inner
-          .frame(width: f.width, height: f.height, alignment: .topLeading)
-          .background(bg)
-          .modifier(CornerRadius(radius: radius))
-          .modifier(AccentableModifier(accentable: accentable))
-      )
-    } else {
-      content = AnyView(
-        inner
-          .padding(8)
-          .background(bg)
-          .modifier(CornerRadius(radius: radius))
-          .modifier(AccentableModifier(accentable: accentable))
-      )
-    }
-
+    let content = inner
+      .padding(e.layout == nil ? 8 : 0)
+      .frame(width: e.layout?.width, height: e.layout?.height, alignment: .topLeading)
+      .background(bg)
+      .modifier(CornerRadius(radius: radius))
+      .modifier(AccentableModifier(accentable: accentable))
     return interaction.wrap(content, for: e)
   }
 }

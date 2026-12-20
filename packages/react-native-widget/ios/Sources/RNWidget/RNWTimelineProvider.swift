@@ -324,22 +324,3 @@ public struct RNWWidgetView: View {
     entry.cellSize.width > 1 ? entry.cellSize : CGSize(width: 329, height: 155)
   }
 }
-
-@available(iOS 17.0, *)
-public extension RNWInteraction {
-  static var widgetIntent: RNWInteraction {
-    RNWInteraction(
-      button: { action, label in
-        AnyView(
-          Button(intent: RNWidgetActionIntent(name: action.name, paramsJSON: action.paramsJSON)) {
-            label
-          }
-          .buttonStyle(.plain)
-        )
-      },
-      link: { url, label in
-        AnyView(Link(destination: url) { label })
-      }
-    )
-  }
-}
