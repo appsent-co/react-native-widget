@@ -1,6 +1,6 @@
 # Widget library 0.2.1 review
 
-Unreleased. The package version remains 0.2.0. This table describes the draft PR.
+Changes since 0.2.0, including [the library fixes](https://github.com/appsent-co/react-native-widget/pull/2) and [the renderer refactor](https://github.com/appsent-co/react-native-widget/pull/3).
 The storage key format, peer ranges, iOS 17 extension minimum and RNWAppGroup key are unchanged.
 
 | Item | Implementation and upgrade notes |
@@ -37,4 +37,5 @@ The storage key format, peer ranges, iOS 17 extension minimum and RNWAppGroup ke
 - Pixel 8 emulator, API 35. Checked cold process refresh across three instances, four requested sizes with 12 Nunito labels, two images, clipping and accessibility hierarchy.
 - Both launchers. Checked light and dark decorations, nested overrides, wrapping, truncation and custom fonts. Node tests compare layout frames.
 - Local Expo prebuild from empty native and output directories. Verified matching assets, extension identifier suffix and a deployment target change. Compared bytecode across checkout paths.
-- Outstanding checks include physical devices, spoken VoiceOver and TalkBack, remote EAS builds, concurrent storage races under load and the consuming app's own integration tests.
+- Physical iPhone Duo, signed Release build. Both timers advanced by 12 seconds over a 12-second interval. A tap updated the emoji counter and card color. Stationary timers remained frozen on the iPhone 17 simulator, including native SwiftUI controls outside the widget tree.
+- Outstanding checks include physical Android devices, spoken VoiceOver and TalkBack, remote EAS builds, concurrent storage races under load and the consuming app's own integration tests.
