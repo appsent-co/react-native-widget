@@ -43,3 +43,26 @@ native measurement and the Node fallback. Run `pnpm test` and `pnpm typecheck`.
 After adding Swift sources, run CocoaPods installation in the example iOS
 project before building. Check the actual launchers for changes to clipping,
 font metrics, actions or accessibility.
+
+## iOS timer regression check
+
+Render this as the widget root with the background, label and both clocks
+visible on the home screen. Check again after ten seconds. The label must
+stay in place and the clocks should move in opposite directions. Use the
+launcher for this check because Yoga frames alone cannot detect SwiftUI
+expanding the parent stack beyond the widget bounds.
+
+```tsx
+import { Text, Timer, View } from '@appsent-co/react-native-widget';
+
+function TimerProbe() {
+  const now = Date.now();
+  return (
+    <View style={{ flex: 1, padding: 8, gap: 8, backgroundColor: '#172537' }}>
+      <Text style={{ color: '#ffffff' }}>Timer probe</Text>
+      <Timer from={now - 90000} style={{ color: '#ffffff' }} />
+      <Timer to={now + 300000} style={{ color: '#ffffff' }} />
+    </View>
+  );
+}
+```

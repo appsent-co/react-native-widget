@@ -29,22 +29,23 @@ extension WidgetRenderContext {
         Text(timerInterval: Date()...max(target, Date()), countsDown: true)
           .font(font)
           .foregroundColor(color)
-          .fixedSize()
       } else if let fromMs = e.props["from"]?.doubleValue {
         // Count-up: elapsed since origin, self-updating via the .timer style.
         let origin = Date(timeIntervalSince1970: fromMs / 1000)
         Text(origin, style: .timer)
           .font(font)
           .foregroundColor(color)
-          .fixedSize()
       } else {
         // No endpoint -> nothing to tick; render an empty styled leaf.
         Text("")
           .font(font)
           .foregroundColor(color)
-          .fixedSize()
       }
     }
+    // A timer has no finite ideal width on some WidgetKit hosts. Propose
+    // its measured box so the containing ZStack stays inside the card.
+    .lineLimit(1)
+    .frame(width: e.layout?.width, height: e.layout?.height, alignment: .leading)
     .modifier(AccentableModifier(accentable: accentable))
   }
 }
