@@ -73,13 +73,17 @@ export type WithWidgetProps = {
   fonts?: string[];
   /** Shared App Group. Defaults to group.<ios.bundleIdentifier>. */
   appGroup?: string;
-  /** Directory under targets/ and the matching Xcode target name. */
+  /** Full extension identifier or a suffix beginning with a dot. */
   iosWidgetBundleIdentifier?: string;
+  /** Directory under targets/ and the matching Xcode target name. */
   iosWidgetTargetName?: string;
   iosWidgetDisplayName?: string;
   iosDeploymentTarget?: string;
   /** Absolute or project-relative. Defaults to widget/dist/widget.bundle.js. */
   bundlePath?: string;
+  /** Build this entry during prebuild. Omit to stage an existing bundle. */
+  entry?: string;
+  maxImageBytes?: number;
   /** RNWidget pod path relative to ios/. */
   nativePodPath?: string;
   /** Set false to manage the WidgetKit extension yourself. */
@@ -124,7 +128,8 @@ export type ResolvedIosWidget = Translations & {
   configParams?: ResolvedConfigParam[];
 };
 
-export type ResolvedOpts = Required<Omit<WithWidgetProps, 'widgets'>> & {
+export type ResolvedOpts = Required<Omit<WithWidgetProps, 'widgets' | 'maxImageBytes'>> & {
+  maxImageBytes?: number;
   androidWidgets: ResolvedAndroidWidget[];
   iosWidgets: ResolvedIosWidget[];
 };
@@ -350,8 +355,14 @@ export function normalizeOpts(
   if (p.iosDeploymentTarget && !/^(?:1[7-9]|[2-9][0-9])(?:\.\d+){0,2}$/.test(p.iosDeploymentTarget)) {
     throw new Error('iosDeploymentTarget is the extension target and must be iOS 17 or later.');
   }
+  if (p.entry !== undefined && !p.entry.trim()) throw new Error('Widget entry must be a non-empty path');
+  if (p.entry && p.bundlePath && path.basename(p.bundlePath) !== BUNDLE_FILE_NAME) {
+    throw new Error('With entry, bundlePath must end in ' + BUNDLE_FILE_NAME);
+  }
   const widgets = normalizeWidgets(p.widgets);
   return {
+    entry: p.entry ?? '',
+    maxImageBytes: p.maxImageBytes,
     fonts: p.fonts ?? [],
     appGroup: p.appGroup ?? `group.${iosBundleId}`,
     iosWidgetBundleIdentifier: p.iosWidgetBundleIdentifier ?? '',

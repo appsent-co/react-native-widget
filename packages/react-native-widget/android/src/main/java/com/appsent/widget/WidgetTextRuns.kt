@@ -33,6 +33,16 @@ internal object WidgetTextRuns {
         return WidgetFont.forWeight(style.fontWeight()).typeface()
     }
 
+    fun decorate(text: SpannableString, style: Style, start: Int, end: Int) {
+        val line = style.str("textDecorationLine") ?: return
+        if (line == "underline" || line == "underline line-through") {
+            text.setSpan(android.text.style.UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (line == "line-through" || line == "underline line-through") {
+            text.setSpan(android.text.style.StrikethroughSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
     fun apply(text: SpannableString, runs: JsonArray, assets: AssetManager?, pixels: (Float) -> Float) {
         var start = 0
         for (item in runs) {
@@ -42,6 +52,7 @@ internal object WidgetTextRuns {
             if (end > text.length) return
             val style = Style.of(run)
             fun span(value: Any) = text.setSpan(value, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            decorate(text, style, start, end)
             span(TypefaceSpan(font(assets, style)))
             style.num("fontSize")?.takeIf { it > 0 }?.let {
                 span(AbsoluteSizeSpan(pixels(it).roundToInt().coerceAtLeast(1)))

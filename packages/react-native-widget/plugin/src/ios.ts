@@ -10,7 +10,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withXcodeProjectBeta } from '@bacons/apple-targets/build/with-bacons-xcode';
 import { writePickerStrings } from './locales';
-import { writeChanged, renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
+import { writeChanged, renderTemplate, prepareBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedOpts } from './options';
 import { renderIosWidgetBundle } from './swift';
 
@@ -69,7 +69,7 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
   config = withApple(config);
   config = withDangerousMod(config, ['ios', async cfg => {
     const root = cfg.modRequest.projectRoot;
-    stageBundle(root, opts.bundlePath, path.join(root, 'targets', opts.iosWidgetTargetName));
+    await prepareBundle(root, opts, path.join(root, 'targets', opts.iosWidgetTargetName));
     return cfg;
   }]);
 
@@ -82,21 +82,28 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
 
 function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, version = '1.0.0', build = '1'): void {
   const dir = path.join(projectRoot, 'targets', opts.iosWidgetTargetName);
-  writeIfMissing(
-    path.join(dir, 'expo-target.config.js'),
-    renderTemplate('ios-widget/expo-target.config.js', {
-      targetName: opts.iosWidgetTargetName,
-      iosDeploymentTarget: opts.iosDeploymentTarget,
-      appGroup: opts.appGroup,
-    })
-  );
-
   const targetFile = path.join(dir, 'expo-target.config.js');
-  const target = fs.readFileSync(targetFile, 'utf8');
+  const original = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, 'utf8') : '';
+  const template = renderTemplate('ios-widget/expo-target.config.js', {
+    targetName: JSON.stringify(opts.iosWidgetTargetName),
+    iosDeploymentTarget: JSON.stringify(opts.iosDeploymentTarget),
+    appGroup: JSON.stringify(opts.appGroup),
+  });
+  // Preserve custom fields in existing scaffolds, including the editable 0.2.0 template.
+  let target = original || template;
+  if (original.includes('Scaffolded by @appsent-co/react-native-widget')) {
+    target = target
+      .replace(/^  deploymentTarget: .+,$/m, () => '  deploymentTarget: ' + JSON.stringify(opts.iosDeploymentTarget) + ',')
+      .replace(/^    'com\.apple\.security\.application-groups': \[[^\]]+\],$/m,
+        () => "    'com.apple.security.application-groups': [" + JSON.stringify(opts.appGroup) + '],');
+  }
   const base = target.replace(/\n\/\/ RNWidget managed bundle identifier\nmodule\.exports\.bundleIdentifier = .*;\n/, '');
   const id = opts.iosWidgetBundleIdentifier;
   const override = '\n// RNWidget managed bundle identifier\nmodule.exports.bundleIdentifier = ' + JSON.stringify(id) + ';\n';
   writeChanged(targetFile, id ? base + override : base);
+  // apple-targets requires this module on each evaluation, including repeated
+  // config reads in the same Node process.
+  delete require.cache[require.resolve(targetFile)];
   writePickerStrings(dir, opts.iosWidgets);
   writeIfMissing(path.join(dir, 'PrivacyInfo.xcprivacy'), plist.build({
     NSPrivacyTracking: false,
@@ -130,6 +137,8 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, 
   const existing = Array.isArray(info.UIAppFonts) ? info.UIAppFonts : [];
   writeChanged(file, plist.build({
     ...info,
+    RNWAppGroup: opts.appGroup,
+    CFBundleDisplayName: opts.iosWidgetDisplayName,
     CFBundleShortVersionString: version,
     CFBundleVersion: build,
     ...(fonts.length && { UIAppFonts: Array.from(new Set([...existing, ...fonts])) }),

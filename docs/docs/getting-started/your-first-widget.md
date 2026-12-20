@@ -44,34 +44,22 @@ at that moment, so a later tap sees the result of the previous one.
 
 ## 2. Bundle the entry
 
-Save this script next to your app's `package.json`.
+With `entry` set, Expo prebuild creates `widget.bundle.js` and `widget.hbc`
+and copies them into each native target. Run the in-memory check first.
+It renders each configured family in both themes without writing files.
 
-```js title="build-widget.mjs"
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { build } from 'esbuild';
-import {
-  bundleOptions, patchHermesInterop, compileWidgetHbc,
-} from '@appsent-co/react-native-widget/bundler';
-
-const js = 'widget/dist/widget.bundle.js';
-const hbc = 'widget/dist/widget.hbc';
-const result = await build(bundleOptions({
-  entry: 'widget/index.tsx', outfile: js, write: false,
-}));
-mkdirSync('widget/dist', { recursive: true });
-rmSync(hbc, { force: true });
-writeFileSync(js, patchHermesInterop(result.outputFiles[0].text));
-if (process.argv.includes('--hbc')) compileWidgetHbc(js, hbc);
+```sh
+npx react-native-widget build --check
 ```
 
-`bundleOptions` supplies the JSX and image transforms. `patchHermesInterop`
-adapts the bundle for Hermes. The script removes stale bytecode before writing
-the new files because native hosts prefer `widget.hbc` to JavaScript.
+For a standalone build, run `npx react-native-widget build`. Use
+`--entry widget/index.tsx` and `--out-dir widget/dist` to override the defaults.
+The CLI reads static plugin options from `app.json`. For dynamic Expo configs,
+pass the equivalent options as JSON with `--config widget-options.json`.
 
 ## 3. Generate and run
 
 ```sh
-node build-widget.mjs --hbc
 npx expo prebuild
 ```
 

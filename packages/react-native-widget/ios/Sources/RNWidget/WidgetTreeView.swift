@@ -398,8 +398,19 @@ public struct WidgetTreeView: View {
   /// with CoreText measurement), fontWeight, color, textAlign, numberOfLines,
   /// ellipsizeMode, lineHeight, and stamps the Yoga width/height frame so
   /// wrapping, alignment, and truncation match layout exactly.
-  private func richText(_ fallback: String, size: CGFloat, runs: JSONValue?) -> Text {
-    guard case .array(let items) = runs else { return inlineText(fallback, size: size) }
+  private func decorated(_ text: Text, style: Style?) -> Text {
+    switch style?.str("textDecorationLine") {
+    case "line-through": return text.strikethrough()
+    case "underline": return text.underline()
+    case "underline line-through": return text.underline().strikethrough()
+    default: return text
+    }
+  }
+
+  private func richText(_ fallback: String, size: CGFloat, style: Style?, runs: JSONValue?) -> Text {
+    guard case .array(let items) = runs else {
+      return decorated(inlineText(fallback, size: size), style: style)
+    }
     return items.reduce(Text(verbatim: "")) { result, item in
       guard let run = item.objectValue, let text = run["text"]?.stringValue else { return result }
       let style = Style(props: run)
@@ -411,7 +422,7 @@ public struct WidgetTreeView: View {
       }
       #endif
       let color = isAccentedOrVibrant ? Color.primary : (style.color("color") ?? .primary)
-      return result + inlineText(text, size: size).font(font).foregroundColor(color)
+      return result + decorated(inlineText(text, size: size).font(font).foregroundColor(color), style: style)
     }
   }
 
@@ -442,7 +453,7 @@ public struct WidgetTreeView: View {
       requestedLineHeight: style?.num("lineHeight").map { $0 * fontScale }
     )
 
-    let base = richText(s, size: scaledSize, runs: props["textRuns"])
+    let base = richText(s, size: scaledSize, style: style, runs: props["textRuns"])
       .font(.system(size: scaledSize, weight: weight))
       .foregroundColor(color)
       .multilineTextAlignment(textAlign)

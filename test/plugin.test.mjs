@@ -397,7 +397,7 @@ const { config: config2, tmpDir: tmpDir2 } = makeProject();
 const rerun1 = withWidget(config2, { nativePodPath: NATIVE_POD_PATH, widgets: WIDGETS });
 assert.ok(rerun1.mods.ios && rerun1.mods.android, 'first run registers mods');
 // Fresh config object, same projectRoot — re-globs the existing target dir.
-const managed = ['index.swift', 'Info.plist', 'PrivacyInfo.xcprivacy'].map(name =>
+const managed = ['index.swift', 'Info.plist', 'PrivacyInfo.xcprivacy', 'expo-target.config.js'].map(name =>
   path.join(tmpDir2, 'targets/widget', name));
 const times = () => managed.map(file => statSync(file, { bigint: true }).mtimeNs);
 const originalTimes = times();
@@ -407,10 +407,12 @@ assert.ok(rerun2.mods.ios && rerun2.mods.android, 'idempotent re-run still regis
 assert.deepEqual(times(), originalTimes);
 assert.match(readFileSync(managed[2], 'utf8'), /1C8F\.1/);
 withWidget(freshConfig(tmpDir2), {
+  iosDeploymentTarget: '18.0',
   iosWidgetBundleIdentifier: 'com.appsent.widgetexample.legacy',
   widgets: [{ name: 'sample', displayName: { fr: 'Demain', en: 'Tomorrow' } }],
 });
 const target2 = path.dirname(managed[0]);
+assert.match(readFileSync(managed[3], 'utf8'), /deploymentTarget: "18.0"/);
 assert.match(readFileSync(path.join(target2, 'expo-target.config.js'), 'utf8'), /widgetexample\.legacy/);
 assert.match(readFileSync(path.join(target2, 'fr.lproj/RNWidget.strings'), 'utf8'), /Demain/);
 assert.match(readFileSync(managed[0], 'utf8'), /NSLocalizedString.*Tomorrow/);

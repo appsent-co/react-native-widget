@@ -8,7 +8,9 @@ export type Tag = number;
 
 /** RN-style flexbox + visual style. An open record so authors can write any
  *  style key; the typed subset is not pinned. */
-export type Style = Record<string, unknown>;
+export type Style = Record<string, unknown> & {
+  textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through';
+};
 
 /** Props common to every widget element. */
 export interface CommonProps {

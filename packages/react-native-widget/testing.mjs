@@ -1,6 +1,10 @@
 // Implements host.layout with the yoga-layout npm package. Keep the mapping
 // and setter precedence aligned with native/host-core/src/YogaLayout.cpp.
 
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { storagePrefix } from './dist/storageKeys.js';
+
 import Yoga from 'yoga-layout';
 import { computeLayout } from './dist/layout/index.js';
 
@@ -158,4 +162,57 @@ export function androidBitmapBudget(nodes, { density = 1, sizes = 1, appearances
     text.bytes = text.shared ? text.requested : Math.floor(text.requested * textBytes / Math.max(1, textDemand));
   }
   return { bytes, sharedBytes, textBytes, imageBytes, texts, images };
+}
+
+/** Encode a snapshot using the same scoped keys as createWidgetStore. */
+export function storageJSON(namespace, values, instanceId) {
+  const prefix = storagePrefix(namespace, instanceId);
+  return JSON.stringify(Object.fromEntries(Object.entries(values).map(([k, v]) => [prefix + k, v])));
+}
+
+/** For trusted application bundles. Each invocation starts with a fresh JS global. */
+export function loadWidgetBundle(path, options = {}) {
+  return widgetBundleFromSource(readFileSync(path, 'utf8'), { ...options, filename: path });
+}
+
+export function widgetBundleFromSource(source, { filename = 'widget.bundle.js', textMeasurer } = {}) {
+  const script = new vm.Script(source, { filename });
+  const layout = createYogaLayoutFn({ textMeasurer });
+  function boot() {
+    const host = { layout, supportsTextMeasurement: !!textMeasurer };
+    const context = vm.createContext({ __RNWidget: { host }, console, queueMicrotask });
+    vm.runInContext(`
+      globalThis.setTimeout = (callback, delay, ...args) => {
+        Promise.resolve().then(() => callback(...args));
+        return 0;
+      };
+      globalThis.setInterval = () => 0;
+      globalThis.clearTimeout = globalThis.clearInterval = () => {};
+      for (const key of Object.getOwnPropertyNames(Intl)) {
+        if (key !== 'NumberFormat' && key !== 'DateTimeFormat') delete Intl[key];
+      }
+    `, context);
+    script.runInContext(context);
+    const runtime = context.__RNWidget.runtime;
+    if (!runtime?.render) throw new Error(filename + ': missing widget runtime. Import /headless in the entry.');
+    return runtime;
+  }
+  const encode = state => typeof state === 'string' ? state : JSON.stringify(state ?? {});
+  return {
+    names: () => Array.from(boot().registeredWidgetNames()),
+    render(widget, { props = {}, storage, data, ...context } = {}) {
+      const result = boot().render(JSON.stringify(props), JSON.stringify({ ...context, widget }),
+        encode(storage), JSON.stringify(data));
+      if (result.error) throw new Error(widget + ': ' + result.error);
+      return JSON.parse(result.treeJson);
+    },
+    async invokeAction(name, params = {}, storage) {
+      const result = JSON.parse(await boot().invokeAction(name, JSON.stringify(params), encode(storage)));
+      if (!result.ok) throw new Error(name + ': ' + result.error);
+      return result;
+    },
+    getPolicy(widget) {
+      return JSON.parse(boot().getPolicy(widget));
+    },
+  };
 }

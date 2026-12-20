@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { withWidgetLinking } from './androidLinking';
 import { writePickerStrings } from './locales';
-import { copyChanged, renderTemplate, stageBundle, stageFonts, writeIfMissing } from './files';
+import { copyChanged, renderTemplate, prepareBundle, stageFonts, writeIfMissing } from './files';
 import type { ResolvedAndroidWidget, ResolvedOpts } from './options';
 
 const MANAGED_RECEIVER = /\.Rnw[A-Za-z0-9_]*WidgetProvider$/;
@@ -26,7 +26,7 @@ export const withWidgetAndroid: ConfigPlugin<ResolvedOpts> = (config, opts) => {
     );
     writePickerStrings(path.join(main, 'res'), opts.androidWidgets);
     stageFonts(projectRoot, opts.fonts, path.join(main, 'assets/rnw_fonts'));
-    stageBundle(projectRoot, opts.bundlePath, path.join(main, 'assets'));
+    await prepareBundle(projectRoot, opts, path.join(main, 'assets'));
     return cfg;
   }]);
 

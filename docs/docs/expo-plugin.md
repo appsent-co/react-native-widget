@@ -58,9 +58,11 @@ These apply to the whole app and sit alongside `widgets`.
 | --- | --- |
 | `widgets` | Required nonempty array. |
 | `fonts` | Array of paths to static .ttf or .otf files named after their PostScript faces. Paths are absolute or relative to the project. |
+| `entry` | Optional app-relative widget entry, for example `widget/index.tsx`. Prebuild builds source and bytecode before staging. Omit to stage existing assets. When set, `bundlePath` must end in `widget.bundle.js`. |
+| `maxImageBytes` | Optional byte limit on all generated image modules including inline base64. Applies to builds and checks. |
 | `bundlePath` | `widget/dist/widget.bundle.js` relative to the app root, or an absolute path. A sibling `widget.hbc` takes priority at runtime. |
 | `appGroup` | `group.<ios.bundleIdentifier>` for shared iOS storage. |
-| `iosWidgetBundleIdentifier` | Full identifier for a previously shipped extension. Omit to use the Apple target default. |
+| `iosWidgetBundleIdentifier` | Full identifier or a suffix such as `.legacy` appended to the app identifier. Omit to use the Apple target default. |
 | `iosWidgetTargetName` | `widget`. Names the target and directory under `targets/`. |
 | `iosWidgetDisplayName` | `RN Widget`. The extension's display name. |
 | `iosDeploymentTarget` | `17.0`. Applies only to the extension. The app keeps its own deployment target. |
@@ -96,3 +98,7 @@ changing props, loaders, names, configuration or the App Group. For a project
 with disposable native directories, a clean prebuild regenerates Android
 providers. Preserve any manual edits first. The iOS `targets/` directory is
 outside the generated `ios/` project.
+
+The plugin updates the deployment target and App Group in its generated
+`expo-target.config.js` and manages the extension identifier override.
+It replaces changed files atomically and leaves unchanged files alone.

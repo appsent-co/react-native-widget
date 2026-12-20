@@ -70,7 +70,7 @@ export function serializeNode(node: Instance): SerializedNode {
       function visit(child: SerializedNode, inherited: Record<string, unknown>) {
         if (child.kind === 'text') {
           if (!child.text) return;
-          const { color, fontSize, fontWeight, fontFamily } = inherited;
+          const { color, fontSize, fontWeight, fontFamily, textDecorationLine } = inherited;
           runs.push({
             text: child.text,
             style: {
@@ -79,6 +79,7 @@ export function serializeNode(node: Instance): SerializedNode {
                 ? fontSize : undefined,
               fontWeight: typeof fontWeight === 'string' || typeof fontWeight === 'number'
                 ? fontWeight : undefined,
+              textDecorationLine: typeof textDecorationLine === 'string' ? textDecorationLine : undefined,
               fontFamily: typeof fontFamily === 'string' ? fontFamily : undefined,
             },
           });

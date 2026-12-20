@@ -27,6 +27,7 @@
     "hermes",
     "react-reconciler"
   ],
+  "bin": { "react-native-widget": "./cli.mjs" },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
@@ -35,6 +36,7 @@
     "app.plugin.js",
     "testing.mjs",
     "testing.d.mts",
+    "cli.mjs",
     "bundler.mjs",
     "bundler.d.mts",
     "metroDevServer.mjs",

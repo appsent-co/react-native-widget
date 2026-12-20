@@ -86,3 +86,33 @@ to the physical display width times height to estimate the separate `sharedBytes
 pool for full-resolution text. Omitting it assumes inline data only. Compression
 can free space for later labels. Use `createYogaLayoutFn({ textMeasurer })`
 when supplying an engine directly to `renderRegisteredWidget`.
+
+## Test a built widget in Node
+
+Use a trusted local bundle. Each call gets fresh globals so the next render
+must receive the state returned by the action. The helper uses Yoga and
+accepts an optional `textMeasurer` for layout tests.
+
+```js
+import { loadWidgetBundle, storageJSON } from '@appsent-co/react-native-widget/testing';
+
+const bundle = loadWidgetBundle('widget/dist/widget.bundle.js');
+const storage = storageJSON('tasks', { snapshot: [{ id: 1, done: false }] });
+const options = { width: 338, height: 158, family: 'systemMedium', platform: 'ios' };
+const before = bundle.render('schedule', { ...options, storage });
+const { state } = await bundle.invokeAction('done', { id: 1 }, storage);
+const after = bundle.render('schedule', { ...options, storage: state });
+const policy = bundle.getPolicy('schedule');
+```
+
+Use your registered widget and action names. An optional third argument to
+`storageJSON` scopes the values to an instance. For a source string, use
+`widgetBundleFromSource(code)`. The bundle also exposes `names()`.
+
+For CI, call `buildWidgetBundle({ entry, widgets, check: true, maxImageBytes })`
+from `@appsent-co/react-native-widget/bundler`. It returns a promise for
+`{ code, imageBytes }` and does not run the Hermes compiler. The check rejects
+external imports and tests every configured family on both platforms in both
+themes with empty storage. Only `Intl.DateTimeFormat` and `Intl.NumberFormat`
+are available in the test runtime. Set `check: false` or omit it to write
+source and bytecode to `outDir` under `projectRoot`.

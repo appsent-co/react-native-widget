@@ -6,7 +6,12 @@ description: "Measure text with the native platform and bundle local images with
 ## Text
 
 Place strings and numbers inside `Text`. Nested text inherits `color`,
-`fontFamily`, `fontSize` and `fontWeight`. Set line limits, alignment and
+`fontFamily`, `fontSize`, `fontWeight` and `textDecorationLine`. Use
+`'line-through'` for completed tasks, `'underline'` for an underline or
+`'underline line-through'` for both. A nested span can use `'none'` to clear
+an inherited decoration. Lines follow the text color without changing layout.
+
+Set line limits, alignment and
 line height on the outer element. CoreText and StaticLayout measure the same
 runs that the widget displays.
 

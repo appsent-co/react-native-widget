@@ -1,8 +1,34 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BUNDLE_FILE_NAME } from './options';
+import { randomUUID } from 'node:crypto';
+import { BUNDLE_FILE_NAME, type ResolvedOpts } from './options';
 
 const HBC_FILE_NAME = 'widget.hbc';
+
+// One normalized options object per Expo config evaluation. Both platform mods
+// await the same build, including when Expo runs them concurrently.
+const builds = new WeakMap<ResolvedOpts, Promise<unknown>>();
+
+export async function prepareBundle(root: string, opts: ResolvedOpts, destination: string) {
+  if (opts.entry) {
+    let pending = builds.get(opts);
+    if (!pending) {
+      pending = import('../../bundler.mjs').then(({ buildWidgetBundle }) => buildWidgetBundle({
+        projectRoot: root,
+        entry: opts.entry,
+        outDir: path.dirname(opts.bundlePath),
+        maxImageBytes: opts.maxImageBytes,
+      }));
+      builds.set(opts, pending);
+    }
+    await pending;
+    const source = path.resolve(root, opts.bundlePath);
+    for (const file of [source, path.join(path.dirname(source), HBC_FILE_NAME)]) {
+      if (!fs.existsSync(file) || !fs.statSync(file).size) throw new Error('Missing widget output: ' + file);
+    }
+  }
+  stageBundle(root, opts.bundlePath, destination);
+}
 
 /** Both hosts prefer embedded bytecode over source. Reconcile the pair together. */
 export function stageBundle(projectRoot: string, bundlePath: string, destination: string): void {
@@ -33,7 +59,13 @@ export function renderTemplate(file: string, replacements: Record<string, string
 export function writeChanged(dest: string, contents: string | Buffer): void {
   if (fs.existsSync(dest) && fs.readFileSync(dest).equals(Buffer.from(contents))) return;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, contents);
+  const temporary = path.join(path.dirname(dest), '.' + path.basename(dest) + '.' + randomUUID());
+  try {
+    fs.writeFileSync(temporary, contents);
+    fs.renameSync(temporary, dest);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
 export function copyChanged(source: string, dest: string): void {
@@ -42,8 +74,7 @@ export function copyChanged(source: string, dest: string): void {
 
 export function writeIfMissing(dest: string, contents: string): void {
   if (fs.existsSync(dest)) return;
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, contents);
+  writeChanged(dest, contents);
 }
 
 export function stageFonts(root: string, files: string[], destination: string): string[] {

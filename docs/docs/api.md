@@ -70,8 +70,11 @@ and [Controls](./renderer/controls.md).
   Custom development clients can use `stageDevBundle` or `stageDevBundleBytecode`
   followed by a reload.
 - [Bundling](./getting-started/your-first-widget.md#2-bundle-the-entry) uses
-  `bundleOptions`, `patchHermesInterop` and `compileWidgetHbc`. Custom tools can
-  use `devBundleOptions`, `watchWidgetBundle` and `resolveHermesc`.
+  `react-native-widget build` or `buildWidgetBundle` from `/bundler`.
+  Lower-level tools include `bundleOptions`, `patchHermesInterop`, `compileWidgetHbc`,
+  `devBundleOptions`, `watchWidgetBundle` and `resolveHermesc`.
+- [Node tests](./renderer/layout.md#test-a-built-widget-in-node) use
+  `loadWidgetBundle`, `widgetBundleFromSource` and `storageJSON` from `/testing`.
 - [Expo plugin options](./expo-plugin.md) control native generation.
 
 ## Low-level rendering

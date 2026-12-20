@@ -353,10 +353,11 @@ class WidgetRenderer(
         val weight = style.fontWeight()
         val align = style.textAlign()
         val lineHeight = style.lineHeight()
-        if (weight == null && align == null && lineHeight == null) return content
+        if (weight == null && align == null && lineHeight == null && style.str("textDecorationLine") == null) return content
 
         val spannable = SpannableString(content)
         val len = spannable.length
+        WidgetTextRuns.decorate(spannable, style, 0, len)
 
         WidgetFont.forWeight(weight).span()?.let { span ->
             spannable.setSpan(span, 0, len, Spanned.SPAN_INCLUSIVE_EXCLUSIVE)

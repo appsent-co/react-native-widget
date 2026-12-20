@@ -27,7 +27,6 @@ From the app directory, run
 ```sh
 npm install @appsent-co/react-native-widget
 npx expo install expo-build-properties
-npm install --save-dev esbuild@0.24.2
 npx expo install --check
 ```
 
@@ -48,6 +47,7 @@ your own. If a plugin is already listed, edit its options in place.
     "android": { "package": "com.example.counter" },
     "plugins": [
       ["@appsent-co/react-native-widget", {
+        "entry": "widget/index.tsx",
         "widgets": [{ "name": "counter", "displayName": "Counter" }]
       }],
       ["expo-build-properties", {
@@ -67,6 +67,4 @@ your own. If a plugin is already listed, edit its options in place.
 
 ## Before prebuild
 
-The plugin copies the widget bundle into your native targets during prebuild.
-[Create the counter and its bundle](./your-first-widget.md) first.
-If you generate an app for CI, run the same bundling step before native generation.
+[Create the counter entry](./your-first-widget.md) before prebuild so the plugin can build and stage both widget files.
