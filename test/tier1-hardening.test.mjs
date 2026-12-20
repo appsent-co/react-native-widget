@@ -456,7 +456,7 @@ for (const name of ['cycle', 'emptyLoader']) {
   const errorsCpp = readFileSync(resolve(pkgRoot, 'native/host-core/src/Errors.cpp'), 'utf8');
   check('Errors.cpp emits canonical rgba() colors for error cards', errorsCpp.includes('rgba(127,29,29,1)') && errorsCpp.includes('rgba(254,202,202,1)') && !errorsCpp.includes('#7F1D1D'));
 
-  const rendererKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'), 'utf8');
+  const rendererKt = readFileSync(resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/rendering/TextRenderer.kt'), 'utf8');
   check('WidgetRenderer does not call non-remotable setSingleLine', !rendererKt.includes('"setSingleLine"'));
   check('WidgetRenderer uses single-line XML layouts for start/middle ellipsize', rendererKt.includes('rnw_text_start_single') && rendererKt.includes('rnw_text_middle_single'));
   check('WidgetRenderer always stamps default 14sp fontSize', rendererKt.includes('DEFAULT_FONT_SIZE_SP'));

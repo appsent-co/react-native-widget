@@ -7,7 +7,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.TextUtils
 import android.text.style.LineHeightSpan
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -145,15 +144,7 @@ object RnwTextMeasurer {
             else -> desiredPx
         }
 
-        val builder = StaticLayout.Builder.obtain(source, 0, source.length, paint, availWidthPx)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setIncludePad(true)
-            .setUseLineSpacingFromFallbacks(true)
-        if (numberOfLines > 0) {
-            builder.setMaxLines(numberOfLines)
-            builder.setEllipsize(TextUtils.TruncateAt.END)
-        }
-        val layout = builder.build()
+        val layout = TextLayoutManager.layout(source, paint, availWidthPx, numberOfLines)
 
         var maxLineWidthPx = 0f
         for (i in 0 until layout.lineCount) {

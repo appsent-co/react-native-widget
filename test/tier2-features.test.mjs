@@ -616,7 +616,8 @@ function walkFiles(dir, prefix = '') {
 //    sizing, file-URI & downsampled image Binder budget)
 // ============================================================================
 {
-  const iosTreeView = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/WidgetTreeView.swift'), 'utf8');
+  const iosTreeView = ['WidgetTreeView', 'Rendering/WidgetRenderContext', 'Rendering/WidgetImageView']
+    .map(file => readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/' + file + '.swift'), 'utf8')).join('\n');
   const iosDecoder = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/WidgetImageDecoder.swift'), 'utf8');
   const iosTimeline = readFileSync(resolve(pkgRoot, 'ios/Sources/RNWidget/RNWTimelineProvider.swift'), 'utf8');
   const androidProvider = readFileSync(
@@ -632,7 +633,7 @@ function walkFiles(dir, prefix = '') {
     'utf8'
   );
   const androidRenderer = readFileSync(
-    resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/WidgetRenderer.kt'),
+    resolve(pkgRoot, 'android/src/main/java/com/appsent/widget/rendering/BitmapBudget.kt'),
     'utf8'
   );
 

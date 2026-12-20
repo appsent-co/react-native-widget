@@ -17,7 +17,32 @@ enum RNWidgetStorage {
 
 @main
 enum WidgetSnapshotCacheTests {
+  static func checkRenderNodes() {
+    let nodes = WidgetTree.parse("""
+      [
+        {"kind":"text","tag":1,"text":"bare"},
+        {"kind":"element","tag":2,"type":"Text","children":[{"kind":"text","tag":3,"text":"span"}]},
+        {"kind":"element","tag":4,"type":"Image"},
+        {"kind":"element","tag":5,"type":"Timer"},
+        {"kind":"element","tag":6,"type":"Button"},
+        {"kind":"element","tag":7,"type":"Link"},
+        {"kind":"element","tag":8,"type":"Custom"}
+      ]
+      """)
+    precondition(nodes.count == 7)
+    guard case .raw(let raw) = RenderNode(nodes[0]), raw.text == "bare",
+          case .text(let text) = RenderNode(nodes[1]), text.children.first?.tag == 3,
+          case .image = RenderNode(nodes[2]), case .timer = RenderNode(nodes[3])
+    else { fatalError("Unexpected leaf dispatch") }
+    for node in nodes.dropFirst(4) {
+      guard case .box(let box) = RenderNode(node), box.tag == node.tag else {
+        fatalError("Containers must retain their identity")
+      }
+    }
+  }
+
   static func main() {
+    checkRenderNodes()
     let size = CGSize(width: 140, height: 140)
     let light = WidgetSnapshot(json: #"[{"kind":"text","tag":1,"text":"light"}]"#)
     let dark = WidgetSnapshot(json: #"[{"kind":"text","tag":1,"text":"dark"}]"#)

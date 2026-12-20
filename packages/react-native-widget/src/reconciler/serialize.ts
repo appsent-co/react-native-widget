@@ -9,6 +9,7 @@
 // `onPress={() => ...}` is a no-op by design, and we warn rather than silently
 // embed something unrenderable.
 
+import { descriptorFor } from '../shadow/descriptors';
 import { resolveStyle } from './resolveStyle';
 import type {
   Container,
@@ -40,12 +41,6 @@ function serializeProps(
       out[key] = resolveStyle(value as Record<string, unknown>);
       continue;
     }
-    // Normalize bare-string Image `source` (e.g. `<Image source="file://..." />`)
-    // to the canonical `{ uri }` wire shape both native renderers expect.
-    if (type === 'Image' && key === 'source' && typeof value === 'string') {
-      out[key] = { uri: value };
-      continue;
-    }
     out[key] = value;
   }
   return out;
@@ -62,36 +57,7 @@ export function serializeNode(node: Instance): SerializedNode {
     props: serializeProps(node.type, node.props),
     children: node.children.map(serializeNode),
   };
-  if (el.type === 'Text') {
-    delete el.props.textRuns;
-    const style = el.props.style as Record<string, unknown> | undefined;
-    if (style?.fontFamily || el.children.some(child => child.kind === 'element')) {
-      const runs: Record<string, unknown>[] = [];
-      function visit(child: SerializedNode, inherited: Record<string, unknown>) {
-        if (child.kind === 'text') {
-          if (!child.text) return;
-          const { color, fontSize, fontWeight, fontFamily, textDecorationLine } = inherited;
-          runs.push({
-            text: child.text,
-            style: {
-              color,
-              fontSize: typeof fontSize === 'number' && Number.isFinite(fontSize) && fontSize > 0
-                ? fontSize : undefined,
-              fontWeight: typeof fontWeight === 'string' || typeof fontWeight === 'number'
-                ? fontWeight : undefined,
-              textDecorationLine: typeof textDecorationLine === 'string' ? textDecorationLine : undefined,
-              fontFamily: typeof fontFamily === 'string' ? fontFamily : undefined,
-            },
-          });
-          return;
-        }
-        const next = { ...inherited, ...(child.props.style as object) };
-        child.children.forEach(item => visit(item, next));
-      }
-      visit(el, {});
-      el.props.textRuns = runs;
-    }
-  }
+  descriptorFor(el).prepare?.(el);
   return el;
 }
 
