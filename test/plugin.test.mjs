@@ -124,6 +124,7 @@ const targetConfig = require(expoTargetConfigPath);
 const evaluated = typeof targetConfig === 'function' ? targetConfig(out) : targetConfig;
 assert.equal(typeof evaluated, 'object', 'expo-target.config.js must evaluate to an object');
 assert.equal(evaluated.type, 'widget', "expo-target.config.js type must be 'widget'");
+assert.equal(evaluated.displayName, 'News & <Weather>');
 const targetGroups = evaluated.entitlements?.[APP_GROUPS_KEY];
 assert.ok(Array.isArray(targetGroups), 'target entitlements must carry an app-groups array');
 assert.ok(
@@ -432,6 +433,37 @@ const outDefault = withWidget({ ...config3, mods: {} }, { widgets: WIDGETS });
 assert.ok(outDefault, 'default invocation must return a config');
 assert.ok(outDefault.mods.ios, 'default invocation must register iOS mods');
 assert.ok(outDefault.mods.android, 'default invocation must register Android mods');
+
+// Upgrade a generated 0.2.1 target without changing its directory, identifier,
+// or unrelated app customizations. The module cache must reflect each change.
+const legacy = path.join(tmpDir3, 'targets/widget/expo-target.config.js');
+writeFileSync(legacy, readFileSync(legacy, 'utf8').replace(/^  displayName: .*\n/m, '') +
+  '\nmodule.exports.custom = true;\n');
+const update = displayName => withWidget(freshConfig(tmpDir3), {
+  widgets: WIDGETS, iosWidgetBundleIdentifier: '.legacy', iosWidgetDisplayName: displayName,
+  strictIosTargets: true,
+});
+for (const value of ['Sweepy', 'Name "with" $&']) {
+  update(value);
+  const target = require(legacy);
+  assert.equal(target.displayName, value);
+  assert.equal(target.name, 'widget');
+  assert.equal(target.bundleIdentifier, '.legacy');
+  assert.equal(target.custom, true);
+}
+
+const iosPrebuild = target => target.mods.ios.dangerous({
+  ...target, modResults: {},
+  modRequest: { projectRoot: tmpDir3, platformProjectRoot: path.join(tmpDir3, 'ios') },
+});
+writeFileSync(path.join(tmpDir3, 'targets/README.md'), 'not a target');
+await iosPrebuild(update('Sweepy'));
+const watch = path.join(tmpDir3, 'targets/watch');
+mkdirSync(watch);
+writeFileSync(path.join(watch, 'marker'), 'preserved');
+await assert.rejects(iosPrebuild(update('Sweepy')), /targets[/]watch/);
+await iosPrebuild(outDefault);
+assert.equal(readFileSync(path.join(watch, 'marker'), 'utf8'), 'preserved');
 
 // After an opt-in bytecode build, both platforms must pick up a JS-only update.
 const { stageBundle } = require('../packages/react-native-widget/plugin/build/files.js');

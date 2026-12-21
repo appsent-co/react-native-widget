@@ -9,6 +9,7 @@ module.exports = {
   // human-facing name lives in each Widget's `.configurationDisplayName(...)`
   // (index.swift) and the extension's CFBundleDisplayName (Info.plist).
   name: <targetName>,
+  displayName: <displayName>,
   deploymentTarget: <iosDeploymentTarget>,
   frameworks: ['SwiftUI', 'WidgetKit'],
   entitlements: {

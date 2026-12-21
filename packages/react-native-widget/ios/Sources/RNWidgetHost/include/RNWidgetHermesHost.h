@@ -7,7 +7,16 @@
 
 #import <Foundation/Foundation.h>
 
+#import <CoreGraphics/CoreGraphics.h>
+
 NS_ASSUME_NONNULL_BEGIN
+
+#if TARGET_OS_IPHONE
+/// UTF-16 ranges and pixel-aligned image sizes, shared by layout and drawing.
+FOUNDATION_EXPORT void RNWEnumerateInlineEmoji(
+    NSString *text, CGFloat size,
+    void (^visit)(NSRange range, CGSize bounds, CGFloat scale));
+#endif
 
 /// Structured result from a single-boot render (+ policy read), eliminating the
 /// second Hermes boot previously required to read `runtime.getPolicy` and

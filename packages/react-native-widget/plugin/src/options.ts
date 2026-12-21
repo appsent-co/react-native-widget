@@ -78,6 +78,8 @@ export type WithWidgetProps = {
   /** Directory under targets/ and the matching Xcode target name. */
   iosWidgetTargetName?: string;
   iosWidgetDisplayName?: string;
+  /** Fail iOS prebuild on other directories in targets/. Defaults to false. */
+  strictIosTargets?: boolean;
   iosDeploymentTarget?: string;
   /** Absolute or project-relative. Defaults to widget/dist/widget.bundle.js. */
   bundlePath?: string;
@@ -372,6 +374,7 @@ export function normalizeOpts(
     bundlePath: p.bundlePath ?? path.join('widget', 'dist', BUNDLE_FILE_NAME),
     nativePodPath:
       p.nativePodPath ?? '../node_modules/@appsent-co/react-native-widget',
+    strictIosTargets: p.strictIosTargets === true,
     manageAppleTarget: p.manageAppleTarget !== false,
     androidWidgets: androidWidgets(widgets, androidPkg),
     iosWidgets: iosWidgets(widgets),

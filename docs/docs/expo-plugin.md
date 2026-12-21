@@ -64,7 +64,8 @@ These apply to the whole app and sit alongside `widgets`.
 | `appGroup` | `group.<ios.bundleIdentifier>` for shared iOS storage. |
 | `iosWidgetBundleIdentifier` | Full identifier or a suffix such as `.legacy` appended to the app identifier. Omit to use the Apple target default. |
 | `iosWidgetTargetName` | `widget`. Names the target and directory under `targets/`. |
-| `iosWidgetDisplayName` | `RN Widget`. The extension's display name. |
+| `iosWidgetDisplayName` | `RN Widget`. Sets the built extension's display name. Existing generated targets update on the next prebuild. |
+| `strictIosTargets` | Defaults to `false`. Set to `true` to fail iOS prebuild if `targets/` contains directories besides `iosWidgetTargetName`. The plugin names the directories and leaves them in place. Keep this off for apps with other Apple targets. |
 | `iosDeploymentTarget` | `17.0`. Applies only to the extension. The app keeps its own deployment target. |
 | `nativePodPath` | `../node_modules/@appsent-co/react-native-widget` relative to `ios/`. |
 | `manageAppleTarget` | `true`. Set to `false` if you own the extension, pods and bundle staging. The plugin still configures the app's shared group. |
