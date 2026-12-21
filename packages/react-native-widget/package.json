@@ -1,6 +1,6 @@
 {
   "name": "@appsent-co/react-native-widget",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Build native iOS (WidgetKit) and Android (RemoteViews) home-screen widgets in React with Hermes + Yoga",
   "license": "MIT",
   "author": "Appsent <maxence@appsent.com> (https://appsent.com)",

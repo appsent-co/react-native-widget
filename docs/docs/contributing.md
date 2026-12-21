@@ -54,7 +54,7 @@ They run [release-it](https://github.com/release-it/release-it) in
 `packages/react-native-widget`, where the public package version lives.
 The workspace root is private.
 
-The package currently declares `0.2.1`. Preview that
+The package currently declares `0.2.2`. Preview that
 exact version without publishing, tagging or pushing.
 
 ```sh
@@ -65,7 +65,7 @@ pnpm release:current --dry-run --ci --npm.skipChecks --no-github
 ```
 
 The preview skips authentication checks and GitHub Release creation. Confirm
-it shows `@appsent-co/react-native-widget` at `0.2.1` and tag `v0.2.1`.
+it shows `@appsent-co/react-native-widget` at `0.2.2` and tag `v0.2.2`.
 For a real release, use an npm account with publish access to `@appsent-co`
 and a GitHub account that can push to this repository and create releases.
 Run `npm login` or `gh auth login` first if needed.
@@ -78,12 +78,12 @@ GITHUB_TOKEN="$(gh auth token)" pnpm release:current
 
 Review the prompts and complete npm's authentication challenge. The
 `prepublishOnly` script builds the library and Expo plugin. The release
-publishes the package publicly on npm, pushes the annotated `v0.2.1` tag
+publishes the package publicly on npm, pushes the annotated `v0.2.2` tag
 and creates a GitHub Release with generated notes. Check both destinations.
 
 ```sh
-npm view @appsent-co/react-native-widget@0.2.1 version
-gh release view v0.2.1
+npm view @appsent-co/react-native-widget@0.2.2 version
+gh release view v0.2.2
 ```
 
 For later versions use `GITHUB_TOKEN="$(gh auth token)" pnpm release patch`
