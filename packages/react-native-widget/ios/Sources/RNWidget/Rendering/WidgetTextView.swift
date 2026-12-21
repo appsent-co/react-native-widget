@@ -45,11 +45,13 @@ extension WidgetRenderContext {
     }
   }
 
-  private func richText(_ fallback: String, size: CGFloat, style: Style?, runs: JSONValue?) -> Text {
+  private func richText(_ fallback: String, size: CGFloat, style: Style?, runs: JSONValue?) -> (text: Text, hasImage: Bool) {
     guard case .array(let items) = runs else {
-      return decorated(inlineText(fallback, size: size), style: style)
+      let leaf = inlineText(fallback, size: size)
+      return (decorated(leaf.text, style: style), leaf.hasImage)
     }
-    return items.reduce(Text(verbatim: "")) { result, item in
+    var hasImage = false
+    let content = items.reduce(Text(verbatim: "")) { result, item in
       guard let run = item.objectValue, let text = run["text"]?.stringValue else { return result }
       let style = Style(props: run)
       let size = (style.num("fontSize") ?? 14) * fontScale
@@ -60,8 +62,11 @@ extension WidgetRenderContext {
       }
       #endif
       let color = isAccentedOrVibrant ? Color.primary : (style.color("color") ?? .primary)
-      return result + decorated(inlineText(text, size: size).font(font).foregroundColor(color), style: style)
+      let leaf = inlineText(text, size: size)
+      hasImage = hasImage || leaf.hasImage
+      return result + decorated(leaf.text.font(font).foregroundColor(color), style: style)
     }
+    return (content, hasImage)
   }
 
   /// A measured text leaf: applies fontSize (scaled for Dynamic Type parity
@@ -95,7 +100,8 @@ extension WidgetRenderContext {
       requestedLineHeight: style?.num("lineHeight").map { $0 * fontScale }
     )
 
-    let base = richText(s, size: scaledSize, style: style, runs: props["textRuns"])
+    let content = richText(s, size: scaledSize, style: style, runs: props["textRuns"])
+    let base = content.text
       .font(.system(size: scaledSize, weight: weight))
       .foregroundColor(color)
       .multilineTextAlignment(textAlign)
@@ -113,6 +119,8 @@ extension WidgetRenderContext {
         base
           .lineLimit(lineLimit)
           .truncationMode(truncation)
+          // Let SwiftUI wrap inline images before applying the measured frame.
+          .fixedSize(horizontal: false, vertical: content.hasImage && lineLimit != 1)
           .frame(width: f.width, height: f.height, alignment: frameAlign)
           .clipped()
       }

@@ -69,6 +69,16 @@ export const withWidgetIOS: ConfigPlugin<ResolvedOpts> = (config, opts) => {
   config = withApple(config);
   config = withDangerousMod(config, ['ios', async cfg => {
     const root = cfg.modRequest.projectRoot;
+    if (opts.strictIosTargets) {
+      const unexpected = fs.readdirSync(path.join(root, 'targets'), { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && entry.name !== opts.iosWidgetTargetName)
+        .map(entry => 'targets/' + entry.name)
+        .sort();
+      if (unexpected.length) {
+        throw new Error('[react-native-widget] Unexpected iOS target directories: ' +
+          unexpected.join(', ') + '. Disable strictIosTargets if these targets are intentional.');
+      }
+    }
     await prepareBundle(root, opts, path.join(root, 'targets', opts.iosWidgetTargetName));
     return cfg;
   }]);
@@ -86,12 +96,19 @@ function ensureIosWidgetTargetScaffold(projectRoot: string, opts: ResolvedOpts, 
   const original = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, 'utf8') : '';
   const template = renderTemplate('ios-widget/expo-target.config.js', {
     targetName: JSON.stringify(opts.iosWidgetTargetName),
+    displayName: JSON.stringify(opts.iosWidgetDisplayName),
     iosDeploymentTarget: JSON.stringify(opts.iosDeploymentTarget),
     appGroup: JSON.stringify(opts.appGroup),
   });
   // Preserve custom fields in existing scaffolds, including the editable 0.2.0 template.
   let target = original || template;
   if (original.includes('Scaffolded by @appsent-co/react-native-widget')) {
+    // apple-targets sets INFOPLIST_KEY_CFBundleDisplayName, overriding Info.plist.
+    // Older scaffolds omit displayName. Update only the generated fields.
+    const display = '  displayName: ' + JSON.stringify(opts.iosWidgetDisplayName) + ',';
+    target = /^  displayName: /m.test(target)
+      ? target.replace(/^  displayName: .*$/m, () => display)
+      : target.replace(/^  name: .+,$/m, line => line + '\n' + display);
     target = target
       .replace(/^  deploymentTarget: .+,$/m, () => '  deploymentTarget: ' + JSON.stringify(opts.iosDeploymentTarget) + ',')
       .replace(/^    'com\.apple\.security\.application-groups': \[[^\]]+\],$/m,
