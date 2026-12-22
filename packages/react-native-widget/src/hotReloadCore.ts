@@ -49,18 +49,15 @@ const realTimers: PollerTimers = {
 };
 
 /**
- * Poll a monotonically-increasing version (the dev server's `/version`) and fire
- * `onChange` whenever it differs from the last seen value. The first successful
- * read only establishes the baseline (no reload on connect); a value that
- * differs afterward — including a lower one after a dev-server restart — fires.
- * Overlapping ticks are coalesced, and read errors (server not up yet) are
- * ignored so polling survives a server that comes and goes.
+ * Sync on the first successful version read and on subsequent changes,
+ * including a lower version after a server restart. A failed download must
+ * not consume a version: retry it even if Metro never rebuilds again.
  *
  * Returns a `dispose()` that clears the interval.
  */
 export function createVersionPoller(opts: {
   getVersion: () => Promise<number | null> | number | null;
-  onChange: (version: number) => void;
+  onChange: (version: number) => Promise<boolean>;
   intervalMs?: number;
   timers?: PollerTimers;
 }): () => void {
@@ -68,16 +65,15 @@ export function createVersionPoller(opts: {
   const timers = opts.timers ?? realTimers;
   let last: number | null = null;
   let inFlight = false;
+  let disposed = false;
 
   const tick = async (): Promise<void> => {
-    if (inFlight) return;
+    if (disposed || inFlight) return;
     inFlight = true;
     try {
       const v = await getVersion();
-      if (typeof v === 'number') {
-        if (last !== null && v !== last) onChange(v);
-        last = v;
-      }
+      if (disposed || v === null || !Number.isFinite(v) || v === last) return;
+      if (await onChange(v)) last = v;
     } catch {
       // Dev server not reachable yet / transient — keep polling.
     } finally {
@@ -86,5 +82,8 @@ export function createVersionPoller(opts: {
   };
 
   const handle = timers.setInterval(tick, intervalMs);
-  return () => timers.clearInterval(handle);
+  return () => {
+    disposed = true;
+    timers.clearInterval(handle);
+  };
 }

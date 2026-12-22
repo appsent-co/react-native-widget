@@ -192,14 +192,14 @@ class HermesWidgetHost(
 
     /**
      * Resolve the bundle bytes in order:
-     *   1. DEV staged dev bundle (`<filesDir>/rnw-dev-v2/widget.bundle.js`) when debuggable.
+     *   1. DEV staged dev bundle (`<filesDir>/rnw-dev-v3/<install>/widget.bundle.js`) when debuggable.
      *   2. Embedded Hermes bytecode asset (`widget.hbc`).
      *   3. Embedded JS asset ([bundleAssetName]).
      */
     private fun bundleBytes(): ByteArray {
         if (ReactWidgetCenterEngine.isDebuggable(context)) {
             val dev = ReactWidgetCenterEngine.devBundleFile(context)
-            if (dev.exists()) {
+            if (dev != null && dev.isFile) {
                 return dev.readBytes()
             }
         }

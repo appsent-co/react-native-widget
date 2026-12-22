@@ -529,6 +529,13 @@ for (const name of ['cycle', 'emptyLoader']) {
         '-module-cache-path', resolve(scratch, 'cache'), '-o', executable]);
       execFileSync(executable);
       check('iOS snapshots preserve dark-only fallback, configuration isolation and placeholders', true);
+      const devTests = resolve(scratch, 'dev-bundle-tests');
+      execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc', '-DDEBUG',
+        resolve(pkgRoot, 'ios/Sources/RNWidget/DevBundle.swift'),
+        resolve(pkgRoot, 'ios/Tests/DevBundleTests.swift'),
+        '-module-cache-path', resolve(scratch, 'cache'), '-o', devTests]);
+      execFileSync(devTests);
+      check('iOS staged bundles are shared only within the current installation', true);
       const assetTests = resolve(scratch, 'asset-tests');
       execFileSync('xcrun', ['--sdk', 'macosx', 'swiftc',
         resolve(pkgRoot, 'ios/Sources/RNWidget/RNWidgetStorage.swift'),

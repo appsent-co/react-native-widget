@@ -74,7 +74,7 @@ async function pullAndReload(
   devServerUrl: string,
   widgetId: string | null,
   bytecode: boolean,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const ts = Date.now();
     if (bytecode) {
@@ -82,21 +82,23 @@ async function pullAndReload(
       // A non-OK status is transient: the server replies 503 while its first
       // build is in flight (or 500 if hermesc is misconfigured). Skip quietly —
       // the next __accept/poll retries.
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.length === 0) return;
+      if (bytes.length === 0) return false;
       stageDevBundleBytecode(fromByteArray(bytes), widgetId);
     } else {
       const res = await fetch(`${devServerUrl}/bundle.js?ts=${ts}`);
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const js = await res.text();
-      if (!js) return;
+      if (!js) return false;
       stageDevBundle(js, widgetId);
     }
     reloadWidget(widgetId);
+    return true;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.warn(`[react-native-widget] hot reload failed: ${String(err)}`);
+    return false;
   }
 }
 
@@ -134,9 +136,7 @@ export function enableWidgetHotReload(options: HotReloadOptions = {}): () => voi
   const devServerUrl = resolveDevServerUrl(options.devServerUrl) + devServerPath(options.basePath);
   const pollMs = options.pollMs ?? 1000;
   const bytecode = options.bytecode ?? false;
-  const reload = (): void => {
-    void pullAndReload(devServerUrl, widgetId, bytecode);
-  };
+  const reload = () => pullAndReload(devServerUrl, widgetId, bytecode);
 
   // Trigger A (Voltra-style): a Metro Fast Refresh patch in host-app code.
   const disposeAccept = installAcceptHook(globalThis as unknown as AcceptGlobal, reload);
