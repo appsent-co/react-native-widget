@@ -1,6 +1,7 @@
 // Verify the Metro middleware, polling, and bytecode staging with a mock native module.
 import {build} from 'esbuild';
 import {runInNewContext} from 'node:vm';
+import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import type {AddressInfo} from 'node:net';
@@ -25,6 +26,26 @@ function check(label: string, ok: boolean, detail = ''): void {
   } else {
     failures++;
     console.log(`FAIL  ${label}${detail ? `  (${detail})` : ''}`);
+  }
+}
+
+// Expo loads the same Metro config for release exports and development.
+{
+  const {withWidget} = createRequire(import.meta.url)('../packages/react-native-widget/metro.js');
+  const previous = process.env.NODE_ENV;
+  const enhanceMiddleware = (middleware: unknown) => middleware;
+  const config = {server: {enhanceMiddleware}};
+  try {
+    process.env.NODE_ENV = 'production';
+    check('production leaves existing Metro middleware untouched',
+      withWidget(config) === config && config.server.enhanceMiddleware === enhanceMiddleware);
+    process.env.NODE_ENV = 'development';
+    withWidget(config);
+    check('development installs the widget middleware',
+      config.server.enhanceMiddleware !== enhanceMiddleware);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
   }
 }
 
