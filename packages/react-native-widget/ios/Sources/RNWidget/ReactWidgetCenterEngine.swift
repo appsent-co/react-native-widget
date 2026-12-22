@@ -81,11 +81,13 @@ public enum ReactWidgetCenterEngine {
         "stageDevBundle: App Group '\(RNWidgetStorage.appGroup, privacy: .public)' container unavailable; cannot stage dev bundle")
       return
     }
-    let devDir = container.appendingPathComponent(RNWidgetRuntime.devBundleDirectory, isDirectory: true)
-    let bundleURL = devDir.appendingPathComponent("widget.bundle.js")
+    guard let bundleURL = DevBundle.url(in: container) else {
+      log.error("stageDevBundle: unable to identify the installed app")
+      return
+    }
     do {
       try FileManager.default.createDirectory(
-        at: devDir, withIntermediateDirectories: true)
+        at: bundleURL.deletingLastPathComponent(), withIntermediateDirectories: true)
       // Atomic so a concurrent render never reads a half-written bundle.
       try data.write(to: bundleURL, options: .atomic)
       log.info(

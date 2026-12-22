@@ -29,8 +29,10 @@ if (__DEV__) enableWidgetHotReload();
 ```
 
 Call this once in your app entry or root initialization code. Restart Metro
-with `npx expo start`, open the development build, and change a label in
-the widget. The app stages the latest bundle and requests a reload.
+with `npx expo start` and open the development build. On the first successful
+poll and each version change, the app stages the current bundle and requests
+a reload. If the download fails, the next poll retries it. A reinstall ignores
+previously staged bundles and uses the embedded widget until the next sync.
 The system may take time to display the new snapshot.
 
 ## Options

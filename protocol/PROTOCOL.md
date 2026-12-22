@@ -59,8 +59,9 @@ refresh policy or `Timer` for time-based updates.
 **Bundle compatibility.** Build and embed the widget bundle with the matching
 native host. Apply `patchHermesInterop` after esbuild. When using `widget.hbc`,
 regenerate it with a compatible Hermes compiler or remove it before staging
-new source. Debug builds look for staged overrides in `rnw-dev-v2`, so earlier
-overrides cannot shadow the new embedded bundle.
+new source. Debug builds read `rnw-dev-v3/<install>/widget.bundle.js` only for the
+current installation. The first successful Metro poll stages the current bundle
+and requests a reload. Without a current override, the embedded bundle wins.
 
 ## Render inputs and results
 

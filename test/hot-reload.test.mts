@@ -217,28 +217,31 @@ const entrySource = (marker: string) =>
     },
   };
 
-  let version = 5;
+  let version: number | null = null;
   const changes: number[] = [];
   const dispose = createVersionPoller({
     getVersion: () => version,
-    onChange: (v) => changes.push(v),
+    onChange: async (v) => { changes.push(v); return true; },
     timers,
   });
 
-  await tick!(); // first read establishes the baseline — no change fired
-  check('poller does not fire on the first (baseline) read', changes.length === 0, changes.join(','));
+  await tick!();
+  check('poller waits for a successful read', changes.length === 0);
+  version = 5;
+  await tick!();
+  check('poller syncs on connection', changes.join(',') === '5');
 
   version = 6;
   await tick!();
-  check('poller fires when the version increases', changes.join(',') === '6', changes.join(','));
+  check('poller fires when the version increases', changes.join(',') === '5,6', changes.join(','));
 
   version = 6;
   await tick!();
-  check('poller does not re-fire on an unchanged version', changes.join(',') === '6', changes.join(','));
+  check('poller does not re-fire on an unchanged version', changes.join(',') === '5,6', changes.join(','));
 
   version = 1; // dev-server restart resets version lower — still a change
   await tick!();
-  check('poller fires on a version change after a restart (lower value)', changes.join(',') === '6,1', changes.join(','));
+  check('poller fires on a version change after a restart (lower value)', changes.join(',') === '5,6,1', changes.join(','));
 
   dispose();
   check('poller dispose clears the interval', cleared);
@@ -263,7 +266,7 @@ const entrySource = (marker: string) =>
         api.onLoad({filter: /.*/, namespace: 'stubs'}, ({path}) => ({
           contents: path === 'react-native'
             ? 'export const NativeModules = {}, Platform = { OS: "ios" }'
-            : 'export const isWidgetCenterAvailable = () => true, reloadWidget = () => {}, stageDevBundle = () => {}, stageDevBundleBytecode = globalThis.stage',
+            : 'export const isWidgetCenterAvailable = () => true, reloadWidget = globalThis.reload, stageDevBundle = globalThis.stage, stageDevBundleBytecode = globalThis.stage',
         }));
       },
     }],
@@ -271,15 +274,18 @@ const entrySource = (marker: string) =>
   const bytes = Uint8Array.from({length: 16385}, (_, i) => i % 256);
   const urls: string[] = [];
   let staged: string | undefined;
+  const reloads: (string | undefined)[] = [];
   let poll: () => Promise<void> = async () => {};
   const sandbox = {
     console,
+    reload: () => { reloads.push(staged); },
     stage: (encoded: string) => { staged = encoded; },
     setInterval: (cb: typeof poll) => { poll = cb; return 1; },
     clearInterval: () => {},
     fetch: async (url: string) => {
       urls.push(url.split('?')[0]);
-      return {ok: true, json: async () => ({version: urls.length}), arrayBuffer: async () => bytes.buffer};
+      return {ok: urls.length !== 2, json: async () => ({version: 5}),
+        text: async () => 'current source', arrayBuffer: async () => bytes.buffer};
     },
   };
   runInNewContext(result.outputFiles[0].text, sandbox);
@@ -293,15 +299,26 @@ const entrySource = (marker: string) =>
   });
   try {
     await poll();
+    check('no reload while the first bundle is unavailable', reloads.length === 0);
     await poll();
-    await waitFor(() => staged !== undefined, 500);
+    await poll();
+    check('same version retries once and stages before reload',
+      reloads.length === 1 && reloads[0] === Buffer.from(bytes).toString('base64'));
     check('client uses custom path for polling and bytecode',
-      urls.join(',') === ['version', 'version', 'bundle.hbc'].map(
+      urls.join(',') === ['version', 'bundle.hbc', 'version', 'bundle.hbc', 'version'].map(
         name => 'http://localhost:8081/workspace/widgets/' + name
       ).join(','));
     check('native bridge receives exact Base64 payload', staged === Buffer.from(bytes).toString('base64'));
   } finally {
     dispose();
+  }
+  const stop = enableWidgetHotReload({devServerUrl: 'http://localhost:8081'});
+  try {
+    await poll();
+    check('source stages and reloads on the first successful poll',
+      reloads.length === 2 && reloads[1] === 'current source');
+  } finally {
+    stop();
   }
 }
 

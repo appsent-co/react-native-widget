@@ -129,7 +129,7 @@ object ReactWidgetCenterEngine {
      * never triggers a reload (JS calls [reloadWidget] separately, mirroring iOS).
      *
      * The bundle is written to the single shared dev path
-     * `<filesDir>/rnw-dev-v2/widget.bundle.js` ([devBundleFile]); the render path
+     * `<filesDir>/rnw-dev-v3/<install>/widget.bundle.js` ([devBundleFile]); the render path
      * ([HermesWidgetHost.bundleBytes]) prefers it under the same debuggable gate.
      * Full Hermes (hermes-android) compiles `.js` SOURCE directly, so the default
      * hot-reload path stages plain JS (no hermesc / `.hbc`); the host mmaps/reads
@@ -148,7 +148,7 @@ object ReactWidgetCenterEngine {
             // Release builds never write the staged dev bundle.
             return
         }
-        val file = devBundleFile(context.applicationContext)
+        val file = devBundleFile(context) ?: return
         file.writeAtomically(bundleJs.toByteArray(Charsets.UTF_8))
         Log.i(
             TAG,
@@ -177,7 +177,7 @@ object ReactWidgetCenterEngine {
             Log.e(TAG, "ReactWidgetCenter.stageDevBundleBytecode: invalid base64 payload; ignoring", e)
             return
         }
-        val file = devBundleFile(context.applicationContext)
+        val file = devBundleFile(context) ?: return
         file.writeAtomically(bytes)
         Log.i(
             TAG,
@@ -205,12 +205,20 @@ object ReactWidgetCenterEngine {
     private fun normalizeObjectJson(json: String, debuggable: Boolean): String =
         parseObject(json, debuggable).toString()
 
-    /** The single shared dev-bundle path the staged source is written to and the
-     *  render path reads from: `<filesDir>/rnw-dev-v2/widget.bundle.js`. Mirrors the
-     *  iOS App-Group `rnw-dev-v2/widget.bundle.js`. `internal` so [HermesWidgetHost]
-     *  resolves the SAME path (one source of truth, no duplicated string). */
-    internal fun devBundleFile(context: Context): File =
-        File(File(context.applicationContext.filesDir, "rnw-dev-v2"), "widget.bundle.js")
+    // Package replacement preserves filesDir and can reuse the same versionCode.
+    @Suppress("DEPRECATION")
+    internal fun devBundleFile(context: Context): File? {
+        val app = context.applicationContext
+        val updated = try {
+            app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            return null
+        }
+        return devBundleFile(app.filesDir, updated)
+    }
+
+    internal fun devBundleFile(filesDir: File, updated: Long): File? =
+        if (updated > 0) File(filesDir, "rnw-dev-v3/$updated/widget.bundle.js") else null
 
     /** True only when the host app is debuggable (`FLAG_DEBUGGABLE`). The dev-bundle
      *  write AND read are gated on this — NOT a library `BuildConfig.DEBUG`, which
