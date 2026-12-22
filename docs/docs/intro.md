@@ -16,7 +16,7 @@ send fresh data from your app after a sync.
 [**Install →**](./getting-started/installation.md) · [Build a counter](./getting-started/your-first-widget.md) · [API reference](./api.md)
 
 :::info Experimental release
-Version 0.2.2 targets Expo SDK 58, React Native 0.88 and React 19.3.
+Version 0.2.3 targets Expo SDK 58, React Native 0.88 and React 19.3.
 Use a native build with Hermes on iOS 17+ or Android 12+. Expo Go cannot run the widget.
 :::
 

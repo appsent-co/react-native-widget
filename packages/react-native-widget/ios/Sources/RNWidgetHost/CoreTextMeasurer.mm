@@ -4,75 +4,13 @@
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
-#import "include/RNWidgetHermesHost.h"
 #endif
 
 #include <algorithm>
 #include <cmath>
 
-#if TARGET_OS_IPHONE
-void RNWEnumerateInlineEmoji(NSString *text, CGFloat size,
-                             void (^visit)(NSRange, CGSize, CGFloat)) {
-  if (!std::isfinite(size) || size <= 0 || size > 128) return;
-  static NSRegularExpression *emoji;
-  static dispatch_once_t once;
-  dispatch_once(&once, ^{
-    emoji = [NSRegularExpression regularExpressionWithPattern:@"[\\p{Emoji_Presentation}\\uFE0F]"
-                                                      options:0 error:nil];
-  });
-  NSRange all = NSMakeRange(0, text.length);
-  if (![emoji firstMatchInString:text options:0 range:all]) return;
-  NSDictionary *attrs = @{NSFontAttributeName: [UIFont systemFontOfSize:size]};
-  CGFloat scale = [UIGraphicsImageRendererFormat defaultFormat].scale;
-  __block NSInteger budget = 256 * 1024;
-  [text enumerateSubstringsInRange:all options:NSStringEnumerationByComposedCharacterSequences
-                        usingBlock:^(NSString *glyph, NSRange range, NSRange, BOOL *stop) {
-    if (![emoji firstMatchInString:text options:0 range:range]) return;
-    CGSize bounds = [glyph sizeWithAttributes:attrs];
-    if (bounds.width <= 0 || bounds.width >= size * 3) return;
-    CGFloat w = ceil(bounds.width * scale), h = ceil(bounds.height * scale);
-    visit(range, CGSizeMake(w / scale, h / scale), scale);
-    budget -= (NSInteger)(w * h);
-    *stop = budget <= 0;
-  }];
-}
-#endif
-
 namespace {
 #if TARGET_OS_IPHONE
-// CoreText must see a single attachment for each image SwiftUI embeds.
-// Track the UTF-16 units collapsed within this run as we replace clusters.
-struct EmojiMetrics {
-  CGFloat width, ascent, descent;
-};
-
-void applyEmojiMetrics(NSMutableAttributedString *line, NSString *run, NSUInteger offset, CGFloat size) {
-  __block NSUInteger removed = 0;
-  RNWEnumerateInlineEmoji(run, size, ^(NSRange range, CGSize bounds, CGFloat) {
-    range.location = offset + range.location - removed;
-    CGFloat descent = -[UIFont systemFontOfSize:size].descender;
-    CTRunDelegateCallbacks callbacks = {
-        kCTRunDelegateCurrentVersion,
-        [](void *p) { delete static_cast<EmojiMetrics *>(p); },
-        [](void *p) { return static_cast<EmojiMetrics *>(p)->ascent; },
-        [](void *p) { return static_cast<EmojiMetrics *>(p)->descent; },
-        [](void *p) { return static_cast<EmojiMetrics *>(p)->width; }};
-    // SwiftUI spaces consecutive lines using the full image height and the
-    // font descent, plus the downward baseline offset applied to the image.
-    auto *metrics = new EmojiMetrics{bounds.width, bounds.height, 2 * descent};
-    CTRunDelegateRef delegate = CTRunDelegateCreate(&callbacks, metrics);
-    if (!delegate) {
-      delete metrics;
-      return;
-    }
-    [line replaceCharactersInRange:range withString:@"\uFFFC"];
-    [line addAttribute:(__bridge NSString *)kCTRunDelegateAttributeName
-                 value:(__bridge id)delegate range:NSMakeRange(range.location, 1)];
-    CFRelease(delegate);
-    removed += range.length - 1;
-  });
-}
-
 UIFontWeight parseFontWeight(const std::string &raw) {
   std::string weight;
   weight.reserve(raw.size());
@@ -183,16 +121,11 @@ struct CoreTextMeasurer final : rnwcore::TextMeasurer {
           NSString *weight = [style[@"fontWeight"] description] ?: @"";
           UIFont *font = face.length ? [UIFont fontWithName:face size:size] : nil;
           if (!font) font = [UIFont systemFontOfSize:size weight:parseFontWeight(weight.UTF8String)];
-          if (offset + text.length > attrStr.length) break;
+          if (offset + text.length > nsText.length) break;
           [attrStr addAttribute:NSFontAttributeName value:font range:NSMakeRange(offset, text.length)];
-          NSUInteger before = attrStr.length;
-          applyEmojiMetrics(attrStr, text, offset, size);
-          offset += text.length - (before - attrStr.length);
+          offset += text.length;
         }
-      } else {
-        applyEmojiMetrics(attrStr, nsText, 0, scaledFontSize);
       }
-      nsText = attrStr.string;
 #endif
       CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(
           (__bridge CFAttributedStringRef)attrStr);

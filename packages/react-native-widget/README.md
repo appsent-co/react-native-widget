@@ -6,7 +6,7 @@ Build home screen widgets for **iOS and Android** with React. Write one
 component, lay it out with Yoga, and render it with WidgetKit on iOS and
 RemoteViews on Android. A button can update the widget while the app is closed.
 
-> **Experimental release · 0.2.2**
+> **Experimental release · 0.2.3**
 > The example uses Expo SDK 58, React Native 0.88.2 and React 19.3.0. The API
 > may change. Use a native build with Hermes. Expo Go cannot load the widget
 > extension or Android provider.

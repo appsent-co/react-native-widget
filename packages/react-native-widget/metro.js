@@ -33,6 +33,10 @@ const DEV_SERVER_MODULE = pathToFileURL(path.join(__dirname, 'metroDevServer.mjs
  *   - `basePath`  URL namespace for the endpoints (default `/__rnw`).
  */
 function withWidget(config, options = {}) {
+  // Expo also initializes Metro middleware for release exports. A persistent
+  // esbuild watcher can keep the native bundling process open after export.
+  if (process.env.NODE_ENV === 'production') return config;
+
   const projectRoot = config.projectRoot || process.cwd();
   const entry = path.resolve(projectRoot, options.entry || 'widget/index.tsx');
   const { basePath } = options;
