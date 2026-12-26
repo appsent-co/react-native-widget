@@ -6,4 +6,10 @@
 #
 # Scaffolded by the config plugin; written only when missing, so edits survive
 # `expo prebuild`.
+
+# CocoaPods refuses an app and an extension that don't both use frameworks, so
+# this follows the app target's setting.
+linkage = ENV['USE_FRAMEWORKS'] || podfile_properties['ios.useFrameworks']
+use_frameworks! :linkage => linkage.to_sym if linkage
+
 pod 'RNWidget', :path => '<nativePodPath>'
