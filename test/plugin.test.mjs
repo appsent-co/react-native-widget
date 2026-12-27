@@ -113,6 +113,9 @@ assert.ok(readFileSync(path.join(targetDir, 'Info.plist'), 'utf8').includes('New
 const podsRb = readFileSync(podsRbPath, 'utf8');
 assert.ok(podsRb.includes("pod 'RNWidget'"), "pods.rb must attach pod 'RNWidget'");
 assert.ok(podsRb.includes(NATIVE_POD_PATH), 'pods.rb must reference the resolved nativePodPath');
+// CocoaPods refuses an app and an extension that don't both use frameworks.
+assert.match(podsRb, /podfile_properties\['ios\.useFrameworks'\]/);
+assert.match(podsRb, /^use_frameworks! :linkage => linkage\.to_sym if linkage$/m);
 
 // index.swift is the WidgetBundle importing the pod module.
 const indexSwift = readFileSync(indexSwiftPath, 'utf8');

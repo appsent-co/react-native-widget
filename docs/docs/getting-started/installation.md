@@ -10,7 +10,7 @@ The config plugin adds native code to the project, so you need a native build.
 
 | Part | Release target |
 | --- | --- |
-| Expo | SDK 58. The example uses 58.1.4. |
+| Expo | SDK 58. The example uses 58.1.5. |
 | React Native | 0.88 with Hermes. The example uses 0.88.2. |
 | React | 19.3. The example uses 19.3.0. |
 | iOS | iOS 16.4 for the example app, iOS 17+ for the extension. Use Xcode and CocoaPods. |
